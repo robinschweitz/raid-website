@@ -351,6 +351,8 @@ export interface LootAward {
   created_at: string
   updated_at: string
   token_award?: boolean
+  withdrawn_at?: string
+  withdrawn_reason?: string
 }
 
 export interface PointTransaction {

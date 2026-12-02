@@ -171,6 +171,8 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/raids/{id}/loot", RequireRole(validation.RoleRaidassistent, a.createLoot))
 	mux.HandleFunc("PATCH /api/v1/raids/{id}/loot/{recordID}", RequireRole(validation.RoleRaidassistent, a.correctLoot))
 	mux.HandleFunc("POST /api/v1/raids/{id}/loot/{recordID}/withdraw", RequireRole(validation.RoleRaidassistent, a.withdrawLoot))
+	mux.HandleFunc("GET /api/v1/raids/{id}/loot/withdrawn", RequireRole(validation.RoleRaidassistent, a.listWithdrawnLoot))
+	mux.HandleFunc("POST /api/v1/raids/{id}/loot/{recordID}/restore", RequireRole(validation.RoleRaidassistent, a.restoreLoot))
 
 	mux.HandleFunc("GET /api/v1/players/{id}/points", RequireAuth(a.getPoints))
 	mux.HandleFunc("GET /api/v1/points", a.listPublicPoints)

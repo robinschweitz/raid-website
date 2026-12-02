@@ -31,6 +31,11 @@ func (r *Repo) WithTx(tx bun.Tx) *Repo {
 
 // Audit records a raid lifecycle change in the same transaction.
 func (r *Repo) Audit(ctx context.Context, actorID, raidID int64, action string, before, after *Raid) error {
+	return r.AuditReason(ctx, actorID, raidID, action, before, after, "")
+}
+
+// AuditReason records a raid change with the reason an archived raid requires.
+func (r *Repo) AuditReason(ctx context.Context, actorID, raidID int64, action string, before, after *Raid, reason string) error {
 	var b, a any
 	if before != nil {
 		b = before
@@ -38,7 +43,7 @@ func (r *Repo) Audit(ctx context.Context, actorID, raidID int64, action string, 
 	if after != nil {
 		a = after
 	}
-	return audit.NewRepo(r.db).Record(ctx, actorID, "raid", raidID, action, b, a, "")
+	return audit.NewRepo(r.db).Record(ctx, actorID, "raid", raidID, action, b, a, reason)
 }
 
 // OpenSignups enables signups for a raid; raids planned from a series open

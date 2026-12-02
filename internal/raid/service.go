@@ -140,6 +140,9 @@ type ScheduleChanges struct {
 	RaidSize          *int
 	SeriesID          *int64
 	ScheduledStart    *time.Time
+	// Reason is required when a completed, archived raid gets its catalog
+	// association, the only change such a raid accepts here (FR-26.5, ADR 126).
+	Reason string
 }
 
 // ConfigureSchedule changes active scheduling prerequisites without rewriting raid history.
@@ -154,8 +157,20 @@ func (s *Service) ConfigureSchedule(ctx context.Context, raidID, actorID int64, 
 		if err != nil {
 			return err
 		}
+		reason := ""
 		if rd.ArchivedAt != nil || (rd.Status != validation.RaidStatusPlanned && rd.Status != validation.RaidStatusOpen) {
-			return ErrScheduleNotEditable
+			// A completed raid may still get its loot catalog association, so loot
+			// can be recorded or corrected there later (FR-13.11, ADR 126).
+			onlyCatalog := changes.Name == nil && changes.SeriesID == nil && changes.ScheduledStart == nil
+			if rd.Status != validation.RaidStatusCompleted || !onlyCatalog {
+				return ErrScheduleNotEditable
+			}
+			if rd.ArchivedAt != nil {
+				reason = strings.TrimSpace(changes.Reason)
+				if reason == "" {
+					return ErrReasonRequired
+				}
+			}
 		}
 		before := *rd
 		var newSeries *raidseries.Series
@@ -218,7 +233,7 @@ func (s *Service) ConfigureSchedule(ctx context.Context, raidID, actorID int64, 
 				return err
 			}
 		}
-		return repo.Audit(ctx, actorID, rd.ID, "update", &before, rd)
+		return repo.AuditReason(ctx, actorID, rd.ID, "update", &before, rd, reason)
 	})
 	if err != nil {
 		return nil, err

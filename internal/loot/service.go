@@ -288,10 +288,12 @@ func ResolveRequest(ctx context.Context, repo *Repo, a *Award, reason string) (b
 }
 
 // ValidateCatalog preserves historical snapshots on unrelated edits and validates new identities.
+// The recipient is not part of the item's identity: a recipient correction keeps a
+// historical boss and item as they are (ADR 126); the roster check stays with the caller.
 func ValidateCatalog(ctx context.Context, repo *Repo, a, old *Award) error {
 	sameBoss := old != nil && ((old.CatalogBossID == nil && a.CatalogBossID == nil) || (old.CatalogBossID != nil && a.CatalogBossID != nil && *old.CatalogBossID == *a.CatalogBossID))
 	enteringEnhanced := old != nil && old.AwardMethod != Enhanced && a.AwardMethod == Enhanced
-	if old != nil && !enteringEnhanced && sameBoss && old.Boss == a.Boss && old.ItemName == a.ItemName && old.ItemID == a.ItemID && old.AwardedToPlayerID == a.AwardedToPlayerID && ((old.AwardedToCharacterID == nil && a.AwardedToCharacterID == nil) || (old.AwardedToCharacterID != nil && a.AwardedToCharacterID != nil && *old.AwardedToCharacterID == *a.AwardedToCharacterID)) {
+	if old != nil && !enteringEnhanced && sameBoss && old.Boss == a.Boss && old.ItemName == a.ItemName && old.ItemID == a.ItemID {
 		if old.CatalogBossID != nil {
 			a.Boss, a.ItemName = old.Boss, old.ItemName
 		}

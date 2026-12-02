@@ -124,6 +124,10 @@ func (s *Service) ownership(ctx context.Context, r *Repo, playerID int64, charac
 }
 
 func (s *Service) log(ctx context.Context, r *Repo, entity string, id, actor int64, reason string, before, after any) error {
+	return s.logAction(ctx, r, entity, "correction", id, actor, reason, before, after)
+}
+
+func (s *Service) logAction(ctx context.Context, r *Repo, entity, action string, id, actor int64, reason string, before, after any) error {
 	b, err := json.Marshal(before)
 	if err != nil {
 		return err
@@ -132,7 +136,7 @@ func (s *Service) log(ctx context.Context, r *Repo, entity string, id, actor int
 	if err != nil {
 		return err
 	}
-	return r.audit.Insert(ctx, &audit.Log{ActorID: &actor, EntityType: entity, EntityID: strconv.FormatInt(id, 10), Action: "correction", BeforeJSON: string(b), AfterJSON: string(a), Reason: strings.TrimSpace(reason), CreatedAt: time.Now().UTC()})
+	return r.audit.Insert(ctx, &audit.Log{ActorID: &actor, EntityType: entity, EntityID: strconv.FormatInt(id, 10), Action: action, BeforeJSON: string(b), AfterJSON: string(a), Reason: strings.TrimSpace(reason), CreatedAt: time.Now().UTC()})
 }
 
 // SnapshotPatch distinguishes omitted defaults from explicitly blank snapshot values.
@@ -524,6 +528,50 @@ func (s *Service) WithdrawLoot(ctx context.Context, raidID, id, actor int64, rea
 			return err
 		}
 		return nil
+	})
+	return row, err
+}
+
+// RestoreLoot takes back a withdrawal (ADR 126). The award returns unchanged,
+// so its recipient must still stand in the roster; in a completed raid the EP
+// eligibility change is booked like any other correction (FR-16.5, FR-16.6).
+// The withdrawal never refunded an enhanced cost, so the restore debits nothing.
+func (s *Service) RestoreLoot(ctx context.Context, raidID, id, actor int64, reason string) (*loot.Award, error) {
+	row := &loot.Award{}
+	err := s.repo.InTransaction(ctx, func(r *Repo) error {
+		old, err := r.loot.Get(ctx, id)
+		if err != nil {
+			return referenceError(err)
+		}
+		if old.RaidID != raidID || old.Source != "manual" || old.WithdrawnAt == nil {
+			return ErrInvalid
+		}
+		completed, err := s.check(ctx, r, raidID, actor, reason)
+		if err != nil {
+			return err
+		}
+		if err := loot.ValidateRecipient(ctx, r.loot, old); err != nil {
+			return err
+		}
+		var eligibilityBefore map[int64]int
+		if completed {
+			eligibilityBefore, err = s.pointEligibility(ctx, r, raidID)
+			if err != nil {
+				return err
+			}
+		}
+		*row = *old
+		row.WithdrawnAt, row.WithdrawnByPlayerID, row.WithdrawnReason = nil, nil, nil
+		row.UpdatedAt = time.Now().UTC()
+		if err := r.loot.Update(ctx, row); err != nil {
+			return err
+		}
+		if completed {
+			if err := s.reconcilePoints(ctx, r, raidID, actor, reason, eligibilityBefore); err != nil {
+				return err
+			}
+		}
+		return s.logAction(ctx, r, "loot_award", "restore", row.ID, actor, reason, old, row)
 	})
 	return row, err
 }

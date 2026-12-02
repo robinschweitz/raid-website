@@ -2787,9 +2787,15 @@ test('associated correction sends changed catalog ID and item ID only; recipient
   select(view, 'Loot-Empfänger').props.onChange(change('20'))
   assert.equal(input(view, 'Loot-Begründung'), undefined)
   view.render()
-  assert.equal(button(view, 'Loot-Korrektur speichern').props.disabled, true)
-  await form(view, 1).props.onSubmit(event)
-  assert.equal(writes(s).length, 0)
+  // ADR 126: only the recipient changes, so boss and item stay without a new catalog choice.
+  assert.equal(button(view, 'Loot-Korrektur speichern').props.disabled, false)
+  const recipientOnly = form(view, 1).props.onSubmit(event)
+  assert.equal(writes(s)[0].method, 'patch')
+  assert.deepEqual(writes(s)[0].body, { awarded_to_player_id: 2, awarded_to_character_id: 20, notes: 'old loot note' })
+  writes(s)[0].reject(new Error('offline'))
+  await recipientOnly
+  view.render()
+  s.requests.length = 0
   select(view, 'Loot-Boss').props.onChange(change('boss:1'))
   view.render()
   resolveIf(s, '/api/v1/loot-catalog/items?boss_id=boss%3A1&raid_size=25', itemDrops(catalog, 'boss:1', 25))
@@ -2805,6 +2811,22 @@ test('associated correction sends changed catalog ID and item ID only; recipient
   })
   writes(s)[0].reject(new Error('offline'))
   await save
+})
+
+test('staff take back a withdrawal from the withdrawn loot list after confirming (ADR 126)', async () => {
+  const s = setup()
+  const view = s.mount(s.load('pages/RaidDetail.tsx').RaidDetailPage, { raidID: 1 })
+  resolveRaid(s, 1, { attendance: [attendanceRow, recipientRow], loot: [] })
+  await flush(view)
+  resolveIf(s, '/api/v1/raids/1/loot/withdrawn', [{ ...lootRow, withdrawn_at: '2026-12-01T20:00:00Z', withdrawn_reason: 'Fehlklick' }])
+  await flush(view)
+  const restore = button(view, 'Rückgängig')
+  assert.ok(restore, 'withdrawn award offers Rückgängig')
+  restore.props.onClick()
+  assert.match(s.confirms.at(-1), /Old item/)
+  assert.equal(writes(s)[0].method, 'post')
+  assert.equal(writes(s)[0].url, '/api/v1/raids/1/loot/8/restore')
+  assert.deepEqual(writes(s)[0].body, {})
 })
 
 test('same catalog item recipient correction omits unchanged catalog IDs and method', async () => {

@@ -129,6 +129,10 @@ the owner made on 2026-10-22 and that the code does not follow yet are marked
   `POST /api/v1/raids/{id}/uncancel` (RAIDASSISTENT and higher) restores the status before the
   cancellation from the `cancel` audit entry (ADR 115).
   Loot DTOs carry `award_method`, never a client-set `is_main_spec`.
+  `GET /api/v1/raids/{id}/loot/withdrawn` and `POST /api/v1/raids/{id}/loot/{recordID}/restore`
+  (RAIDASSISTENT and higher, loot permission of the raid) list and take back withdrawals through
+  `raidcorrection.RestoreLoot` (ADR 126). `PATCH /api/v1/raids/{id}` takes a `reason`, required
+  when an archived, completed raid gets its catalog association.
   `POST /api/v1/characters/claim` (signed-in) gives a free character to a MEMBER or higher at once
   and otherwise creates a claim request, with `owned_by_other` set when another player holds the character (FR-4.6, ADR 116); `registration.Service.ClaimCharacter`
   decides inside one transaction. Admin request lists carry the claimant as `requester`.

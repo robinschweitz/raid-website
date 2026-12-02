@@ -38,6 +38,7 @@ type configureRaidScheduleRequest struct {
 	RaidSize          *int            `json:"raid_size"`
 	SeriesID          *int64          `json:"series_id"`
 	ScheduledStart    json.RawMessage `json:"scheduled_start"`
+	Reason            string          `json:"reason"`
 }
 
 func (a *API) listRaids(w http.ResponseWriter, r *http.Request) {
@@ -319,7 +320,7 @@ func (a *API) configureRaidSchedule(w http.ResponseWriter, r *http.Request) {
 		BadRequest(w, "malformed json body")
 		return
 	}
-	changes := raid.ScheduleChanges{Name: req.Name, SeriesID: req.SeriesID, CatalogInstanceID: req.CatalogInstanceID, RaidSize: req.RaidSize}
+	changes := raid.ScheduleChanges{Name: req.Name, SeriesID: req.SeriesID, CatalogInstanceID: req.CatalogInstanceID, RaidSize: req.RaidSize, Reason: req.Reason}
 	p, _ := CurrentPlayer(r)
 	if req.SeriesID != nil && p.Role != validation.RoleAdmin && !requireSeries(w, r, rp.Repo{DB: a.DB}, actor, *req.SeriesID) {
 		return
@@ -349,6 +350,8 @@ func (a *API) configureRaidSchedule(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, http.StatusUnprocessableEntity, "actor_not_found", "raid actor not found")
 		case errors.Is(err, raid.ErrScheduleNotEditable):
 			WriteError(w, http.StatusConflict, "schedule_not_editable", "finalized, cancelled or archived raid schedule cannot be changed")
+		case errors.Is(err, raid.ErrReasonRequired):
+			WriteError(w, http.StatusBadRequest, "reason_required", "Bei archivierten Raids ist eine Begründung nötig.")
 		case errors.Is(err, raid.ErrEPLocked):
 			WriteError(w, http.StatusConflict, "raid_ep_locked", "Der Raid hat schon EP oder Locks; EP-Topf und Vergabe der neuen Serie passen nicht dazu.")
 		case errors.Is(err, raid.ErrNameRequired):

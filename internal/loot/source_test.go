@@ -107,7 +107,9 @@ func TestCatalogSelectionRequiredForEveryNewAward(t *testing.T) {
 			a.Notes = "clarification"
 			want = nil
 		case "recipient":
+			// A recipient correction keeps the historical identity (ADR 126).
 			a.AwardedToPlayerID++
+			want = nil
 		case "item":
 			a.ItemName = "new identity"
 		case "boss":

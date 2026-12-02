@@ -1,8 +1,17 @@
-export const appVersion = '1.0.100'
+export const appVersion = '1.0.101'
 
 export const changelog = [
   {
     version: appVersion,
+    title: 'Loot im Archiv einfacher korrigieren',
+    changes: [
+      'Bei einer Loot-Korrektur lässt sich jetzt nur der Empfänger ändern, ohne Boss und Item neu zu wählen, auch bei alten Raids.',
+      'Zurückgezogener Loot steht unter der Lootliste und lässt sich mit „Rückgängig“ wiederherstellen. EP werden dabei nach den üblichen Regeln ausgeglichen.',
+      'Abgeschlossene Raids ohne Raidinstanz können Instanz und Größe nachträglich bekommen, damit sich dort Loot nachtragen lässt.',
+    ],
+  },
+  {
+    version: '1.0.100',
     title: 'Aktive Lootvergaben im Raid',
     changes: ['Die Lootliste zeigt und zählt pro Boss nur aktive Vergaben. Zurückgezogene Vergaben bleiben im Protokoll erhalten.'],
   },

@@ -379,7 +379,7 @@ export function GuidePage() {
       </ol>
       <p><strong>Beispiel:</strong> Thorgrim hat 10 EP und bekommt kein Main-Spec-Item. Danach hat er 20 EP.</p>
       <Shot name="38b-archivieren-pruefen" caption="Prüfen vor dem Archivieren" />
-      <p>Auch archivierte Raids lassen sich korrigieren, z. B. mit <strong>Loot korrigieren</strong>. Dann ist immer eine Begründung nötig, und EP werden automatisch ausgeglichen. Die Lootliste zeigt und zählt pro Boss nur aktive Vergaben. Zurückgezogene Vergaben bleiben im Protokoll erhalten.</p>
+      <p>Auch archivierte Raids lassen sich korrigieren, z. B. mit <strong>Loot korrigieren</strong>. Dann ist immer eine Begründung nötig, und EP werden automatisch ausgeglichen. Um nur den Empfänger zu ändern, musst du Boss und Item nicht neu wählen. Die Lootliste zeigt und zählt pro Boss nur aktive Vergaben. Zurückgezogene Vergaben stehen darunter unter <strong>Zurückgezogener Loot</strong> und lassen sich mit <strong>Rückgängig</strong> wiederherstellen. Fehlen einem abgeschlossenen Raid Instanz und Größe, trägst du sie unter <strong>Planung &amp; Details</strong> nach, um Loot nachzutragen.</p>
       <Shot name="39-archivierter-raid-loot" caption="Archivierter Raid: Loot korrigieren" />
     </Section>
 

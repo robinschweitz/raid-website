@@ -41,6 +41,12 @@ func TestWotLKEffectGroupsShareEquivalentProviders(t *testing.T) {
 			rightClass: "Krieger", rightSpec: "Waffen",
 			group: "bleed_taken",
 		},
+		{
+			name: "generic critical chance taken",
+			leftClass: "Paladin", leftSpec: "Vergeltung",
+			rightClass: "Todesritter", rightSpec: "Unheilig",
+			group: "crit_taken",
+		},
 	}
 
 	for _, test := range tests {

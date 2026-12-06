@@ -387,13 +387,14 @@ func (s *RequestService) Respond(ctx context.Context, playerID, requestID int64,
 			return signupErr
 		}
 		if signupErr == nil {
+			beforeSignup := oldSignup
 			if _, err := tx.NewUpdate().Table("raid_signups").
 				Set("is_withdrawn = TRUE").Set("updated_at = ?", now).
 				Where("id = ?", oldSignup.ID).Exec(ctx); err != nil {
 				return err
 			}
 			oldSignup.IsWithdrawn = true
-			if err := audit.NewRepo(tx).Record(ctx, playerID, "raid_signup", oldSignup.ID, "replacement_withdraw", nil, oldSignup, "Spieler wurde im Raid durch einen Ersatz ersetzt"); err != nil {
+			if err := audit.NewRepo(tx).Record(ctx, playerID, "raid_signup", oldSignup.ID, "replacement_withdraw", beforeSignup, oldSignup, "Spieler wurde im Raid durch einen Ersatz ersetzt"); err != nil {
 				return err
 			}
 		}

@@ -72,6 +72,8 @@ export function ReplacementSearchPanel({ raidID, attendance, classSpecs, playerN
     if (!targetID && seats.length > 0) {
       setTargetID(String(seats[0].id))
       setRole(seats[0].role)
+      setClassName(seats[0].class ?? '')
+      setSpec(seats[0].spec ?? '')
     }
   }, [seats, targetID])
 
@@ -189,7 +191,13 @@ export function ReplacementSearchPanel({ raidID, attendance, classSpecs, playerN
             <select value={targetID} onChange={(event) => {
               const next = seats.find((row) => String(row.id) === event.target.value)
               setTargetID(event.target.value)
-              if (next) setRole(next.role)
+              setCandidates([])
+              setSearched(false)
+              if (next) {
+                setRole(next.role)
+                setClassName(next.class ?? '')
+                setSpec(next.spec ?? '')
+              }
             }}>
               <option value="">Raidplatz wählen</option>
               {seats.map((row) => <option key={row.id} value={row.id}>{row.character_name || '#' + row.character_id} · {roleLabel(row.role)} · {playerName(row.player_id)}</option>)}

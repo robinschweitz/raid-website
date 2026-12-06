@@ -8,7 +8,7 @@ export const changelog = [
       'Die mehrstufige Ersatzsuche bewertet Rolle, Klasse/Spec, mögliche Buff- und Debuff-Ergänzungen sowie Einsätze in den letzten zehn vergleichbaren Raids.',
       'Raidassistenten können Ersatzanfragen starten. Der Kandidat hat fünf Minuten zum Annehmen oder Ablehnen; nach Ablauf entscheidet die Raidleitung über den nächsten Kandidaten.',
       'Spieler sehen Ersatzanfragen in der globalen Website-Inbox. Optional verschickt der Discord-Raidmelder direkte Nachrichten mit Annehmen/Ablehnen-Schaltflächen.',
-      'Die manuelle Spielersuche berücksichtigt aktive Charaktere und registrierte Gäste. Spieler ohne Website-Login bleiben als manuell zu bearbeitende Kandidaten sichtbar.',
+      'Die manuelle Spielersuche berücksichtigt aktive Charaktere und registrierte Gäste. Spieler ohne Website-Login können nach Ablauf einer laufenden Anfrage nur durch Raidlead oder Admin manuell übernommen werden.',
       'Buff-/Debuff-Gruppen beschreiben mögliche Klassen-/Spec-Effekte und keine live geprüften Auren, Talente oder Begleiter.',
     ],
   },

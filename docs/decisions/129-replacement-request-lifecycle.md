@@ -27,6 +27,8 @@ Acceptance runs inside one SQLite write transaction. It re-checks the raid, seat
 
 Only the assigned raid lead of that raid or an ADMIN may cancel an expired request or choose the next candidate. A candidate may never extend their own deadline or assign themselves after expiry.
 
+A directory candidate without an active website login is manual-only. The assigned raid lead or an ADMIN may assign that character directly to the target seat, but only when no live five-minute response window is being bypassed. An expired request is first transitioned to `LEAD_DECISION`, audited, then closed as `CANCELLED` with the manual-assignment decision. The operation validates role/spec, active player and character, absence state, duplicate roster membership and target loot; it then uses the same correction transaction, signup withdrawal, bench cleanup and audit rules as an accepted request.
+
 ## Consequences
 
 - A seat remains unchanged while a request is pending.

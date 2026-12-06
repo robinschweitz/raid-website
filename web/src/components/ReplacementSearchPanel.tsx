@@ -113,6 +113,7 @@ export function ReplacementSearchPanel({ raidID, attendance, classSpecs, playerN
     setError('')
     setMessage('')
     const query = new URLSearchParams({ role })
+    if (selectedSeat) query.set('target_attendance_id', String(selectedSeat.id))
     if (className) query.set('class', className)
     if (spec) query.set('spec', spec)
     if (minimumGearScore !== '') query.set('min_gear_score', minimumGearScore)

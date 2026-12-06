@@ -31,3 +31,6 @@ Equivalent providers share a group key. Coverage is a ranking signal after role 
 - The result is a potential-effect comparison, not a live buff checker.
 - The catalog can be corrected as WotLK 3.3.5a equivalence evidence improves without changing request lifecycle semantics.
 - Class/spec coverage and current roster state are read-only; they do not alter signup, attendance, EP or audit data.
+
+
+The initial equivalence mapping is cross-checked against the WotLK 3.3.5a raid-effect overview at [WotLK Helper](https://wotlkhelper.com/category/other_guides/raid-buffs-and-debuffs-in-wotlk-335a), with [Icy Veins](https://www.icy-veins.com/wotlk-classic/raid-buffs-and-debuffs) and [Wowhead](https://www.wowhead.com/wotlk/guide/raids/buffs-and-debuffs) as independent cross-checks. The mapping deliberately favours conservative group keys over trying to represent every spell rank or talent condition.

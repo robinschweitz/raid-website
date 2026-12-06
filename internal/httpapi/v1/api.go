@@ -154,6 +154,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/raid-series/{id}/plan", RequireRole(validation.RoleRaidassistent, a.planRaidSeries))
 
 	mux.HandleFunc("GET /api/v1/raids/{id}/attendance", a.listAttendance)
+	mux.HandleFunc("GET /api/v1/raids/{id}/attendance/replacement-candidates", RequireRole(validation.RoleRaidassistent, a.getReplacementCandidates))
 	mux.HandleFunc("GET /api/v1/raids/{id}/recruitment-template", RequireRole(validation.RoleRaidassistent, a.getRecruitmentTemplate))
 	mux.HandleFunc("PUT /api/v1/raids/{id}/recruitment-template", RequireRole(validation.RoleRaidassistent, a.saveRecruitmentTemplate))
 	mux.HandleFunc("GET /api/v1/raids/{id}/signups", RequireAuth(a.getSignups))

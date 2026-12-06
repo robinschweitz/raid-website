@@ -2,15 +2,12 @@ package replacement
 
 import (
 	"context"
-	"errors"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/uptrace/bun"
 
 	"raid-website/internal/attendance"
-	"raid-website/internal/character"
 	"raid-website/internal/raid"
 	"raid-website/internal/raidsignup"
 	"raid-website/internal/validation"
@@ -215,6 +212,7 @@ func (s *RequestService) EnrichCandidates(
 		candidate.NewBuffs = effectCoverage(set.buffs, coveredBuffs)
 		candidate.NewDebuffs = effectCoverage(set.debuffs, coveredDebuffs)
 		added := len(candidate.NewBuffs) + len(candidate.NewDebuffs)
+		candidate.CoverageScore = added
 		if added > 0 {
 			candidate.Reasons = append(candidate.Reasons, addedString(added))
 		}
@@ -367,8 +365,3 @@ func addedString(count int) string {
 	return intString(count) + " zusätzliche, bisher ungedeckte Raid-Effekte"
 }
 
-// Keep the following imports tied to this file's query model.
-var _ = errors.Is
-var _ = character.Character{}
-var _ = time.Second
-var _ = validation.RoleAdmin

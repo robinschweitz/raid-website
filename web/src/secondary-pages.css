@@ -666,3 +666,105 @@
   .poll-editor-option { grid-template-columns: minmax(0, 1fr) auto auto; }
   .poll-editor-option > button:last-child { grid-column: 1 / -1; }
 }
+
+
+/* Intelligente Ersatzsuche im bestehenden Raidroster. */
+.replacement-search {
+  margin-top: 16px;
+  padding: 0;
+  border: 1px solid #34556b;
+  border-top: 2px solid #7ad7ff;
+  border-radius: 5px;
+  background: linear-gradient(145deg, #10273a, #071521);
+  overflow: hidden;
+}
+.replacement-search > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  color: #c7efff;
+  cursor: pointer;
+  list-style: none;
+}
+.replacement-search > summary::-webkit-details-marker { display: none; }
+.replacement-search > summary small {
+  display: block;
+  margin-top: 3px;
+  color: #9eafc3;
+  font-size: 12px;
+  font-weight: 400;
+}
+.replacement-search-body { padding: 0 16px 16px; }
+.replacement-search-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  align-items: end;
+  gap: 12px;
+  margin: 14px 0;
+}
+.replacement-search-filters label {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  color: #9eafc3;
+  font-size: 12px;
+}
+.replacement-search-filters input,
+.replacement-search-filters select {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+}
+.replacement-search-filters button { min-height: 36px; }
+.replacement-candidate-list { display: grid; gap: 8px; margin-top: 14px; }
+.replacement-candidate-list .section-heading { margin-bottom: 4px; }
+.replacement-candidate {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid #31536a;
+  border-radius: 5px;
+  background: #0b1b2b;
+}
+.replacement-candidate-main { flex: 1; min-width: 0; }
+.replacement-candidate-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.replacement-candidate-meta {
+  display: block;
+  margin-top: 3px;
+  color: #a9bece;
+  font-size: 12px;
+}
+.replacement-candidate-reasons {
+  margin: 6px 0 0;
+  color: #bfe8f7;
+  font-size: 12px;
+}
+.replacement-candidate-warnings {
+  margin: 6px 0 0 16px;
+  color: #ffd27a;
+  font-size: 12px;
+}
+.replacement-search-empty {
+  padding: 12px;
+  border: 1px solid #34556b;
+  border-radius: 5px;
+  color: #c7efff;
+}
+.replacement-search-footnote {
+  margin: 14px 0 0;
+  color: #9eafc3;
+  font-size: 12px;
+}
+
+@media (max-width: 650px) {
+  .replacement-search-filters { grid-template-columns: minmax(0, 1fr); }
+  .replacement-candidate { align-items: flex-start; }
+}

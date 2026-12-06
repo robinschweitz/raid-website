@@ -213,6 +213,22 @@ export interface SignupOverview {
   class_specs: Record<string, string[]>
 }
 
+export interface ReplacementCandidate {
+  player_id: number
+  character_id: number
+  character_name: string
+  class: string
+  spec: string
+  role: AttendanceRole
+  source: 'BENCH' | 'SIGNUP'
+  stage: number
+  score: number
+  gear_score: number | null
+  tentative: boolean
+  reasons: string[]
+  warnings: string[]
+}
+
 export interface Attendance {
   id: number
   raid_id: number

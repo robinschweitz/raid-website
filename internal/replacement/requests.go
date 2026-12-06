@@ -16,6 +16,7 @@ import (
 	"raid-website/internal/loot"
 	"raid-website/internal/player"
 	"raid-website/internal/raid"
+	"raid-website/internal/raidcorrection"
 	"raid-website/internal/validation"
 )
 
@@ -26,6 +27,7 @@ var (
 	ErrRequestExpired = errors.New("replacement request expired; raid lead must decide")
 	ErrRequestInvalid = errors.New("invalid replacement request")
 	ErrRequestRaidState = errors.New("raid is no longer active")
+	ErrRequestHasLoot = errors.New("target seat has unwithdrawn loot")
 )
 
 const RequestResponseWindow = 5 * time.Minute
@@ -361,6 +363,22 @@ func (s *RequestService) Respond(ctx context.Context, playerID, requestID int64,
 		if err != nil {
 			return err
 		}
+		awards, err := loot.NewRepo(tx).ListByRaid(ctx, req.RaidID)
+		if err != nil {
+			return err
+		}
+		for _, award := range awards {
+			if award.WithdrawnAt != nil {
+				continue
+			}
+			if award.AwardedToCharacterID != nil && *award.AwardedToCharacterID == req.TargetCharacterID {
+				return ErrRequestHasLoot
+			}
+			if award.AwardedToCharacterID == nil && award.AwardedToPlayerID == req.TargetPlayerID {
+				return ErrRequestHasLoot
+			}
+		}
+
 		bench := make([]attendance.Attendance, 0)
 		if err := tx.NewSelect().Model(&bench).Where("raid_id = ?", req.RaidID).
 			Where("player_id = ?", req.CandidatePlayerID).Where("is_bench = TRUE").
@@ -398,18 +416,41 @@ func (s *RequestService) Respond(ctx context.Context, playerID, requestID int64,
 				return err
 			}
 		}
-		target.PlayerID = candidatePlayer.ID
-		target.CharacterID = candidateChar.ID
-		target.CharacterName = candidateChar.Name
-		target.Class = candidateChar.Class
-		target.Spec = req.CandidateSpec
-		target.Role = req.CandidateRole
-		target.IsSubstitute = true
-		target.UpdatedAt = now
-		if err := attendance.NewRepo(tx).Update(ctx, target); err != nil {
+		characterName := candidateChar.Name
+		className := candidateChar.Class
+		specName := req.CandidateSpec
+		correction := raidcorrection.NewService(raidcorrection.NewRepo(tx))
+		updatedTarget, err := correction.CorrectAttendance(
+			ctx,
+			req.RaidID,
+			target.ID,
+			playerID,
+			"Ersatzplatz angenommen",
+			func(row *attendance.Attendance) {
+				row.PlayerID = candidatePlayer.ID
+				row.CharacterID = candidateChar.ID
+				row.Role = req.CandidateRole
+				row.IsSubstitute = true
+				row.IsBench = false
+				row.LateJoin = false
+				row.EarlyLeave = false
+				row.Notes = ""
+			},
+			raidcorrection.SnapshotPatch{
+				CharacterName: &characterName,
+				Class: &className,
+				Spec: &specName,
+			},
+		)
+		if err != nil {
 			return err
 		}
+		target = updatedTarget
 		for i := range bench {
+			// Remove quick-add idempotency links before deleting the bench attendance row.
+			if _, err := tx.ExecContext(ctx, "DELETE FROM raid_quick_add_requests WHERE attendance_id = ?", bench[i].ID); err != nil {
+				return err
+			}
 			if _, err := tx.NewDelete().Model((*attendance.Attendance)(nil)).Where("id = ?", bench[i].ID).Exec(ctx); err != nil {
 				return err
 			}

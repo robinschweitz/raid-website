@@ -78,6 +78,7 @@ func TestRecommendDoesNotSuggestNonBenchRosterOrWithdrawnSignup(t *testing.T) {
 		},
 		Signups: []raidsignup.Entry{
 			{PlayerID: 1, CharacterID: 10, CharacterName: "AlreadyRaid", Class: "Magier", Spec: "Feuer", Specs: []string{"Feuer"}},
+			{PlayerID: 1, CharacterID: 11, CharacterName: "AlreadyRaidAlt", Class: "Jäger", Spec: "Treffsicherheit", Specs: []string{"Treffsicherheit"}},
 			{PlayerID: 2, CharacterID: 20, CharacterName: "Withdrawn", Class: "Jäger", Spec: "Treffsicherheit", Specs: []string{"Treffsicherheit"}, IsWithdrawn: true},
 			{PlayerID: 3, CharacterID: 30, CharacterName: "AcceptedNonBench", Class: "Hexer", Spec: "Gebrechen", Specs: []string{"Gebrechen"}, IsAccepted: true},
 		},

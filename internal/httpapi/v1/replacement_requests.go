@@ -27,6 +27,8 @@ type replacementResponseBody struct {
 	Action string `json:"action"`
 }
 
+// createReplacementRequest opens a five-minute invitation and returns the
+// persisted request before attempting best-effort push/Discord delivery.
 func (a *API) createReplacementRequest(w http.ResponseWriter, r *http.Request) {
 	actorID, ok := ActorID(r)
 	if !ok {
@@ -57,6 +59,8 @@ func (a *API) createReplacementRequest(w http.ResponseWriter, r *http.Request) {
 	a.notifyReplacementCandidate(r, req)
 }
 
+// assignManualReplacement is the no-login fallback. The service still checks
+// that the caller is the raidlead/admin for this exact raid.
 func (a *API) assignManualReplacement(w http.ResponseWriter, r *http.Request) {
 	actorID, ok := ActorID(r)
 	if !ok {
@@ -106,6 +110,8 @@ func (a *API) listReplacementRequests(w http.ResponseWriter, r *http.Request) {
 	writeListJSON(w, rows)
 }
 
+// decideReplacementRequest accepts only the raidlead's post-timeout CANCEL/NEXT
+// decision. NEXT creates a new request and sends a fresh candidate notification.
 func (a *API) decideReplacementRequest(w http.ResponseWriter, r *http.Request) {
 	actorID, ok := ActorID(r)
 	if !ok {
@@ -161,6 +167,8 @@ func (a *API) listMyReplacementRequests(w http.ResponseWriter, r *http.Request) 
 	writeListJSON(w, rows)
 }
 
+// respondReplacementRequest lets the invited account answer from the global
+// inbox; the RequestService checks candidate identity and expiry again.
 func (a *API) respondReplacementRequest(w http.ResponseWriter, r *http.Request) {
 	playerID, ok := ActorID(r)
 	if !ok {
@@ -241,6 +249,8 @@ func (a *API) discordInteractions(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(response)
 }
 
+// notifyReplacementCandidate is best effort. A saved request remains visible in
+// the website inbox even when Web Push or Discord is unavailable.
 func (a *API) notifyReplacementCandidate(r *http.Request, req *replacement.Request) {
 	if req == nil {
 		return

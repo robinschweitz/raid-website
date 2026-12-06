@@ -24,6 +24,8 @@ import (
 
 const apiBase = "https://discord.com/api/v10"
 
+// Service is an optional Discord transport. Website request records remain the
+// source of truth; Discord buttons call the same RequestService as the web inbox.
 type Service struct {
 	db bun.IDB
 	token string
@@ -34,6 +36,8 @@ type Service struct {
 	now func() time.Time
 }
 
+// NewService disables Discord when configuration is absent or partial so a bot
+// setup problem cannot prevent the raid website from starting.
 func NewService(db bun.IDB, token, applicationID, guildID, publicKeyHex string) (*Service, error) {
 	token = strings.TrimSpace(token)
 	applicationID = strings.TrimSpace(applicationID)
@@ -105,6 +109,8 @@ func (s *Service) request(ctx context.Context, method, path string, body any) ([
 	return data, nil
 }
 
+// CreateLinkCode stores only a SHA-256 digest. The raw one-time code is returned
+// to the signed-in player and expires after fifteen minutes.
 func (s *Service) CreateLinkCode(ctx context.Context, playerID int64) (string, time.Time, error) {
 	var active bool
 	if err := s.db.NewSelect().TableExpr("players").Column("active").
@@ -137,6 +143,8 @@ func (s *Service) recordLinkAudit(ctx context.Context, playerID int64, action st
 	return err
 }
 
+// consumeLinkCode atomically consumes a live one-time code and links the Discord
+// account. A code cannot be replayed after the stored digest is cleared.
 func (s *Service) consumeLinkCode(ctx context.Context, code, discordUserID string) error {
 	code = strings.ToUpper(strings.TrimSpace(code))
 	discordUserID = strings.TrimSpace(discordUserID)
@@ -162,6 +170,8 @@ func (s *Service) consumeLinkCode(ctx context.Context, code, discordUserID strin
 	return s.recordLinkAudit(ctx, playerID, "discord_account_linked", map[string]any{"discord_linked": true})
 }
 
+// VerifyInteraction checks Discord's Ed25519 signature and rejects timestamps
+// outside the replay window before JSON payloads or button IDs are trusted.
 func (s *Service) VerifyInteraction(r *http.Request) ([]byte, bool) {
 	if !s.Enabled() { return nil, false }
 	signature, err := hex.DecodeString(r.Header.Get("X-Signature-Ed25519"))
@@ -193,6 +203,8 @@ type interactionPayload struct {
 	Member struct { User interactionUser `json:"user"` } `json:"member"`
 }
 
+// HandleInteraction maps /link and replacement buttons onto the shared account
+// and request services. It does not update raid attendance itself.
 func (s *Service) HandleInteraction(ctx context.Context, payload []byte, requests *replacement.RequestService) (map[string]any, error) {
 	var interaction interactionPayload
 	if err := json.Unmarshal(payload, &interaction); err != nil { return nil, err }
@@ -240,6 +252,8 @@ func messageResponse(content string) map[string]any {
 	return map[string]any{"type": 4, "data": map[string]any{"content": content, "flags": 64}}
 }
 
+// SendReplacementRequest sends a best-effort DM to a linked candidate. Delivery
+// failure does not invalidate the persisted request or the website inbox option.
 func (s *Service) SendReplacementRequest(ctx context.Context, req *replacement.Request) error {
 	if !s.Enabled() || req == nil { return nil }
 	var discordUserID string

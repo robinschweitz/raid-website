@@ -14,6 +14,7 @@ import (
 	"raid-website/internal/validation"
 )
 
+// History summarizes a player's appearances in the most comparable completed raids.
 type History struct {
 	Appearances int
 	LastPlayedAt *time.Time
@@ -40,6 +41,8 @@ type historyRow struct {
 	LastPlayedAt *time.Time `bun:"last_played_at"`
 }
 
+// comparableRaidIDs prefers the same series, then the same catalog instance,
+// and finally the latest completed raids when neither has useful history.
 func (s *RequestService) comparableRaidIDs(ctx context.Context, current *raid.Raid) ([]int64, error) {
 	query := func(seriesID *int64, instanceID *string) ([]int64, error) {
 		ids := make([]int64, 0, 10)
@@ -73,6 +76,8 @@ func (s *RequestService) comparableRaidIDs(ctx context.Context, current *raid.Ra
 	return query(nil, nil)
 }
 
+// historyForRaid counts actual non-bench appearances, not signups or invitations.
+// Lower counts and older last-played dates are preferred for substitute fairness.
 func (s *RequestService) historyForRaid(ctx context.Context, current *raid.Raid) (map[int64]History, error) {
 	ids, err := s.comparableRaidIDs(ctx, current)
 	if err != nil {
@@ -99,6 +104,8 @@ func (s *RequestService) historyForRaid(ctx context.Context, current *raid.Raid)
 	return out, nil
 }
 
+// activeProfiles is the active character directory used for manual search and
+// for enriching candidates discovered from bench/signups with account metadata.
 func activeProfiles(ctx context.Context, db bun.IDB) ([]candidateProfile, error) {
 	rows := make([]candidateProfile, 0)
 	err := db.NewSelect().TableExpr("characters AS c").
@@ -111,6 +118,8 @@ func activeProfiles(ctx context.Context, db bun.IDB) ([]candidateProfile, error)
 	return rows, err
 }
 
+// candidateStage preserves the requested fit tiers: exact class/spec first,
+// another spec of the requested class second, and role-compatible alternatives third.
 func candidateStage(v Vacancy, className, spec string) (int, int, []string) {
 	stage, score := 3, 60
 	reasons := []string{"Rolle passt zur gesuchten Position"}
@@ -146,6 +155,8 @@ func tentativePlayers(absences []raidsignup.Absence) map[int64]bool {
 	return out
 }
 
+// currentEffects excludes the selected seat and the bench. Only effects potentially
+// supplied by the remaining active roster count as already covered.
 func currentEffects(roster []attendance.Attendance, targetID int64) (map[string]string, map[string]string) {
 	buffs := make(map[string]string)
 	debuffs := make(map[string]string)
@@ -302,6 +313,8 @@ func (s *RequestService) EnrichCandidates(
 			}
 		}
 	}
+	// Keep fit stage as the primary sort. Within a stage, prefer new raid effects,
+	// then fewer recent appearances, then bench/signup source and gear score.
 	sort.SliceStable(enriched, func(i, j int) bool {
 		a, b := enriched[i], enriched[j]
 		if a.Stage != b.Stage {

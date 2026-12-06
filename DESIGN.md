@@ -512,3 +512,12 @@ None open. The owner resolved DQ-1 to DQ-5 on 2026-10-22; the answers are in the
 - Dashboard news use existing cards and German labels. Important unread messages display a labelled dialog with “Verstanden”.
 - News rendered as plain text respecting line breaks. Staff editing behind a disclosure.
 - The dashboard shows the three newest posts; older posts sit in a collapsed "Ältere Raid-News (n)" disclosure below them, so they stay in the list (FR-NEWS-3) without pushing the page down.
+
+
+## Ersatzsuche, Anfragen und Raidmelder
+
+Die Ersatzsuche bleibt ein einklappbares Element im Raid-Rosterbereich. Mitarbeitende wählen einen Zielplatz und sehen Kandidaten nach Rollen-/Klassenpassung, ergänzenden nicht stapelnden Buff-/Debuff-Gruppen und Teilnahmehistorie. Die optionale manuelle Suche durchsucht aktive registrierte Charaktere einschließlich Gäste; Konten ohne Login sind nur manuell übernehmbar.
+
+Eine Ersatzanfrage zeigt fünf Minuten Restzeit. Der angefragte Spieler antwortet in der globalen Website-Inbox oder optional per Discord-Direktnachricht mit **Annehmen** oder **Ablehnen**. Bei Fristablauf wechselt der Vorgang beim nächsten Abruf in den Zustand „Raidlead entscheidet“. Nur die zuständige Raidleitung oder ein Administrator kann den nächsten Kandidaten wählen oder den Vorgang beenden.
+
+Der Discord-Link wird in den Kontosicherheitseinstellungen per Einmalcode erzeugt. Der Bot ist optional und ohne vollständige Serverkonfiguration deaktiviert. Er verwendet die Website als Quelle der Wahrheit und ändert den Rosterplatz ausschließlich über denselben geprüften Antwortablauf.

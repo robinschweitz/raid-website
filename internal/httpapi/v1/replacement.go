@@ -2,6 +2,7 @@ package v1
 
 import (
 	"database/sql"
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -63,7 +64,7 @@ func (a *API) getReplacementCandidates(w http.ResponseWriter, r *http.Request) {
 
 	rd, err := a.Raids.Get(r.Context(), raidID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			WriteError(w, http.StatusNotFound, "not_found", "raid not found")
 		} else {
 			WriteError(w, http.StatusInternalServerError, "internal", "could not load raid")

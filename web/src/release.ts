@@ -3,10 +3,13 @@ export const appVersion = '1.0.103'
 export const changelog = [
   {
     version: appVersion,
-    title: 'Intelligente Ersatzsuche im Raid',
+    title: 'Ersatzanfragen, Fairness und Discord-Raidmelder',
     changes: [
-      'Die Raid-Aufstellung bietet für Raidassistenten eine mehrstufige Ersatzsuche: zuerst passende Klasse und Spezialisierung, danach gleichwertige Rollen-Alternativen.',
-      'Vorschläge zeigen, ob sie aus der Ersatzbank oder den offenen Anmeldungen stammen, und erklären Treffer sowie Gearscore-Warnungen. Die Suche verändert die Aufstellung nicht.',
+      'Die mehrstufige Ersatzsuche bewertet Rolle, Klasse/Spec, mögliche Buff- und Debuff-Ergänzungen sowie Einsätze in den letzten zehn vergleichbaren Raids.',
+      'Raidassistenten können Ersatzanfragen starten. Der Kandidat hat fünf Minuten zum Annehmen oder Ablehnen; nach Ablauf entscheidet die Raidleitung über den nächsten Kandidaten.',
+      'Spieler sehen Ersatzanfragen in der globalen Website-Inbox. Optional verschickt der Discord-Raidmelder direkte Nachrichten mit Annehmen/Ablehnen-Schaltflächen.',
+      'Die manuelle Spielersuche berücksichtigt aktive Charaktere und registrierte Gäste. Spieler ohne Website-Login bleiben als manuell zu bearbeitende Kandidaten sichtbar.',
+      'Buff-/Debuff-Gruppen beschreiben mögliche Klassen-/Spec-Effekte und keine live geprüften Auren, Talente oder Begleiter.',
     ],
   },
   {

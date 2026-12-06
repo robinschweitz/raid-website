@@ -16,6 +16,7 @@ import (
 	"raid-website/internal/auth"
 	"raid-website/internal/bosskill"
 	"raid-website/internal/character"
+	"raid-website/internal/discordbot"
 	"raid-website/internal/enhancepoints"
 	v1 "raid-website/internal/httpapi/v1"
 	"raid-website/internal/loot"
@@ -31,6 +32,7 @@ import (
 	"raid-website/internal/raidsignup"
 	"raid-website/internal/recruitment"
 	"raid-website/internal/registration"
+	"raid-website/internal/replacement"
 	"raid-website/internal/roster"
 	"raid-website/internal/shadowmourne"
 	"raid-website/internal/statistics"
@@ -54,6 +56,7 @@ type Options struct {
 	VAPIDKey *push.VAPIDKey
 	// PushSender replaces the HTTP push sender, for tests.
 	PushSender push.Sender
+	Discord *discordbot.Service
 }
 
 // New constructs the HTTP handler tree with all v1 dependencies wired.
@@ -129,6 +132,8 @@ func New(db *bun.DB, opts Options) (http.Handler, error) {
 		Registration:      registrationSvc,
 		AccountMerge:      accountmerge.NewService(accountmerge.NewRepo(db)),
 		Push:              pushSvc,
+		ReplacementRequests: replacement.NewRequestService(db),
+		Discord: opts.Discord,
 	})
 
 	mux := http.NewServeMux()

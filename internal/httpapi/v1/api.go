@@ -13,6 +13,7 @@ import (
 	"raid-website/internal/audit"
 	"raid-website/internal/auth"
 	"raid-website/internal/character"
+	"raid-website/internal/discordbot"
 	"raid-website/internal/enhancepoints"
 	"raid-website/internal/loot"
 	"raid-website/internal/player"
@@ -25,6 +26,7 @@ import (
 	"raid-website/internal/raidsignup"
 	"raid-website/internal/recruitment"
 	"raid-website/internal/registration"
+	"raid-website/internal/replacement"
 	"raid-website/internal/roster"
 	"raid-website/internal/shadowmourne"
 	"raid-website/internal/validation"
@@ -57,6 +59,8 @@ type Deps struct {
 	Registration      *registration.Service
 	AccountMerge      *accountmerge.Service
 	Push              *push.Service
+	ReplacementRequests *replacement.RequestService
+	Discord *discordbot.Service
 }
 
 // API holds the dependencies shared by the v1 HTTP handlers.
@@ -154,7 +158,14 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/raid-series/{id}/plan", RequireRole(validation.RoleRaidassistent, a.planRaidSeries))
 
 	mux.HandleFunc("GET /api/v1/raids/{id}/attendance", a.listAttendance)
+mux.HandleFunc("POST /api/v1/integrations/discord/interactions", a.discordInteractions)
+	mux.HandleFunc("POST /api/v1/account/discord-link", RequireAuth(a.createDiscordLink))
 	mux.HandleFunc("GET /api/v1/raids/{id}/attendance/replacement-candidates", RequireRole(validation.RoleRaidassistent, a.getReplacementCandidates))
+	mux.HandleFunc("POST /api/v1/raids/{id}/attendance/replacement-requests", RequireRole(validation.RoleRaidassistent, a.createReplacementRequest))
+	mux.HandleFunc("GET /api/v1/raids/{id}/attendance/replacement-requests", RequireRole(validation.RoleRaidassistent, a.listReplacementRequests))
+	mux.HandleFunc("POST /api/v1/raids/{id}/attendance/replacement-requests/{requestID}/decision", RequireRole(validation.RoleRaidassistent, a.decideReplacementRequest))
+	mux.HandleFunc("GET /api/v1/replacement-requests/mine", RequireAuth(a.listMyReplacementRequests))
+	mux.HandleFunc("POST /api/v1/replacement-requests/{requestID}/respond", RequireAuth(a.respondReplacementRequest))
 	mux.HandleFunc("GET /api/v1/raids/{id}/recruitment-template", RequireRole(validation.RoleRaidassistent, a.getRecruitmentTemplate))
 	mux.HandleFunc("PUT /api/v1/raids/{id}/recruitment-template", RequireRole(validation.RoleRaidassistent, a.saveRecruitmentTemplate))
 	mux.HandleFunc("GET /api/v1/raids/{id}/signups", RequireAuth(a.getSignups))

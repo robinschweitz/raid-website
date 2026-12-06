@@ -29,6 +29,10 @@ type Config struct {
 	// VAPIDPrivateKey and VAPIDSubject switch Web Push on (FR-32, SC-054).
 	VAPIDPrivateKey string
 	VAPIDSubject    string
+	DiscordBotToken string
+	DiscordApplicationID string
+	DiscordGuildID string
+	DiscordPublicKey string
 }
 
 func Load() (*Config, error) {
@@ -59,6 +63,10 @@ func Load() (*Config, error) {
 		RisingGodsProxyToken:  strings.TrimSpace(getEnv("RISING_GODS_PROXY_TOKEN", "")),
 		VAPIDPrivateKey:       strings.TrimSpace(getEnv("VAPID_PRIVATE_KEY", "")),
 		VAPIDSubject:          strings.TrimSpace(getEnv("VAPID_SUBJECT", "")),
+		DiscordBotToken:       strings.TrimSpace(getEnv("DISCORD_BOT_TOKEN", "")),
+		DiscordApplicationID:  strings.TrimSpace(getEnv("DISCORD_APPLICATION_ID", "")),
+		DiscordGuildID:        strings.TrimSpace(getEnv("DISCORD_GUILD_ID", "")),
+		DiscordPublicKey:      strings.TrimSpace(getEnv("DISCORD_PUBLIC_KEY", "")),
 	}
 	if raw := strings.TrimSpace(os.Getenv("TOTP_ENCRYPTION_KEY")); raw != "" {
 		key, err := base64.StdEncoding.DecodeString(raw)

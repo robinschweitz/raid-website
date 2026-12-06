@@ -194,6 +194,25 @@ func validateCandidate(ctx context.Context, db bun.IDB, raidID, targetAttendance
 	return p, c, nil
 }
 
+func targetHasUnwithdrawnLoot(ctx context.Context, db bun.IDB, raidID, playerID, characterID int64) (bool, error) {
+	awards, err := loot.NewRepo(db).ListByRaid(ctx, raidID)
+	if err != nil {
+		return false, err
+	}
+	for _, award := range awards {
+		if award.WithdrawnAt != nil {
+			continue
+		}
+		if award.AwardedToCharacterID != nil && *award.AwardedToCharacterID == characterID {
+			return true, nil
+		}
+		if award.AwardedToCharacterID == nil && award.AwardedToPlayerID == playerID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (s *RequestService) Create(ctx context.Context, actorID, raidID, targetAttendanceID, candidatePlayerID, candidateCharacterID int64, spec string) (*Request, error) {
 	var created *Request
 	err := s.transaction(ctx, func(ctx context.Context, tx bun.Tx) error {
@@ -206,6 +225,13 @@ func (s *RequestService) Create(ctx context.Context, actorID, raidID, targetAtte
 		}
 		if target.PlayerID == candidatePlayerID {
 			return ErrRequestInvalid
+		}
+		hasLoot, err := targetHasUnwithdrawnLoot(ctx, tx, raidID, target.PlayerID, target.CharacterID)
+		if err != nil {
+			return err
+		}
+		if hasLoot {
+			return ErrRequestHasLoot
 		}
 		if _, err := player.NewRepo(tx).Get(ctx, actorID); err != nil {
 			return ErrRequestForbidden
@@ -363,20 +389,12 @@ func (s *RequestService) Respond(ctx context.Context, playerID, requestID int64,
 		if err != nil {
 			return err
 		}
-		awards, err := loot.NewRepo(tx).ListByRaid(ctx, req.RaidID)
+		hasLoot, err := targetHasUnwithdrawnLoot(ctx, tx, req.RaidID, req.TargetPlayerID, req.TargetCharacterID)
 		if err != nil {
 			return err
 		}
-		for _, award := range awards {
-			if award.WithdrawnAt != nil {
-				continue
-			}
-			if award.AwardedToCharacterID != nil && *award.AwardedToCharacterID == req.TargetCharacterID {
-				return ErrRequestHasLoot
-			}
-			if award.AwardedToCharacterID == nil && award.AwardedToPlayerID == req.TargetPlayerID {
-				return ErrRequestHasLoot
-			}
+		if hasLoot {
+			return ErrRequestHasLoot
 		}
 
 		bench := make([]attendance.Attendance, 0)

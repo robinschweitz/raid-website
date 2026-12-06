@@ -10,6 +10,9 @@ import (
 	"raid-website/internal/validation"
 )
 
+// getReplacementCandidates builds advisory candidates from the current raid's
+// bench and open signups, then enriches them with directory, fairness and
+// potential-effect data. It never writes attendance or signup state.
 func (a *API) getReplacementCandidates(w http.ResponseWriter, r *http.Request) {
 	raidID, ok := pathID(r, "id")
 	if !ok {

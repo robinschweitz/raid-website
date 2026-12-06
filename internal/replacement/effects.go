@@ -8,11 +8,17 @@ import (
 
 // effectSet describes potential raid effects of a class/spec in WotLK 3.3.5a.
 // It is intentionally not a live aura, talent, pet or uptime check.
+// effectSet groups potential buffs and debuffs by their shared, non-stacking
+// category. Different class/spec providers use the same key when they are
+// interchangeable for raid-coverage scoring.
 type effectSet struct {
 	buffs   map[string]string
 	debuffs map[string]string
 }
 
+// effectsForSpec is a static WotLK 3.3.5a capability map, not a live check of
+// talents, glyphs, pets, totems, auras or encounter uptime. Keep the keys stable:
+// they define which providers are treated as equivalent by the search.
 func effectsForSpec(className, spec string) effectSet {
 	className = validation.NormalizeClassName(className)
 	buffs := map[string]string{}
@@ -172,6 +178,8 @@ func effectLabels(set map[string]string) []string {
 	return out
 }
 
+// effectCoverage returns only categories the remaining raid does not already
+// have. Each shared key contributes at most once to the candidate's score.
 func effectCoverage(candidate, current map[string]string) []string {
 	out := make([]string, 0)
 	for key, label := range candidate {

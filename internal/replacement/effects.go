@@ -28,12 +28,12 @@ func effectsForSpec(className, spec string) effectSet {
 			addB("ap_percent", "Angriffskraft prozentual")
 			addD("attack_power_reduction", "Gegnerische Angriffskraft reduziert")
 		}
-		if spec == "Blut (Tank)" || spec == "Frost" {
+		if spec == "Blut (Tank)" || spec == "Blut (DD)" || spec == "Frost" {
 			addB("melee_haste", "Nahkampftempo")
 		}
 		if spec == "Unheilig" {
 			addD("spell_damage_taken", "Magieschaden auf dem Ziel")
-			addD("spell_crit_taken", "Kritische Trefferchance auf dem Ziel")
+			addD("crit_taken", "Kritische Trefferchance auf dem Ziel")
 		}
 
 	case "Druide":
@@ -49,8 +49,6 @@ func effectsForSpec(className, spec string) effectSet {
 		if spec == "Wilder Kampf (Cat)" || spec == "Wächter (Tank / Bär)" {
 			addB("physical_crit", "Physische kritische Trefferchance")
 			addD("bleed_taken", "Blutungsschaden auf dem Ziel")
-		}
-		if spec == "Wächter (Tank / Bär)" {
 			addD("attack_speed_slow", "Angriffstempo des Gegners reduziert")
 		}
 
@@ -116,6 +114,7 @@ func effectsForSpec(className, spec string) effectSet {
 		if spec == "Elementar" {
 			addB("spell_power", "Zaubermacht")
 			addB("spell_crit", "Zauberkritische Trefferchance")
+			addD("crit_taken", "Kritische Trefferchance auf dem Ziel")
 		}
 		if spec == "Verstärkung" {
 			addB("ap_percent", "Angriffskraft prozentual")
@@ -125,6 +124,9 @@ func effectsForSpec(className, spec string) effectSet {
 	case "Schurke":
 		addD("armor_major", "Rüstungsreduktion (stark)")
 		addD("healing_reduction", "Heilung des Gegners reduziert")
+		if spec == "Meucheln" {
+			addD("crit_taken", "Kritische Trefferchance auf dem Ziel")
+		}
 		if spec == "Kampf" {
 			addD("physical_damage_taken", "Physischer Schaden auf dem Ziel")
 		}
@@ -132,6 +134,7 @@ func effectsForSpec(className, spec string) effectSet {
 	case "Hexer":
 		addB("intellect", "Intelligenz")
 		addB("spirit", "Willenskraft")
+		addB("stamina", "Ausdauer")
 		addD("armor_minor", "Rüstungsreduktion (gering)")
 		addD("attack_power_reduction", "Gegnerische Angriffskraft reduziert")
 		addD("spell_damage_taken", "Magieschaden auf dem Ziel")

@@ -1,4 +1,4 @@
-# ADR 127: Read-only staged replacement recommendations
+# ADR 127: Staged replacement recommendations and roster integration
 
 Status: Accepted
 
@@ -11,8 +11,8 @@ EP and roster snapshot rules.
 
 ## Decision
 
-The active raid workspace offers staff a read-only candidate search for one
-vacancy. The server derives candidates from:
+The active raid workspace offers staff a staged candidate search for one
+vacancy. The initial candidate-query step remains read-only. The server derives candidates from:
 
 - the current raid's Ersatzbank roster rows;
 - pending, non-withdrawn signups that have not already been accepted;
@@ -39,17 +39,11 @@ raid's Roster permission. The client presents a collapsed panel below the
 existing roster and bench, using the established roster cards, class emblems,
 badges and responsive layout.
 
-The first version does not score raid-buff or debuff coverage, historical
-replacement fairness, outside-guild guests, or availability not represented by
-the current signup/absence data. These require explicit follow-up decisions and
-separate implementation work. In particular, OQ-17 tracks the 3.3.5a buff/debuff
-equivalence catalogue.
+Subsequent accepted extensions add history-based fairness, non-stacking buff/debuff coverage, manual directory search including registered guests, and an audited request/response lifecycle. A candidate request is distinct from the read-only search: it does not reserve a seat until the candidate accepts. See ADR 128 for the effect groups, ADR 129 for request state transitions and ADR 130 for Discord delivery.
 
 ## Consequences
 
-- No database migration or new persistent table is required.
-- Existing Ersatzbank and per-raid roster snapshots remain unchanged.
-- Recommendations are explanatory and read-only; the raid lead chooses and
-  contacts a candidate using the existing workflow.
-- Future request/response management, history weighting and Discord delivery
-  can build on this candidate result without changing ADR 038.
+- Search is derived from existing roster, signup, absence and directory data; it does not mutate those records.
+- Replacement requests are persisted separately and do not reserve a seat while pending.
+- Assignment uses the existing raid-correction transaction so the seat, bench row, snapshots and audit trail remain consistent.
+- The request lifecycle and optional Discord transport are specified separately in ADR 129 and ADR 130.

@@ -58,6 +58,10 @@ func securityHeaders(enableHSTS bool) func(http.Handler) http.Handler {
 func csrfProtection(trustProxyHeaders bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/v1/integrations/discord/interactions" && r.Method == http.MethodPost {
+				next.ServeHTTP(w, r)
+				return
+			}
 			if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
 				next.ServeHTTP(w, r)
 				return

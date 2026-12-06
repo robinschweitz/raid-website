@@ -1,6 +1,10 @@
 package replacement
 
-import "raid-website/internal/validation"
+import (
+	"slices"
+
+	"raid-website/internal/validation"
+)
 
 // effectSet contains potential WotLK 3.3.5a raid effects. Keys identify
 // non-stacking categories; labels are what the roster UI displays. This is

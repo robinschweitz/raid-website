@@ -56,6 +56,37 @@ func (a *API) createReplacementRequest(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusCreated, map[string]any{"data": req})
 }
 
+func (a *API) assignManualReplacement(w http.ResponseWriter, r *http.Request) {
+	actorID, ok := ActorID(r)
+	if !ok {
+		WriteError(w, http.StatusUnauthorized, "missing_actor", "session required")
+		return
+	}
+	raidID, ok := pathID(r, "id")
+	if !ok {
+		BadRequest(w, "invalid raid id")
+		return
+	}
+	var body createReplacementRequestBody
+	if err := DecodeJSON(r, &body); err != nil {
+		BadRequest(w, "malformed json body")
+		return
+	}
+	if a.ReplacementRequests == nil {
+		WriteError(w, http.StatusServiceUnavailable, "replacement_disabled", "replacement search is unavailable")
+		return
+	}
+	row, err := a.ReplacementRequests.AssignManual(
+		r.Context(), actorID, raidID, body.TargetAttendanceID,
+		body.CandidatePlayerID, body.CandidateCharacterID, body.Spec,
+	)
+	if err != nil {
+		writeReplacementError(w, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{"data": row})
+}
+
 func (a *API) listReplacementRequests(w http.ResponseWriter, r *http.Request) {
 	raidID, ok := pathID(r, "id")
 	if !ok {

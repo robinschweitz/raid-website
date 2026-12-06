@@ -138,6 +138,36 @@ func stringPointer(value string) *string {
 	return &value
 }
 
+func (f *requestFixture) addManualCandidate(t *testing.T, name string) (*player.Player, *character.Character) {
+	t.Helper()
+	ctx := context.Background()
+	p := &player.Player{
+		Name: name,
+		Role: validation.RoleGuest,
+		Active: true,
+		CreatedAt: f.now,
+		UpdatedAt: f.now,
+	}
+	if err := player.NewRepo(f.database.DB).Create(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	c := &character.Character{
+		PlayerID: p.ID,
+		Name: name + "Heal",
+		Class: "Priester",
+		MainSpec: "Heilig",
+		SecondSpec: "",
+		Active: true,
+		CreatedAt: f.now,
+		UpdatedAt: f.now,
+	}
+	if err := character.NewRepo(f.database.DB).Create(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	return p, c
+}
+
+
 func TestReplacementRequestAcceptanceMovesSeatAndRemovesBenchAtomically(t *testing.T) {
 	f := setupRequestFixture(t)
 	ctx := context.Background()
@@ -256,5 +286,48 @@ func TestReplacementRequestTimeoutRequiresRaidleadDecision(t *testing.T) {
 	}
 	if statusByID[request.ID] != RequestSuperseded || statusByID[next.ID] != RequestCancelled {
 		t.Fatalf("unexpected request history after next/cancel: %+v", statusByID)
+	}
+}
+
+func TestManualAssignmentIsRaidleadOnlyAndWaitsForRequestExpiry(t *testing.T) {
+	f := setupRequestFixture(t)
+	ctx := context.Background()
+	requestCandidate, requestCharacter := f.addCandidate(t, "OnlineCandidate", false)
+	manualCandidate, manualCharacter := f.addManualCandidate(t, "GuestNoLogin")
+
+	request, err := f.service.Create(
+		ctx, f.leader.ID, f.raid.ID, f.targetAttendanceID,
+		requestCandidate.ID, requestCharacter.ID, requestCharacter.MainSpec,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.AssignManual(
+		ctx, f.leader.ID, f.raid.ID, f.targetAttendanceID,
+		manualCandidate.ID, manualCharacter.ID, manualCharacter.MainSpec,
+	); !errors.Is(err, ErrRequestConflict) {
+		t.Fatalf("manual assignment must not bypass a live response window: %v", err)
+	}
+
+	expiredService := f.service.WithClock(func() time.Time { return f.now.Add(6 * time.Minute) })
+	if _, err := expiredService.AssignManual(
+		ctx, f.leader.ID, f.raid.ID, f.targetAttendanceID,
+		manualCandidate.ID, manualCharacter.ID, manualCharacter.MainSpec,
+	); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := expiredService.ListForRaid(ctx, f.raid.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stored) != 1 || stored[0].ID != request.ID || stored[0].Status != RequestCancelled {
+		t.Fatalf("expired request was not closed by manual takeover: %+v", stored)
+	}
+	rows, err := attendance.NewRepo(f.database.DB).ListByRaid(ctx, f.raid.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].PlayerID != manualCandidate.ID || rows[0].CharacterID != manualCharacter.ID {
+		t.Fatalf("manual candidate did not receive the selected seat: %+v", rows)
 	}
 }

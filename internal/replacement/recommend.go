@@ -54,36 +54,54 @@ func RoleForSpec(className, spec string) (validation.AttendanceRole, bool) {
 	}
 	switch className {
 	case "Todesritter":
-		if spec == "Blut (Tank)" { return validation.RoleTank, true }
-		if slices.Contains([]string{"Blut (DD)", "Frost", "Unheilig"}, spec) { return validation.RoleDD, true }
+		if spec == "Blut (Tank)" {
+			return validation.RoleTank, true
+		}
+		if slices.Contains([]string{"Blut (DD)", "Frost", "Unheilig"}, spec) {
+			return validation.RoleDD, true
+		}
 	case "Druide":
 		switch spec {
-		case "Wächter (Tank / Bär)": return validation.RoleTank, true
-		case "Wiederherstellung (Baum)": return validation.RoleHeal, true
-		case "Wilder Kampf (Cat)", "Gleichgewicht (Eule)": return validation.RoleDD, true
+		case "Wächter (Tank / Bär)":
+			return validation.RoleTank, true
+		case "Wiederherstellung (Baum)":
+			return validation.RoleHeal, true
+		case "Wilder Kampf (Cat)", "Gleichgewicht (Eule)":
+			return validation.RoleDD, true
 		}
 	case "Jäger", "Magier", "Hexer", "Schurke":
-		if spec != "" { return validation.RoleDD, true }
+		if spec != "" {
+			return validation.RoleDD, true
+		}
 	case "Paladin":
 		switch spec {
-		case "Heilig": return validation.RoleHeal, true
-		case "Schutz (Tank)": return validation.RoleTank, true
-		case "Vergeltung": return validation.RoleDD, true
+		case "Heilig":
+			return validation.RoleHeal, true
+		case "Schutz (Tank)":
+			return validation.RoleTank, true
+		case "Vergeltung":
+			return validation.RoleDD, true
 		}
 	case "Priester":
 		switch spec {
-		case "Disziplin", "Heilig": return validation.RoleHeal, true
-		case "Schatten": return validation.RoleDD, true
+		case "Disziplin", "Heilig":
+			return validation.RoleHeal, true
+		case "Schatten":
+			return validation.RoleDD, true
 		}
 	case "Schamane":
 		switch spec {
-		case "Wiederherstellung": return validation.RoleHeal, true
-		case "Elementar", "Verstärkung": return validation.RoleDD, true
+		case "Wiederherstellung":
+			return validation.RoleHeal, true
+		case "Elementar", "Verstärkung":
+			return validation.RoleDD, true
 		}
 	case "Krieger":
 		switch spec {
-		case "Schutz (Tank)": return validation.RoleTank, true
-		case "Waffen", "Furor": return validation.RoleDD, true
+		case "Schutz (Tank)":
+			return validation.RoleTank, true
+		case "Waffen", "Furor":
+			return validation.RoleDD, true
 		}
 	}
 	return "", false

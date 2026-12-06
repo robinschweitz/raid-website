@@ -4,6 +4,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"time"
 	"strings"
 
 	"raid-website/internal/attendance"
@@ -39,6 +40,14 @@ type Candidate struct {
 	Score         int                       `json:"score"`
 	GearScore     *int                      `json:"gear_score"`
 	Tentative     bool                      `json:"tentative"`
+	CanRequest    bool                      `json:"can_request"`
+	IsGuest       bool                      `json:"is_guest"`
+	RecentAttendanceCount int               `json:"recent_attendance_count"`
+	LastPlayedAt  *time.Time                `json:"last_played_at"`
+	Buffs         []string                  `json:"buffs"`
+	Debuffs       []string                  `json:"debuffs"`
+	NewBuffs      []string                  `json:"new_buffs"`
+	NewDebuffs    []string                  `json:"new_debuffs"`
 	Reasons       []string                  `json:"reasons"`
 	Warnings      []string                  `json:"warnings"`
 }

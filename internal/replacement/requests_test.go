@@ -23,6 +23,7 @@ type requestFixture struct {
 	leader *player.Player
 	target *player.Player
 	targetCharacter *character.Character
+	targetAttendanceID int64
 	now time.Time
 }
 
@@ -95,6 +96,7 @@ func setupRequestFixture(t *testing.T) *requestFixture {
 		leader: leader,
 		target: target,
 		targetCharacter: targetCharacter,
+		targetAttendanceID: targetAttendance.ID,
 		now: now,
 	}
 }
@@ -149,7 +151,7 @@ func TestReplacementRequestAcceptanceMovesSeatAndRemovesBenchAtomically(t *testi
 		t.Fatal(err)
 	}
 
-	request, err := f.service.Create(ctx, f.leader.ID, f.raid.ID, 1, candidate.ID, candidateCharacter.ID, candidateCharacter.MainSpec)
+	request, err := f.service.Create(ctx, f.leader.ID, f.raid.ID, f.targetAttendanceID, candidate.ID, candidateCharacter.ID, candidateCharacter.MainSpec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +214,7 @@ func TestReplacementRequestTimeoutRequiresRaidleadDecision(t *testing.T) {
 	first, firstCharacter := f.addCandidate(t, "First", false)
 	second, secondCharacter := f.addCandidate(t, "Second", false)
 
-	request, err := f.service.Create(ctx, f.leader.ID, f.raid.ID, 1, first.ID, firstCharacter.ID, firstCharacter.MainSpec)
+	request, err := f.service.Create(ctx, f.leader.ID, f.raid.ID, f.targetAttendanceID, first.ID, firstCharacter.ID, firstCharacter.MainSpec)
 	if err != nil {
 		t.Fatal(err)
 	}

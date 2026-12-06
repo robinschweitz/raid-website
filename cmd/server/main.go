@@ -20,6 +20,7 @@ import (
 	"raid-website/internal/character"
 	"raid-website/internal/config"
 	"raid-website/internal/db"
+	"raid-website/internal/discordbot"
 	"raid-website/internal/httpapi"
 	"raid-website/internal/migrations"
 	"raid-website/internal/player"
@@ -80,6 +81,13 @@ func run() (err error) {
 	} else {
 		log.Printf("web push off: VAPID_PRIVATE_KEY is not set")
 	}
+	discordSvc, err := discordbot.NewService(bdb.DB, cfg.DiscordBotToken, cfg.DiscordApplicationID, cfg.DiscordGuildID, cfg.DiscordPublicKey)
+	if err != nil { return fmt.Errorf("Discord configuration: %w", err) }
+	if discordSvc != nil {
+		registerCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		if err := discordSvc.RegisterGuildCommand(registerCtx); err != nil { log.Printf("Discord slash command registration: %v", err) }
+		cancel()
+	}
 	risingGods := registration.RisingGodsClient{ProxyURL: cfg.RisingGodsProxyURL, ProxyToken: cfg.RisingGodsProxyToken}
 	totpEncryption, err := auth.NewTOTPEncryptionWithPrevious(cfg.TOTPEncryptionKey, cfg.TOTPEncryptionKeysPrevious)
 	if err != nil {
@@ -97,6 +105,7 @@ func run() (err error) {
 		AdminPassword:         cfg.AdminPassword,
 		RegistrationFeed:      risingGods,
 		VAPIDKey:              vapidKey,
+		Discord:               discordSvc,
 	})
 	if err != nil {
 		return fmt.Errorf("http initialization: %w", err)

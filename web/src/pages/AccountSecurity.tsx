@@ -3,6 +3,7 @@ import { useOwnMFAState } from '../accountSecurity'
 import { useAuth } from '../auth'
 import { NavIcon } from '../components/NavIcon'
 import { Link } from '../router'
+import { DiscordLinkPanel } from '../components/DiscordLinkPanel'
 
 // Why a second factor matters (ADR 092). Every number on this page is taken from
 // the published source listed under "Quellen"; ADR 026 forbids invented figures.
@@ -113,6 +114,8 @@ export function AccountSecurityPage() {
       </div>
     </div>
     <p className="guide-lead">Erinnerst du dich an den Blizzard Authenticator, für den es sogar ein Haustier gab? Genau das ist ein zweiter Faktor (auch MFA oder 2FA genannt): Neben dem Passwort brauchst du einen Code von deinem Handy oder einen Sicherheitsschlüssel. Blizzard hat ihn nicht ohne Grund eingeführt. Wer früher nur ein Passwort hatte, stand nach einem Hack oft ohne Gold und Ausrüstung in Dalaran. Hier gilt dasselbe: Wer nur dein Passwort kennt, kommt ohne den zweiten Faktor nicht hinein.</p>
+
+    <DiscordLinkPanel />
 
     <OwnStatus />
 

@@ -323,6 +323,8 @@ export function GuidePage() {
       <p>Der Reiter <strong>Aufstellung</strong> sortiert nach Tanks, Heilung, Nahkampf und Fernkampf, dazu die Ersatzbank. Mit <strong>Teilnahme hinzufügen</strong> trägst du jemanden ohne Anmeldung ein. Mit dem <strong>Stift</strong> änderst du Charakter und Spec, schreibst eine <strong>Notiz</strong> dazu (etwa bei der Ersatzbank, mit welchem Twink jemand auffüllen kann) oder nimmst jemanden mit <strong>Entfernen</strong> heraus.</p>
       <Shot name="34-aufstellung" caption="Raidaufstellung nach Rollen" />
       <Shot name="35-aufstellung-bearbeiten" caption="Teilnehmer bearbeiten oder entfernen" />
+      <h3>Intelligente Ersatzsuche</h3>
+      <p>Unter der Aufstellung findest du als Raidassistent oder höher die <strong>Intelligente Ersatzsuche</strong>. Wähle die gesuchte Rolle und optional Klasse, Spec und Mindest-Gearscore. Die Suche zeigt zuerst genaue Treffer, danach andere passende Specs derselben Klasse und schließlich weitere Spieler mit passender Rolle. Jeder Vorschlag erklärt, warum er passt; fehlender oder zu niedriger Gearscore wird als Warnung angezeigt. Abgesagte Spieler und Charaktere von Spielern, die schon im Raid stehen, werden nicht doppelt vorgeschlagen. Die Vorschläge ändern die Aufstellung nicht: Die Entscheidung bleibt bei der Raidleitung.</p>
       <h3>Gesuchtext</h3>
       <ol>
         <li>Oben steht das Wunsch-Setup (ICC-Idealsetup vorbelegt). Pro Platz wählst du einen Spec, „Irgendein …“ oder „Leer“.</li>

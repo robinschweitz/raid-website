@@ -183,7 +183,8 @@ func (s *RequestService) EnrichCandidates(
 	tentative := tentativePlayers(absences)
 	rostered := make(map[int64]bool)
 	for _, row := range roster {
-		if !row.IsBench && row.ID != targetAttendanceID {
+		if !row.IsBench {
+			// The player being replaced must not reappear as an open signup candidate.
 			rostered[row.PlayerID] = true
 		}
 	}

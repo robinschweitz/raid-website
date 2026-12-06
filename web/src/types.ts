@@ -220,11 +220,20 @@ export interface ReplacementCandidate {
   class: string
   spec: string
   role: AttendanceRole
-  source: 'BENCH' | 'SIGNUP'
+  source: 'BENCH' | 'SIGNUP' | 'DIRECTORY'
   stage: number
   score: number
   gear_score: number | null
   tentative: boolean
+  is_guest: boolean
+  can_request: boolean
+  recent_attendance_count: number
+  last_played_at: string | null
+  buffs: string[]
+  debuffs: string[]
+  new_buffs: string[]
+  new_debuffs: string[]
+  coverage_score: number
   reasons: string[]
   warnings: string[]
 }

@@ -3,6 +3,7 @@ package replacement
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -139,6 +140,57 @@ func loadRaid(ctx context.Context, db bun.IDB, raidID int64) (*raid.Raid, error)
 	return rd, nil
 }
 
+func candidateHasSpec(ctx context.Context, db bun.IDB, raidID, playerID, characterID int64, spec string, c *character.Character) (bool, error) {
+	if spec == c.MainSpec || (c.SecondSpec != "" && spec == c.SecondSpec) {
+		return true, nil
+	}
+	benchCount, err := db.NewSelect().TableExpr("raid_attendance").
+		Where("raid_id = ?", raidID).
+		Where("player_id = ?", playerID).
+		Where("character_id = ?", characterID).
+		Where("is_bench = TRUE").
+		Where("spec = ?", spec).
+		Count(ctx)
+	if err != nil {
+		return false, err
+	}
+	if benchCount > 0 {
+		return true, nil
+	}
+	var signup struct {
+		Spec string `bun:"spec"`
+		Specs string `bun:"specs"`
+	}
+	err = db.NewSelect().TableExpr("raid_signups").
+		Column("spec", "specs").
+		Where("raid_id = ?", raidID).
+		Where("player_id = ?", playerID).
+		Where("character_id = ?", characterID).
+		Where("is_withdrawn = FALSE").
+		Limit(1).Scan(ctx, &signup)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if signup.Spec == spec {
+		return true, nil
+	}
+	var specs []string
+	if signup.Specs != "" {
+		if err := json.Unmarshal([]byte(signup.Specs), &specs); err != nil {
+			return false, err
+		}
+	}
+	for _, enrolledSpec := range specs {
+		if enrolledSpec == spec {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func validateCandidate(ctx context.Context, db bun.IDB, raidID, targetAttendanceID, candidatePlayerID, candidateCharacterID int64, spec string, requiredRole validation.AttendanceRole) (*player.Player, *character.Character, error) {
 	if candidatePlayerID <= 0 || candidateCharacterID <= 0 || strings.TrimSpace(spec) == "" {
 		return nil, nil, ErrRequestInvalid
@@ -163,7 +215,11 @@ func validateCandidate(ctx context.Context, db bun.IDB, raidID, targetAttendance
 	if !c.Active || c.PlayerID != candidatePlayerID {
 		return nil, nil, ErrRequestInvalid
 	}
-	if spec != c.MainSpec && (c.SecondSpec == "" || spec != c.SecondSpec) {
+	eligibleSpec, err := candidateHasSpec(ctx, db, raidID, candidatePlayerID, candidateCharacterID, spec, c)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !eligibleSpec {
 		return nil, nil, ErrRequestInvalid
 	}
 	role, ok := RoleForSpec(c.Class, spec)

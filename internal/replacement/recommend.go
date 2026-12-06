@@ -164,8 +164,10 @@ func Recommend(in Input) []Candidate {
 	}
 
 	benchIDs := map[int64]bool{}
+	rosteredIDs := map[int64]bool{}
 	for _, row := range in.Attendance {
 		if !row.IsBench {
+			rosteredIDs[row.CharacterID] = true
 			continue
 		}
 		benchIDs[row.CharacterID] = true
@@ -186,7 +188,7 @@ func Recommend(in Input) []Candidate {
 	}
 
 	for _, signup := range in.Signups {
-		if signup.IsWithdrawn || signup.IsAccepted || benchIDs[signup.CharacterID] {
+		if signup.IsWithdrawn || signup.IsAccepted || benchIDs[signup.CharacterID] || rosteredIDs[signup.CharacterID] {
 			continue
 		}
 		specs := signup.Specs

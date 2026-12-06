@@ -41,18 +41,36 @@ type historyRow struct {
 }
 
 func (s *RequestService) comparableRaidIDs(ctx context.Context, current *raid.Raid) ([]int64, error) {
-	ids := make([]int64, 0, 10)
-	q := s.db.NewSelect().TableExpr("raids AS r").Column("r.id").
-		Where("r.id <> ?", current.ID).
-		Where("r.status = 'COMPLETED'").
-		Where("r.completed_at IS NOT NULL")
-	if current.SeriesID != nil {
-		q = q.Where("r.series_id = ?", *current.SeriesID)
-	} else if current.CatalogInstanceID != nil && *current.CatalogInstanceID != "" {
-		q = q.Where("r.catalog_instance_id = ?", *current.CatalogInstanceID)
+	query := func(seriesID *int64, instanceID *string) ([]int64, error) {
+		ids := make([]int64, 0, 10)
+		q := s.db.NewSelect().TableExpr("raids AS r").Column("r.id").
+			Where("r.id <> ?", current.ID).
+			Where("r.status = 'COMPLETED'").
+			Where("r.completed_at IS NOT NULL")
+		if seriesID != nil {
+			q = q.Where("r.series_id = ?", *seriesID)
+		} else if instanceID != nil && *instanceID != "" {
+			q = q.Where("r.catalog_instance_id = ?", *instanceID)
+		}
+		err := q.OrderExpr("r.completed_at DESC, r.id DESC").Limit(10).Scan(ctx, &ids)
+		return ids, err
 	}
-	err := q.OrderExpr("r.completed_at DESC, r.id DESC").Limit(10).Scan(ctx, &ids)
-	return ids, err
+
+	// Prefer the same series. If it has no completed comparison raids, fall
+	// back to the same catalog instance; otherwise use the latest ten raids.
+	if current.SeriesID != nil {
+		ids, err := query(current.SeriesID, nil)
+		if err != nil || len(ids) > 0 {
+			return ids, err
+		}
+	}
+	if current.CatalogInstanceID != nil && *current.CatalogInstanceID != "" {
+		ids, err := query(nil, current.CatalogInstanceID)
+		if err != nil || len(ids) > 0 {
+			return ids, err
+		}
+	}
+	return query(nil, nil)
 }
 
 func (s *RequestService) historyForRaid(ctx context.Context, current *raid.Raid) (map[int64]History, error) {

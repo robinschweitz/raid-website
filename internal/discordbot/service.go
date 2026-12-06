@@ -43,7 +43,8 @@ func NewService(db bun.IDB, token, applicationID, guildID, publicKeyHex string) 
 		return nil, nil
 	}
 	if token == "" || applicationID == "" || guildID == "" || publicKeyHex == "" {
-		return nil, errors.New("DISCORD_BOT_TOKEN, DISCORD_APPLICATION_ID, DISCORD_GUILD_ID and DISCORD_PUBLIC_KEY must be configured together")
+		// Discord is optional. Partial configuration must not block website startup.
+		return nil, nil
 	}
 	key, err := hex.DecodeString(publicKeyHex)
 	if err != nil || len(key) != ed25519.PublicKeySize {
@@ -252,13 +253,10 @@ func (s *Service) SendReplacementRequest(ctx context.Context, req *replacement.R
 		TargetName string `bun:"target_name"`
 		CandidateName string `bun:"candidate_name"`
 	}
-	if err := s.db.NewSelect().TableExpr("raids AS r").
-		ColumnExpr("r.name AS raid_name").
-		ColumnExpr("target.name AS target_name").
-		ColumnExpr("candidate.name AS candidate_name").
-		Join("JOIN characters AS target ON target.id = ?", bun.Safe("replacement_request_target")).
-		Join("JOIN characters AS candidate ON candidate.id = ?", bun.Safe("replacement_request_candidate")).
-		Where("r.id = ?", req.RaidID).Scan(ctx, &details); err != nil {
+	if err := s.db.QueryRowContext(ctx,
+		"SELECT r.name, target.name, candidate.name FROM raids AS r JOIN characters AS target ON target.id = ? JOIN characters AS candidate ON candidate.id = ? WHERE r.id = ?",
+		req.TargetCharacterID, req.CandidateCharacterID, req.RaidID,
+	).Scan(&details.RaidName, &details.TargetName, &details.CandidateName); err != nil {
 		// Detail names are optional; the request ID remains sufficient for the buttons.
 		details.RaidName = "Raid #" + strconv.FormatInt(req.RaidID, 10)
 		details.TargetName = "dein Raidplatz"

@@ -195,10 +195,11 @@ func (a *API) respondReplacementRequest(w http.ResponseWriter, r *http.Request) 
 		writeReplacementError(w, err)
 		return
 	}
+	WriteJSON(w, http.StatusOK, map[string]any{"data": req})
+	_ = http.NewResponseController(w).Flush()
 	if a.Push != nil {
 		a.Push.NotifyPlayers(r.Context(), push.KindReplacement, playerID, []int64{req.CreatedByPlayerID})
 	}
-	WriteJSON(w, http.StatusOK, map[string]any{"data": req})
 }
 
 func (a *API) createDiscordLink(w http.ResponseWriter, r *http.Request) {

@@ -48,6 +48,10 @@ type Candidate struct {
 func RoleForSpec(className, spec string) (validation.AttendanceRole, bool) {
 	className = validation.NormalizeClassName(className)
 	spec = strings.TrimSpace(spec)
+	knownSpecs, knownClass := validation.ClassSpecs[className]
+	if !knownClass || !slices.Contains(knownSpecs, spec) {
+		return "", false
+	}
 	switch className {
 	case "Todesritter":
 		if spec == "Blut (Tank)" { return validation.RoleTank, true }

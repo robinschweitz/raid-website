@@ -158,6 +158,33 @@ export function ReplacementSearchPanel({ raidID, attendance, classSpecs, playerN
     }
   }
 
+  const manualAssign = async (candidate: ReplacementCandidate) => {
+    if (!selectedSeat || !canDecide || loading) return
+    const confirmed = window.confirm('Diesen Kandidaten ohne Website-Login direkt auf den ausgewählten Raidplatz setzen? Die bisherige Anmeldung wird zurückgezogen und die Änderung protokolliert.')
+    if (!confirmed) return
+    setLoading(true)
+    setError('')
+    setMessage('')
+    try {
+      await api.post<Attendance>('/api/v1/raids/' + raidID + '/attendance/replacement-manual', {
+        target_attendance_id: selectedSeat.id,
+        candidate_player_id: candidate.player_id,
+        candidate_character_id: candidate.character_id,
+        spec: candidate.spec,
+      })
+      setMessage(candidate.character_name + ' wurde manuell in die Aufstellung übernommen.')
+      setCandidates([])
+      setSearched(false)
+      setResolvingRequestID(null)
+      await refreshRequests()
+      window.location.reload()
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Manuelle Übernahme fehlgeschlagen.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
   const resolveRequest = async (request: ReplacementRequest, action: 'CANCEL' | 'NEXT', candidate?: ReplacementCandidate) => {
     setLoading(true)
     setError('')
@@ -267,13 +294,16 @@ export function ReplacementSearchPanel({ raidID, attendance, classSpecs, playerN
                   </div>
                   {candidate.warnings.length > 0 && <ul className="replacement-candidate-warnings">{candidate.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
                   <div className="replacement-candidate-actions">
-                    {resolvingRequestID != null && canDecide
-                      ? <button type="button" className="primary-action" disabled={loading || !candidate.can_request} onClick={() => {
+                    {candidate.can_request && resolvingRequestID != null && canDecide
+                      ? <button type="button" className="primary-action" disabled={loading} onClick={() => {
                           const request = requests.find((entry) => entry.id === resolvingRequestID)
                           if (request) void resolveRequest(request, 'NEXT', candidate)
                         }}>Als nächsten Kandidaten anfragen</button>
-                      : <button type="button" className="primary-action" disabled={loading || !selectedSeat || !candidate.can_request} onClick={() => void createRequest(candidate)}>Ersatz anfragen</button>}
-                    {!candidate.can_request && <span className="field-hint">Nur manuell übernehmbar, da kein Login für eine direkte Antwort hinterlegt ist.</span>}
+                      : candidate.can_request
+                        ? <button type="button" className="primary-action" disabled={loading || !selectedSeat} onClick={() => void createRequest(candidate)}>Ersatz anfragen</button>
+                        : canDecide && selectedSeat
+                          ? <button type="button" className="primary-action" disabled={loading} onClick={() => void manualAssign(candidate)}>Manuell übernehmen</button>
+                          : <span className="field-hint">Nur durch den Raidlead manuell übernehmbar; keine direkte Spieleranfrage möglich.</span>}
                   </div>
                 </div>
               </article>

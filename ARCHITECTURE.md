@@ -166,6 +166,7 @@ and similar notes say which specified parts the code does not have yet. All rows
 | `raid` | Raids, schedule, cancel, current raid | Name from template, status transitions for cancel | raids | FR-10.1–10.5, FR-11.1 | SUPPORTED |
 | `raidsignup` | Signup availability, choices, acceptance, absences | Deadline, ownership, one accepted character | signups, absences | FR-12 | SUPPORTED |
 | `attendance` | Roster rows with per-raid snapshots | Snapshot completeness | raid attendance | FR-13.2–13.4 | SUPPORTED |
+| `replacement` | Read-only, staged candidate recommendations for an active raid vacancy | Role/spec compatibility, current raid eligibility, optional gear-score warning; no roster mutation | none (derived from attendance, signups, absences and characters) | FR-13.15 | SUPPORTED |
 | `raidcorrection` | Roster and loot writes, corrections, withdrawal, quick-add, manual unclaimed loot with its kill | Raid-state rules, archived reason, EP eligibility delta, retry receipts | quick-add receipts (coordinator otherwise) | FR-13, FR-14.8–14.10, FR-16.5–16.6, FR-29.5 | SUPPORTED |
 | `loot` | Loot awards, methods, enhanced cost, lock auto-award, token derivation | Roster recipient, request-ID idempotency, cost formula | loot awards | FR-14, FR-18 | SUPPORTED |
 | `unclaimedloot` | Items that went to nobody | No player effect | unclaimed loot | FR-15 | SUPPORTED |
@@ -190,6 +191,7 @@ and similar notes say which specified parts the code does not have yet. All rows
 1. **Read a page.** Browser → reverse proxy → middleware chain (request ID → security headers →
    logging → CSRF → session) → route guard → handler → domain repository → SQLite → JSON
    envelope → browser renders it as text.
+   The replacement-candidate read uses `GET /api/v1/raids/{id}/attendance/replacement-candidates` (RAIDASSISTENT and higher with the raid's Roster permission) and derives suggestions from the raid's attendance, signup overview, absences and character directory; it writes no records and needs no migration.
 2. **Change data.** Same path; the client first gets a CSRF token (`GET /api/v1/auth/csrf`) and
    sends it as `X-CSRF-Token` (SC-019). The handler passes the actor from the context to a domain service
    or coordinator, which opens one transaction for the record, its ledger consequences, and its

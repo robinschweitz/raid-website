@@ -463,8 +463,21 @@ func (s *RequestService) Respond(ctx context.Context, playerID, requestID int64,
 		}
 		for i := range activeRequests {
 			request := &activeRequests[i]
-			if request.Status == RequestPending && s.now().Before(request.ExpiresAt) {
-				return ErrRequestConflict
+			if request.Status == RequestPending {
+				if s.now().Before(request.ExpiresAt) {
+					return ErrRequestConflict
+				}
+				beforeExpiry := *request
+				request.Status = RequestLeadDecision
+				request.UpdatedAt = s.now()
+				if _, err := tx.NewUpdate().Model(request).
+					Column("status", "updated_at").
+					WherePK().Exec(ctx); err != nil {
+					return err
+				}
+				if err := requestAudit(ctx, tx, 0, "response_timeout", &beforeExpiry, request, "Fünf-Minuten-Antwortfrist abgelaufen"); err != nil {
+					return err
+				}
 			}
 			before := *request
 			request.Status = RequestCancelled

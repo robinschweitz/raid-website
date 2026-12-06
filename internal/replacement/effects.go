@@ -23,11 +23,15 @@ func effectsForSpec(className, spec string) effectSet {
 
 	switch className {
 	case "Todesritter":
-		addB("stats_strength", "Stärke / Beweglichkeit")
+		addB("stats", "Attribute")
 		addB("ap_percent", "Angriffskraft prozentual")
-		addB("melee_haste", "Nahkampftempo")
-		if spec == "Blut (Tank)" || spec == "Blut (DD)" {
+		if spec == "Frost" {
+			addB("melee_haste", "Nahkampftempo")
+		}
+		if spec == "Unheilig" {
 			addD("spell_damage_taken", "Magieschaden auf dem Ziel")
+		}
+		if spec == "Blut (Tank)" || spec == "Blut (DD)" {
 			addD("attack_power_reduction", "Gegnerische Angriffskraft reduziert")
 		}
 		if spec == "Blut (Tank)" {
@@ -42,9 +46,13 @@ func effectsForSpec(className, spec string) effectSet {
 		if spec == "Gleichgewicht (Eule)" {
 			addB("spell_crit", "Zauberkritische Trefferchance")
 			addB("spell_haste", "Zaubertempo")
+			addB("spell_damage", "Zauberschaden prozentual")
+			addB("raid_haste_3", "Raidtempo prozentual")
 			addD("spell_hit_taken", "Zaubertrefferchance auf dem Ziel")
+			addD("armor_minor", "Rüstungsreduktion (gering)")
 			addD("spell_damage_taken", "Magieschaden auf dem Ziel")
 		}
+		addD("armor_minor", "Rüstungsreduktion (gering)")
 		if spec == "Wilder Kampf (Cat)" || spec == "Wächter (Tank / Bär)" {
 			addB("melee_crit", "Nahkampfkritische Trefferchance")
 			addD("armor_major", "Rüstungsreduktion (stark)")
@@ -69,6 +77,10 @@ func effectsForSpec(className, spec string) effectSet {
 		addB("intellect", "Intelligenz")
 		if spec == "Arkan" {
 			addB("damage_percent", "Schaden prozentual")
+			addD("spell_crit_taken", "Zauberkritische Trefferchance auf dem Ziel")
+		}
+		if spec == "Feuer" {
+			addD("spell_crit_taken", "Zauberkritische Trefferchance auf dem Ziel")
 		}
 		if spec == "Frost" {
 			addD("attack_speed_slow", "Angriffstempo des Gegners reduziert")
@@ -78,6 +90,7 @@ func effectsForSpec(className, spec string) effectSet {
 		addB("stats", "Attribute")
 		if spec == "Vergeltung" {
 			addB("damage_percent", "Schaden prozentual")
+			addB("raid_haste_3", "Raidtempo prozentual")
 			addB("replenishment", "Erfrischung")
 			addD("crit_taken", "Kritische Trefferchance auf dem Ziel")
 			addD("attack_speed_slow", "Angriffstempo des Gegners reduziert")
@@ -96,6 +109,7 @@ func effectsForSpec(className, spec string) effectSet {
 		if spec == "Schatten" {
 			addB("replenishment", "Erfrischung")
 			addD("spell_hit_taken", "Zaubertrefferchance auf dem Ziel")
+			addD("spell_damage_taken", "Magieschaden auf dem Ziel")
 		}
 	case "Schamane":
 		addB("spell_haste", "Zaubertempo")
@@ -107,17 +121,20 @@ func effectsForSpec(className, spec string) effectSet {
 		}
 		if spec == "Verstärkung" {
 			addB("melee_haste", "Nahkampftempo")
+			addB("ap_percent", "Angriffskraft prozentual")
 			addB("ap_flat", "Angriffskraft")
 		}
 	case "Schurke":
 		if spec == "Kampf" || spec == "Täuschung" || spec == "Meucheln" {
+			addD("armor_major", "Rüstungsreduktion (stark)")
 			addD("physical_damage_taken", "Physischer Schaden auf dem Ziel")
 			addD("crit_taken", "Kritische Trefferchance auf dem Ziel")
 		}
 	case "Hexer":
 		addB("stamina", "Ausdauer")
-		if spec == "Gebrechen" || spec == "Zerstörung" || spec == "Dämonologie" {
-			addD("spell_damage_taken", "Magieschaden auf dem Ziel")
+		addD("spell_damage_taken", "Magieschaden auf dem Ziel")
+		if spec == "Dämonologie" {
+			addB("spell_power", "Zaubermacht")
 		}
 		if spec == "Gebrechen" {
 			addD("cast_speed_slow", "Zaubertempo des Gegners reduziert")
@@ -127,6 +144,7 @@ func effectsForSpec(className, spec string) effectSet {
 		if spec == "Waffen" {
 			addD("healing_reduction", "Heilung des Gegners reduziert")
 			addD("physical_damage_taken", "Physischer Schaden auf dem Ziel")
+			addD("bleed_taken", "Blutungsschaden auf dem Ziel")
 		}
 		if spec == "Furor" {
 			addB("melee_crit", "Nahkampfkritische Trefferchance")

@@ -163,14 +163,14 @@ func Recommend(in Input) []Candidate {
 		result = append(result, candidate)
 	}
 
-	benchIDs := map[int64]bool{}
-	rosteredIDs := map[int64]bool{}
+	benchPlayers := map[int64]bool{}
+	rosteredPlayers := map[int64]bool{}
 	for _, row := range in.Attendance {
 		if !row.IsBench {
-			rosteredIDs[row.CharacterID] = true
+			rosteredPlayers[row.PlayerID] = true
 			continue
 		}
-		benchIDs[row.CharacterID] = true
+		benchPlayers[row.PlayerID] = true
 		add(row.PlayerID, row.CharacterID, row.CharacterName, row.Class, row.Spec, "BENCH")
 		// A benched signup may contain another explicitly signed-up spec. Do not
 		// silently suggest an unregistered second spec.
@@ -188,7 +188,7 @@ func Recommend(in Input) []Candidate {
 	}
 
 	for _, signup := range in.Signups {
-		if signup.IsWithdrawn || signup.IsAccepted || benchIDs[signup.CharacterID] || rosteredIDs[signup.CharacterID] {
+		if signup.IsWithdrawn || signup.IsAccepted || benchPlayers[signup.PlayerID] || rosteredPlayers[signup.PlayerID] {
 			continue
 		}
 		specs := signup.Specs

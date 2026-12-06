@@ -162,7 +162,7 @@ mux.HandleFunc("POST /api/v1/integrations/discord/interactions", a.discordIntera
 	mux.HandleFunc("POST /api/v1/account/discord-link", RequireAuth(a.createDiscordLink))
 	mux.HandleFunc("GET /api/v1/raids/{id}/attendance/replacement-candidates", RequireRole(validation.RoleRaidassistent, a.getReplacementCandidates))
 	mux.HandleFunc("POST /api/v1/raids/{id}/attendance/replacement-requests", RequireRole(validation.RoleRaidassistent, a.createReplacementRequest))
-	mux.HandleFunc("POST /api/v1/raids/{id}/attendance/replacement-manual", RequireRole(validation.RoleRaidleader, a.assignManualReplacement))
+	mux.HandleFunc("POST /api/v1/raids/{id}/attendance/replacement-manual", RequireRole(validation.RoleRaidassistent, a.assignManualReplacement))
 	mux.HandleFunc("GET /api/v1/raids/{id}/attendance/replacement-requests", RequireRole(validation.RoleRaidassistent, a.listReplacementRequests))
 	mux.HandleFunc("POST /api/v1/raids/{id}/attendance/replacement-requests/{requestID}/decision", RequireRole(validation.RoleRaidassistent, a.decideReplacementRequest))
 	mux.HandleFunc("GET /api/v1/replacement-requests/mine", RequireAuth(a.listMyReplacementRequests))

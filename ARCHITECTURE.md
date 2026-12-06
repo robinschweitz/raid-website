@@ -353,3 +353,12 @@ Addon loot imports (#96) reserve the SQLite writer before a fresh preview/kill r
 - `raid_news` stores publication status and text; `raid_news_acknowledgements` stores per-player confirmation.
 - v1 endpoints read published posts and require raid-assistant role for management; signed-in actors acknowledge published important posts.
 - Dashboard loads news independently of raid data.
+
+
+### Replacement request data flow
+
+Candidate recommendations are derived from current raid attendance, signups, absences, the active player/character directory and the last ten comparable completed raids. Effect coverage is computed from non-bench roster roles/specs and uses non-stacking effect groups. Manual directory search may include registered guest accounts; accounts without an active login are flagged as manual-only.
+
+A replacement request is stored in `replacement_requests`. The request does not reserve the roster position. The requested player may respond through the website inbox or linked Discord interaction. Acceptance, optional bench-row removal, target attendance correction, request state and audit event execute inside one SQLite transaction through `raidcorrection`. Expiry is rechecked on every response path and converted to `LEAD_DECISION` on the next request/inbox read after five minutes. Only the assigned raid lead or an administrator can cancel or select a next candidate.
+
+The optional `discordbot` package stores a one-time link-code hash on the player record. Discord messages are only a transport: Ed25519 signature validation authenticates button interactions before the shared request-response service is called.

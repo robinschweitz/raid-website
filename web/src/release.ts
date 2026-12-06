@@ -1,4 +1,4 @@
-export const appVersion = '1.0.102'
+export const appVersion = '1.0.103'
 
 export const changelog = [
   {

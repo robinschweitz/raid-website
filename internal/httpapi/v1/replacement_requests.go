@@ -4,9 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strconv"
 
-	"raid-website/internal/discordbot"
 	"raid-website/internal/push"
 	"raid-website/internal/replacement"
 )
@@ -240,4 +238,3 @@ func writeReplacementError(w http.ResponseWriter, err error) {
 	}
 }
 
-var _ = strconv.IntSize

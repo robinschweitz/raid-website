@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/uptrace/bun"
 
@@ -268,7 +269,7 @@ func (s *RequestService) EnrichCandidates(
 				candidate := Candidate{
 					PlayerID: p.PlayerID, CharacterID: p.CharacterID,
 					CharacterName: p.CharacterName, Class: validation.NormalizeClassName(p.Class),
-					Spec: spec, Role: role, Source: "MANUAL", Stage: stage, Score: score,
+					Spec: spec, Role: role, Source: "DIRECTORY", Stage: stage, Score: score,
 					Reasons: reasons, Warnings: []string{},
 				}
 				if declined[p.PlayerID] {

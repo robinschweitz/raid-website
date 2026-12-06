@@ -792,13 +792,16 @@
 .replacement-inbox-request p { margin:4px 0; }
 .replacement-inbox-actions { display:flex; flex-wrap:wrap; gap:8px; }
 .replacement-inbox-actions button { min-width:100px; min-height:38px; font-weight:700; }
-.replacement-inbox .replacement-accept { border-color:#4a9f7a; color:#061b14; background:#8bd4b0; }
-.replacement-inbox .replacement-decline { color:#ffc2c6; }
+.replacement-inbox .primary-action { border-color:#4a9f7a; color:#061b14; background:#8bd4b0; }
+.replacement-inbox .danger-action { color:#ffc2c6; }
 .discord-link-panel { display:grid; gap:10px; }
 .discord-link-panel h2 { margin:0; color:#c7efff; }
 .discord-link-panel p { margin:0; }
-.discord-link-result { display:grid; gap:8px; margin-top:6px; padding:12px; border:1px solid #31536a; border-radius:5px; background:rgba(8,24,39,.8); }
-.discord-link-result code { display:block; width:fit-content; max-width:100%; overflow-wrap:anywhere; padding:9px 12px; border:1px dashed #5989a3; border-radius:4px; color:#9de4c2; font-size:15px; letter-spacing:.08em; }
+.discord-link-result,.discord-link-code { display:grid; gap:8px; margin-top:6px; padding:12px; border:1px solid #31536a; border-radius:5px; background:rgba(8,24,39,.8); }
+.discord-link-result code,.discord-link-code code { display:block; width:fit-content; max-width:100%; overflow-wrap:anywhere; padding:9px 12px; border:1px dashed #5989a3; border-radius:4px; color:#9de4c2; font-size:15px; letter-spacing:.08em; }
+.discord-link-code ol { margin:4px 0 0 20px; padding:0; color:#a9bece; }
+.discord-link-code li { margin:5px 0; }
+.discord-link-code button { width:fit-content; }
 @media (max-width:650px) {
   .replacement-request-row,.replacement-inbox-request { align-items:stretch; flex-direction:column; }
   .replacement-inbox-actions button { flex:1 1 120px; }

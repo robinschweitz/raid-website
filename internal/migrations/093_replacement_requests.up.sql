@@ -1,8 +1,12 @@
+-- Discord identity is optional. Only the linked Discord snowflake and a
+-- short-lived one-time-code digest are stored; the raw code is never persisted.
 ALTER TABLE players ADD COLUMN discord_user_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE players ADD COLUMN discord_link_code_hash TEXT;
 ALTER TABLE players ADD COLUMN discord_link_expires_at TIMESTAMP;
 CREATE UNIQUE INDEX idx_players_discord_user_id ON players(discord_user_id) WHERE discord_user_id <> '';
 
+-- One row per candidate invitation. The seat itself is unchanged while a
+-- request is pending; acceptance transfers the attendance row in one transaction.
 CREATE TABLE replacement_requests (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   raid_id INTEGER NOT NULL REFERENCES raids(id) ON DELETE RESTRICT,
@@ -23,6 +27,7 @@ CREATE TABLE replacement_requests (
   created_at TIMESTAMP NOT NULL,
   updated_at TIMESTAMP NOT NULL
 );
+-- A seat may have at most one pending or escalated request at a time.
 CREATE UNIQUE INDEX idx_replacement_requests_active_seat
   ON replacement_requests(target_attendance_id)
   WHERE status IN ('PENDING','LEAD_DECISION');

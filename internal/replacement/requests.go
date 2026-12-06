@@ -33,17 +33,25 @@ var (
 
 const RequestResponseWindow = 5 * time.Minute
 
+// RequestStatus is the persisted state of a single candidate invitation.
+// A pending request never reserves a raid seat; only an accepted request does.
 type RequestStatus string
 
 const (
+	// RequestPending waits for the selected candidate's response.
 	RequestPending RequestStatus = "PENDING"
+	// RequestAssigned means the candidate was moved into the target attendance row.
 	RequestAssigned RequestStatus = "ASSIGNED"
 	RequestDeclined RequestStatus = "DECLINED"
+	// RequestLeadDecision marks a request whose five-minute response window expired.
 	RequestLeadDecision RequestStatus = "LEAD_DECISION"
 	RequestCancelled RequestStatus = "CANCELLED"
 	RequestSuperseded RequestStatus = "SUPERSEDED"
 )
 
+// Request stores both sides of the proposed change as immutable identity snapshots.
+// Keeping player and character IDs here lets the service detect stale seats before
+// applying a change, even if the visible roster has since been edited.
 type Request struct {
 	bun.BaseModel `bun:"table:replacement_requests,alias:replacement_request"`
 	ID int64 `bun:"id,pk,autoincrement" json:"id"`
@@ -72,6 +80,8 @@ type Request struct {
 	CandidateCharacterName string `bun:"-" json:"candidate_character_name,omitempty"`
 }
 
+// RequestService coordinates replacement state, roster corrections and audit writes.
+// All operations that can change request or attendance state use one database transaction.
 type RequestService struct {
 	db bun.IDB
 	now func() time.Time
@@ -81,6 +91,8 @@ func NewRequestService(db bun.IDB) *RequestService {
 	return &RequestService{db: db, now: func() time.Time { return time.Now().UTC() }}
 }
 
+// WithClock returns a copy using a supplied clock. Tests use this to exercise
+// the expiry boundary without sleeping or depending on wall-clock timing.
 func (s *RequestService) WithClock(now func() time.Time) *RequestService {
 	if now == nil {
 		return s
@@ -93,6 +105,9 @@ func activeRaid(rd *raid.Raid) bool {
 		(rd.Status == validation.RaidStatusPlanned || rd.Status == validation.RaidStatusOpen)
 }
 
+// transaction reserves SQLite's single writer before reading any state used to
+// make a seat decision. The request, signup, bench, attendance and audit changes
+// then commit together or are all rolled back.
 func (s *RequestService) transaction(ctx context.Context, fn func(context.Context, bun.Tx) error) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		// Reserve SQLite's writer before reading state that controls a seat change.
@@ -140,6 +155,10 @@ func loadRaid(ctx context.Context, db bun.IDB, raidID int64) (*raid.Raid, error)
 	return rd, nil
 }
 
+// candidateHasSpec accepts only a spec the player has actually associated with
+// this character: main/second spec, a spec recorded on this raid's bench row, or
+// a spec included in this raid's active signup. A class-wide possible spec alone
+// is not sufficient authorization to request that character.
 func candidateHasSpec(ctx context.Context, db bun.IDB, raidID, playerID, characterID int64, spec string, c *character.Character) (bool, error) {
 	if spec == c.MainSpec || (c.SecondSpec != "" && spec == c.SecondSpec) {
 		return true, nil
@@ -191,6 +210,8 @@ func candidateHasSpec(ctx context.Context, db bun.IDB, raidID, playerID, charact
 	return false, nil
 }
 
+// validateCandidate re-checks mutable candidate facts at the moment an invitation
+// is created or accepted. Search results are advisory and are never trusted here.
 func validateCandidate(ctx context.Context, db bun.IDB, raidID, targetAttendanceID, candidatePlayerID, candidateCharacterID int64, spec string, requiredRole validation.AttendanceRole) (*player.Player, *character.Character, error) {
 	if candidatePlayerID <= 0 || candidateCharacterID <= 0 || strings.TrimSpace(spec) == "" {
 		return nil, nil, ErrRequestInvalid
@@ -250,6 +271,8 @@ func validateCandidate(ctx context.Context, db bun.IDB, raidID, targetAttendance
 	return p, c, nil
 }
 
+// targetHasUnwithdrawnLoot prevents changing the owner of an attendance row while
+// loot is still attributed to the outgoing player or character.
 func targetHasUnwithdrawnLoot(ctx context.Context, db bun.IDB, raidID, playerID, characterID int64) (bool, error) {
 	awards, err := loot.NewRepo(db).ListByRaid(ctx, raidID)
 	if err != nil {
@@ -269,6 +292,8 @@ func targetHasUnwithdrawnLoot(ctx context.Context, db bun.IDB, raidID, playerID,
 	return false, nil
 }
 
+// Create records a five-minute invitation. It deliberately leaves the roster
+// untouched until Respond accepts the invitation.
 func (s *RequestService) Create(ctx context.Context, actorID, raidID, targetAttendanceID, candidatePlayerID, candidateCharacterID int64, spec string) (*Request, error) {
 	var created *Request
 	err := s.transaction(ctx, func(ctx context.Context, tx bun.Tx) error {
@@ -322,6 +347,9 @@ func (s *RequestService) Create(ctx context.Context, actorID, raidID, targetAtte
 	return created, err
 }
 
+// expire promotes overdue requests to LEAD_DECISION and writes a system audit
+// event. It is called by list endpoints as well as by response/decision paths, so
+// the server—not a browser countdown—is authoritative for the deadline.
 func (s *RequestService) expire(ctx context.Context, raidID *int64) error {
 	return s.transaction(ctx, func(ctx context.Context, tx bun.Tx) error {
 		rows := make([]Request, 0)
@@ -396,6 +424,9 @@ func (s *RequestService) ListMine(ctx context.Context, playerID int64) ([]Reques
 	return rows, err
 }
 
+// Respond allows only the invited player to answer. Acceptance revalidates the
+// seat and candidate, then uses raidcorrection inside the same transaction to
+// transfer the seat, remove the candidate's bench row and close the request.
 func (s *RequestService) Respond(ctx context.Context, playerID, requestID int64, accept bool) (*Request, error) {
 	var result *Request
 	expired := false
@@ -556,6 +587,9 @@ func (s *RequestService) Respond(ctx context.Context, playerID, requestID int64,
 	return result, nil
 }
 
+// canDecide is the final authorization check for escalated requests and manual
+// assignments. It accepts the raid's assigned leader (including added raid
+// leaders) or an administrator, not a generic raid assistant.
 func (s *RequestService) canDecide(ctx context.Context, db bun.IDB, actorID, raidID int64) error {
 	p, err := player.NewRepo(db).Get(ctx, actorID)
 	if err != nil || !p.Active {
@@ -582,6 +616,8 @@ func (s *RequestService) canDecide(ctx context.Context, db bun.IDB, actorID, rai
 	return nil
 }
 
+// Decide is the post-timeout raidlead action: cancel the invitation or supersede
+// it with a new candidate and a fresh five-minute response window.
 func (s *RequestService) Decide(ctx context.Context, actorID, raidID, requestID int64, action string, candidatePlayerID, candidateCharacterID int64, spec string) (*Request, error) {
 	if action != "CANCEL" && action != "NEXT" {
 		return nil, ErrRequestInvalid
@@ -661,6 +697,9 @@ func (s *RequestService) Decide(ctx context.Context, actorID, raidID, requestID 
 	return result, err
 }
 
+// AssignManual is the fallback for directory candidates without an active website
+// login. Only the raidlead/admin can perform it, and it cannot bypass a live
+// candidate response window. The same seat, loot, signup and audit safeguards apply.
 func (s *RequestService) AssignManual(ctx context.Context, actorID, raidID, targetAttendanceID, candidatePlayerID, candidateCharacterID int64, spec string) (*attendance.Attendance, error) {
 	var assigned *attendance.Attendance
 	err := s.transaction(ctx, func(ctx context.Context, tx bun.Tx) error {
@@ -860,6 +899,8 @@ func (s *RequestService) AssignManual(ctx context.Context, actorID, raidID, targ
 	return assigned, err
 }
 
+// PlayerIDForDiscord resolves a verified Discord interaction to an active account.
+// Discord IDs are never accepted as player IDs directly from the request body.
 func (s *RequestService) PlayerIDForDiscord(ctx context.Context, discordUserID string) (int64, error) {
 	var id int64
 	err := s.db.NewSelect().TableExpr("players").

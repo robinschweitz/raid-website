@@ -43,6 +43,7 @@ type Candidate struct {
 	CanRequest    bool                      `json:"can_request"`
 	IsGuest       bool                      `json:"is_guest"`
 	RecentAttendanceCount int               `json:"recent_attendance_count"`
+	CoverageScore int                       `json:"coverage_score"`
 	LastPlayedAt  *time.Time                `json:"last_played_at"`
 	Buffs         []string                  `json:"buffs"`
 	Debuffs       []string                  `json:"debuffs"`

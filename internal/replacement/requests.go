@@ -165,24 +165,16 @@ func validateCandidate(ctx context.Context, db bun.IDB, raidID, targetAttendance
 	if !ok || role != requiredRole {
 		return nil, nil, ErrRequestInvalid
 	}
-	var alreadyInRaid bool
-	err = db.NewSelect().TableExpr("raid_attendance").
+	alreadyInRaid, err := db.NewSelect().TableExpr("raid_attendance").
 		Where("raid_id = ?", raidID).
 		Where("player_id = ?", candidatePlayerID).
 		Where("is_bench = FALSE").
 		Where("id <> ?", targetAttendanceID).
-		Limit(1).Scan(ctx, &alreadyInRaid)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		// The scalar select is not portable across bun dialects; count below is the fallback.
-		var count int
-		if countErr := db.NewSelect().TableExpr("raid_attendance").
-			Where("raid_id = ?", raidID).Where("player_id = ?", candidatePlayerID).
-			Where("is_bench = FALSE").Where("id <> ?", targetAttendanceID).Count(ctx); countErr != nil {
-			return nil, nil, countErr
-		} else if count > 0 {
-			return nil, nil, ErrRequestConflict
-		}
-	} else if alreadyInRaid {
+		Count(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if alreadyInRaid > 0 {
 		return nil, nil, ErrRequestConflict
 	}
 	var declined int
@@ -216,11 +208,11 @@ func (s *RequestService) Create(ctx context.Context, actorID, raidID, targetAtte
 		if _, err := validateCandidate(ctx, tx, raidID, targetAttendanceID, candidatePlayerID, candidateCharacterID, spec, target.Role); err != nil {
 			return err
 		}
-		var activeCount int
-		if err := tx.NewSelect().TableExpr("replacement_requests").
+		activeCount, err := tx.NewSelect().TableExpr("replacement_requests").
 			Where("target_attendance_id = ?", targetAttendanceID).
 			Where("status IN (?)", bun.In([]string{string(RequestPending), string(RequestLeadDecision)})).
-			Count(ctx, &activeCount); err != nil {
+			Count(ctx)
+		if err != nil {
 			return err
 		}
 		if activeCount > 0 {
@@ -423,14 +415,15 @@ func (s *RequestService) canDecide(ctx context.Context, db bun.IDB, actorID, rai
 	if p.Role == validation.RoleAdmin {
 		return nil
 	}
-	var count int
-	if err := db.NewSelect().TableExpr("raids").
-		Where("id = ?", raidID).Where("raid_leader_id = ?", actorID).Count(ctx, &count); err != nil {
+	count, err := db.NewSelect().TableExpr("raids").
+		Where("id = ?", raidID).Where("raid_leader_id = ?", actorID).Count(ctx)
+	if err != nil {
 		return err
 	}
 	if count == 0 {
-		if err := db.NewSelect().TableExpr("raid_leaders").
-			Where("raid_id = ?", raidID).Where("player_id = ?", actorID).Count(ctx, &count); err != nil {
+		count, err = db.NewSelect().TableExpr("raid_leaders").
+			Where("raid_id = ?", raidID).Where("player_id = ?", actorID).Count(ctx)
+		if err != nil {
 			return err
 		}
 	}

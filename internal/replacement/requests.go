@@ -453,47 +453,6 @@ func (s *RequestService) Respond(ctx context.Context, playerID, requestID int64,
 			return ErrRequestHasLoot
 		}
 
-		// A manual assignment cannot bypass a live candidate response window.
-		activeRequests := make([]Request, 0)
-		if err := tx.NewSelect().Model(&activeRequests).
-			Where("target_attendance_id = ?", targetAttendanceID).
-			Where("status IN (?)", bun.In([]string{string(RequestPending), string(RequestLeadDecision)})).
-			Order("id ASC").Scan(ctx); err != nil {
-			return err
-		}
-		for i := range activeRequests {
-			request := &activeRequests[i]
-			if request.Status == RequestPending {
-				if s.now().Before(request.ExpiresAt) {
-					return ErrRequestConflict
-				}
-				beforeExpiry := *request
-				request.Status = RequestLeadDecision
-				request.UpdatedAt = s.now()
-				if _, err := tx.NewUpdate().Model(request).
-					Column("status", "updated_at").
-					WherePK().Exec(ctx); err != nil {
-					return err
-				}
-				if err := requestAudit(ctx, tx, 0, "response_timeout", &beforeExpiry, request, "Fünf-Minuten-Antwortfrist abgelaufen"); err != nil {
-					return err
-				}
-			}
-			before := *request
-			request.Status = RequestCancelled
-			request.DecisionByPlayerID = &actorID
-			request.DecisionNote = "Raidlead hat manuell einen Kandidaten ohne Website-Login übernommen"
-			request.UpdatedAt = s.now()
-			if _, err := tx.NewUpdate().Model(request).
-				Column("status", "decision_by_player_id", "decision_note", "updated_at").
-				WherePK().Exec(ctx); err != nil {
-				return err
-			}
-			if err := requestAudit(ctx, tx, actorID, "lead_manual_assignment", &before, request, request.DecisionNote); err != nil {
-				return err
-			}
-		}
-
 		bench := make([]attendance.Attendance, 0)
 		if err := tx.NewSelect().Model(&bench).Where("raid_id = ?", req.RaidID).
 			Where("player_id = ?", req.CandidatePlayerID).Where("is_bench = TRUE").
@@ -769,6 +728,47 @@ func (s *RequestService) AssignManual(ctx context.Context, actorID, raidID, targ
 		}
 		if hasLoot {
 			return ErrRequestHasLoot
+		}
+
+		// A manual assignment cannot bypass a live candidate response window.
+		activeRequests := make([]Request, 0)
+		if err := tx.NewSelect().Model(&activeRequests).
+			Where("target_attendance_id = ?", targetAttendanceID).
+			Where("status IN (?)", bun.In([]string{string(RequestPending), string(RequestLeadDecision)})).
+			Order("id ASC").Scan(ctx); err != nil {
+			return err
+		}
+		for i := range activeRequests {
+			request := &activeRequests[i]
+			if request.Status == RequestPending {
+				if s.now().Before(request.ExpiresAt) {
+					return ErrRequestConflict
+				}
+				beforeExpiry := *request
+				request.Status = RequestLeadDecision
+				request.UpdatedAt = s.now()
+				if _, err := tx.NewUpdate().Model(request).
+					Column("status", "updated_at").
+					WherePK().Exec(ctx); err != nil {
+					return err
+				}
+				if err := requestAudit(ctx, tx, 0, "response_timeout", &beforeExpiry, request, "Fünf-Minuten-Antwortfrist abgelaufen"); err != nil {
+					return err
+				}
+			}
+			before := *request
+			request.Status = RequestCancelled
+			request.DecisionByPlayerID = &actorID
+			request.DecisionNote = "Raidlead hat manuell einen Kandidaten ohne Website-Login übernommen"
+			request.UpdatedAt = s.now()
+			if _, err := tx.NewUpdate().Model(request).
+				Column("status", "decision_by_player_id", "decision_note", "updated_at").
+				WherePK().Exec(ctx); err != nil {
+				return err
+			}
+			if err := requestAudit(ctx, tx, actorID, "lead_manual_assignment", &before, request, request.DecisionNote); err != nil {
+				return err
+			}
 		}
 
 		bench := make([]attendance.Attendance, 0)

@@ -52,8 +52,9 @@ func (a *API) createReplacementRequest(w http.ResponseWriter, r *http.Request) {
 		writeReplacementError(w, err)
 		return
 	}
-	a.notifyReplacementCandidate(r, req)
 	WriteJSON(w, http.StatusCreated, map[string]any{"data": req})
+	_ = http.NewResponseController(w).Flush()
+	a.notifyReplacementCandidate(r, req)
 }
 
 func (a *API) assignManualReplacement(w http.ResponseWriter, r *http.Request) {
@@ -135,10 +136,11 @@ func (a *API) decideReplacementRequest(w http.ResponseWriter, r *http.Request) {
 		writeReplacementError(w, err)
 		return
 	}
+	WriteJSON(w, http.StatusOK, map[string]any{"data": req})
+	_ = http.NewResponseController(w).Flush()
 	if body.Action == "NEXT" {
 		a.notifyReplacementCandidate(r, req)
 	}
-	WriteJSON(w, http.StatusOK, map[string]any{"data": req})
 }
 
 func (a *API) listMyReplacementRequests(w http.ResponseWriter, r *http.Request) {

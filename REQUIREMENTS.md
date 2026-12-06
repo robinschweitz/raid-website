@@ -216,6 +216,7 @@ implemented yet when it differs from the code.
 - **FR-13.12** A correction of an archived raid MUST NOT change the archive times, run the finalization again, create a successor, or revive a used or expired lock. (ADR 032)
 - **FR-13.13** Roster rows from before snapshots existed MUST show missing name, class, role, or spec as unavailable. The system MUST NOT fill them from live character data. (ADR 022)
 - **FR-13.14** Staff MUST be able to write an optional note of at most 200 characters on any roster row, for example on a bench row which character the player can also bring. The note MUST be shown with the row, follows the raid-state and reason rules of FR-13.11 and FR-26.5, and is audited. A longer note MUST be rejected; a note stored before this rule stays until it is changed. (Owner 2026-11-08)
+- **FR-13.15** RAIDASSISTENT and higher with the raid's Roster permission MUST be able to request read-only replacement recommendations for a vacancy in a PLANNED or OPEN raid. The search MUST consider the raid's Ersatzbank rows and pending, non-withdrawn signups; MUST exclude players with a DECLINED absence, already-rostered non-bench characters, and signups that are withdrawn or already accepted; and MUST mark TENTATIVE players as uncertain. Results MUST be ordered in stages: exact requested class and spec, another role-compatible spec of the requested class, then any role-compatible class. The result MUST explain each match and warn when the optional minimum gear score is unknown or not met; gear score MUST NOT silently remove an otherwise role-compatible candidate. The search MUST NOT change signups, absences, roster rows, EP, or history and MUST NOT assign a replacement. (Owner decision for the Bratwurst Raidmanager; first implementation scope)
 
 ### 14. Loot awards
 
@@ -434,7 +435,9 @@ The owner's question and review passes on 2026-10-22, 2026-10-23, and 2026-10-24
 the requirements marked "Owner 2026-10-22". NFR-2.4 (delete the pre-migration-066 backup) is
 done and was removed. IDs are not reused.
 
-None open.
+One new question remains open:
+
+- **OQ-17** Which WotLK 3.3.5a raid buffs, debuffs and equivalent effects should the replacement recommendation engine evaluate, and how should coverage affect ranking? The first read-only search does not score buff/debuff coverage.
 
 ### Resolved (2026-10-22)
 

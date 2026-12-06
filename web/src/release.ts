@@ -1,8 +1,16 @@
-export const appVersion = '1.0.101'
+export const appVersion = '1.0.102'
 
 export const changelog = [
   {
     version: appVersion,
+    title: 'Intelligente Ersatzsuche im Raid',
+    changes: [
+      'Die Raid-Aufstellung bietet für Raidassistenten eine mehrstufige Ersatzsuche: zuerst passende Klasse und Spezialisierung, danach gleichwertige Rollen-Alternativen.',
+      'Vorschläge zeigen, ob sie aus der Ersatzbank oder den offenen Anmeldungen stammen, und erklären Treffer sowie Gearscore-Warnungen. Die Suche verändert die Aufstellung nicht.',
+    ],
+  },
+  {
+    version: '1.0.101',
     title: 'Loot im Archiv einfacher korrigieren',
     changes: [
       'Bei einer Loot-Korrektur lässt sich jetzt nur der Empfänger ändern, ohne Boss und Item neu zu wählen, auch bei alten Raids.',

@@ -161,6 +161,9 @@ func validateCandidate(ctx context.Context, db bun.IDB, raidID, targetAttendance
 	if !c.Active || c.PlayerID != candidatePlayerID {
 		return nil, nil, ErrRequestInvalid
 	}
+	if spec != c.MainSpec && (c.SecondSpec == "" || spec != c.SecondSpec) {
+		return nil, nil, ErrRequestInvalid
+	}
 	role, ok := RoleForSpec(c.Class, spec)
 	if !ok || role != requiredRole {
 		return nil, nil, ErrRequestInvalid
@@ -350,7 +353,8 @@ func (s *RequestService) Respond(ctx context.Context, playerID, requestID int64,
 		}
 		target, err := attendance.NewRepo(tx).Get(ctx, req.TargetAttendanceID)
 		if err != nil || target.RaidID != req.RaidID || target.IsBench ||
-			target.PlayerID != req.TargetPlayerID || target.CharacterID != req.TargetCharacterID {
+			target.PlayerID != req.TargetPlayerID || target.CharacterID != req.TargetCharacterID ||
+			target.Role != req.CandidateRole {
 			return ErrRequestConflict
 		}
 		candidatePlayer, candidateChar, err := validateCandidate(ctx, tx, req.RaidID, req.TargetAttendanceID, req.CandidatePlayerID, req.CandidateCharacterID, req.CandidateSpec, target.Role)
@@ -364,6 +368,35 @@ func (s *RequestService) Respond(ctx context.Context, playerID, requestID int64,
 			return err
 		}
 		targetBefore := *target
+		// The replaced player's old signup must not become an eligible open candidate
+		// after their attendance row is transferred to the accepted replacement.
+		var oldSignup struct {
+			ID int64 `bun:"id"`
+			PlayerID int64 `bun:"player_id"`
+			CharacterID int64 `bun:"character_id"`
+			IsWithdrawn bool `bun:"is_withdrawn"`
+		}
+		signupErr := tx.NewSelect().TableExpr("raid_signups").
+			Column("id", "player_id", "character_id", "is_withdrawn").
+			Where("raid_id = ?", req.RaidID).
+			Where("player_id = ?", req.TargetPlayerID).
+			Where("character_id = ?", req.TargetCharacterID).
+			Where("is_withdrawn = FALSE").
+			Limit(1).Scan(ctx, &oldSignup)
+		if signupErr != nil && !errors.Is(signupErr, sql.ErrNoRows) {
+			return signupErr
+		}
+		if signupErr == nil {
+			if _, err := tx.NewUpdate().Table("raid_signups").
+				Set("is_withdrawn = TRUE").Set("updated_at = ?", now).
+				Where("id = ?", oldSignup.ID).Exec(ctx); err != nil {
+				return err
+			}
+			oldSignup.IsWithdrawn = true
+			if err := audit.NewRepo(tx).Record(ctx, playerID, "raid_signup", oldSignup.ID, "replacement_withdraw", nil, oldSignup, "Spieler wurde im Raid durch einen Ersatz ersetzt"); err != nil {
+				return err
+			}
+		}
 		target.PlayerID = candidatePlayer.ID
 		target.CharacterID = candidateChar.ID
 		target.CharacterName = candidateChar.Name
@@ -478,7 +511,8 @@ func (s *RequestService) Decide(ctx context.Context, actorID, raidID, requestID 
 		}
 		target, err := attendance.NewRepo(tx).Get(ctx, req.TargetAttendanceID)
 		if err != nil || target.IsBench || target.RaidID != raidID ||
-			target.PlayerID != req.TargetPlayerID || target.CharacterID != req.TargetCharacterID {
+			target.PlayerID != req.TargetPlayerID || target.CharacterID != req.TargetCharacterID ||
+			target.Role != req.CandidateRole {
 			return ErrRequestConflict
 		}
 		if _, _, err := validateCandidate(ctx, tx, raidID, req.TargetAttendanceID, candidatePlayerID, candidateCharacterID, spec, target.Role); err != nil {

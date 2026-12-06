@@ -1,8 +1,17 @@
-export const appVersion = '1.0.101'
+export const appVersion = '1.0.102'
 
 export const changelog = [
   {
     version: appVersion,
+    title: 'Klarere Meldung bei veralteten Rising-Gods-Profilen',
+    changes: [
+      'Zeigt die Profilseite eines Charakters bei Rising-Gods noch nicht Stufe 80, obwohl die Suche ihn schon als Stufe 80 listet, sagt die Seite das jetzt ausdrücklich.',
+      'Die Seite stößt die Aktualisierung des Profils bei Rising-Gods dann selbst an. Nach ein bis zwei Minuten einfach erneut versuchen.',
+      'Ist Rising-Gods beim Anlegen eines Charakters aus dem Raid nicht erreichbar, steht das jetzt so in der Meldung statt „Bitte einen aktiven Rising-Gods-Charakter auswählen“.',
+    ],
+  },
+  {
+    version: '1.0.101',
     title: 'Loot im Archiv einfacher korrigieren',
     changes: [
       'Bei einer Loot-Korrektur lässt sich jetzt nur der Empfänger ändern, ohne Boss und Item neu zu wählen, auch bei alten Raids.',

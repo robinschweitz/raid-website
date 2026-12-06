@@ -195,6 +195,8 @@ func (a *API) retryCharacterLink(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, registration.ErrExternalUnavailable):
 			log.Printf("rising-gods retry-link unavailable character_id=%d: %v", id, err)
 			WriteError(w, http.StatusBadGateway, "rising_gods_unavailable", "Rising Gods ist momentan nicht erreichbar.")
+		case errors.Is(err, registration.ErrExternalOutdated):
+			writeProfileOutdated(w, err)
 		case errors.Is(err, registration.ErrProfileUnusable):
 			WriteError(w, http.StatusBadRequest, "profile_unusable", "Rising-Gods-Profil konnte nicht verwendet werden.")
 		default:
@@ -232,6 +234,8 @@ func (a *API) reloadCharacterProfile(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, http.StatusBadGateway, "rising_gods_unavailable", "Rising Gods ist momentan nicht erreichbar.")
 		case errors.Is(err, registration.ErrProfileMissing):
 			WriteError(w, http.StatusBadRequest, "profile_missing", "character has no Rising-Gods profile")
+		case errors.Is(err, registration.ErrExternalOutdated):
+			writeProfileOutdated(w, err)
 		case errors.Is(err, registration.ErrProfileRequired), errors.Is(err, registration.ErrProfileUnusable):
 			WriteError(w, http.StatusBadRequest, "profile_unusable", "Rising-Gods profile could not be loaded")
 		default:

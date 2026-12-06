@@ -347,6 +347,7 @@ One dark theme only (`color-scheme: dark`); there is no light mode.
   on medium, one on mobile; the Ersatzbank is a separate section (ADR 036, ADR 038).
 - **Raid tabs:** a tab row on desktop; a two-column grid on small screens, never a sideways
   scrolling strip (ADR 069).
+- **Replacement search (FR-13.15):** a collapsed, staff-only disclosure below the existing raid roster and Ersatzbank. Its native filters select role, optional class/spec, and optional minimum gear score. Results reuse the local class emblems, roster card treatment, and compact badges; each candidate shows the source (Ersatzbank or pending signup), search stage, role, class/spec, gear score, reasons, and warnings. Empty, loading, and error states are explicit. The panel is read-only and has no replacement-assignment action.
 - **Further breakpoints:** 600px stacks inline forms to full width; 1250px and 1600px widen
   dashboard columns. Wide tables scroll inside `.table-scroll`, never the whole page.
 - **Forms before lists:** "add" forms sit as collapsed sections above the list they add to, so

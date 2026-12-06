@@ -661,6 +661,163 @@ func (s *RequestService) Decide(ctx context.Context, actorID, raidID, requestID 
 	return result, err
 }
 
+func (s *RequestService) AssignManual(ctx context.Context, actorID, raidID, targetAttendanceID, candidatePlayerID, candidateCharacterID int64, spec string) (*attendance.Attendance, error) {
+	var assigned *attendance.Attendance
+	err := s.transaction(ctx, func(ctx context.Context, tx bun.Tx) error {
+		if err := s.canDecide(ctx, tx, actorID, raidID); err != nil {
+			return err
+		}
+		if _, err := loadRaid(ctx, tx, raidID); err != nil {
+			return err
+		}
+		target, err := attendance.NewRepo(tx).Get(ctx, targetAttendanceID)
+		if err != nil || target.RaidID != raidID || target.IsBench {
+			return ErrRequestInvalid
+		}
+		if target.PlayerID == candidatePlayerID {
+			return ErrRequestInvalid
+		}
+
+		candidatePlayer, err := player.NewRepo(tx).Get(ctx, candidatePlayerID)
+		if err != nil || !candidatePlayer.Active {
+			return ErrRequestInvalid
+		}
+		candidateCharacter, err := character.NewRepo(tx).Get(ctx, candidateCharacterID)
+		if err != nil || !candidateCharacter.Active || candidateCharacter.PlayerID != candidatePlayerID {
+			return ErrRequestInvalid
+		}
+		eligibleSpec, err := candidateHasSpec(ctx, tx, raidID, candidatePlayerID, candidateCharacterID, spec, candidateCharacter)
+		if err != nil {
+			return err
+		}
+		if !eligibleSpec {
+			return ErrRequestInvalid
+		}
+		role, ok := RoleForSpec(candidateCharacter.Class, spec)
+		if !ok || role != target.Role {
+			return ErrRequestInvalid
+		}
+		alreadyInRaid, err := tx.NewSelect().TableExpr("raid_attendance").
+			Where("raid_id = ?", raidID).
+			Where("player_id = ?", candidatePlayerID).
+			Where("is_bench = FALSE").
+			Where("id <> ?", targetAttendanceID).
+			Count(ctx)
+		if err != nil {
+			return err
+		}
+		if alreadyInRaid > 0 {
+			return ErrRequestConflict
+		}
+		var declined int
+		if err := tx.NewSelect().TableExpr("raid_absences").
+			ColumnExpr("COUNT(*)").
+			Where("raid_id = ?", raidID).
+			Where("player_id = ?", candidatePlayerID).
+			Where("status = ?", raidsignup.AbsenceDeclined).
+			Scan(ctx, &declined); err != nil {
+			return err
+		}
+		if declined > 0 {
+			return ErrRequestInvalid
+		}
+		hasLoot, err := targetHasUnwithdrawnLoot(ctx, tx, raidID, target.PlayerID, target.CharacterID)
+		if err != nil {
+			return err
+		}
+		if hasLoot {
+			return ErrRequestHasLoot
+		}
+
+		bench := make([]attendance.Attendance, 0)
+		if err := tx.NewSelect().Model(&bench).
+			Where("raid_id = ?", raidID).
+			Where("player_id = ?", candidatePlayerID).
+			Where("is_bench = TRUE").
+			Order("id ASC").Scan(ctx); err != nil {
+			return err
+		}
+		targetBefore := *target
+		var oldSignup struct {
+			ID int64 `bun:"id"`
+			PlayerID int64 `bun:"player_id"`
+			CharacterID int64 `bun:"character_id"`
+			IsWithdrawn bool `bun:"is_withdrawn"`
+		}
+		signupErr := tx.NewSelect().TableExpr("raid_signups").
+			Column("id", "player_id", "character_id", "is_withdrawn").
+			Where("raid_id = ?", raidID).
+			Where("player_id = ?", target.PlayerID).
+			Where("character_id = ?", target.CharacterID).
+			Where("is_withdrawn = FALSE").
+			Limit(1).Scan(ctx, &oldSignup)
+		if signupErr != nil && !errors.Is(signupErr, sql.ErrNoRows) {
+			return signupErr
+		}
+		if signupErr == nil {
+			beforeSignup := oldSignup
+			if _, err := tx.NewUpdate().Table("raid_signups").
+				Set("is_withdrawn = TRUE").
+				Set("updated_at = ?", s.now()).
+				Where("id = ?", oldSignup.ID).Exec(ctx); err != nil {
+				return err
+			}
+			oldSignup.IsWithdrawn = true
+			if err := audit.NewRepo(tx).Record(ctx, actorID, "raid_signup", oldSignup.ID, "replacement_withdraw", beforeSignup, oldSignup, "Spieler wurde manuell durch die Raidleitung ersetzt"); err != nil {
+				return err
+			}
+		}
+
+		characterName := candidateCharacter.Name
+		className := candidateCharacter.Class
+		specName := spec
+		correction := raidcorrection.NewService(raidcorrection.NewRepo(tx))
+		updated, err := correction.CorrectAttendance(
+			ctx,
+			raidID,
+			target.ID,
+			actorID,
+			"Manuell über die Ersatzsuche übernommen",
+			func(row *attendance.Attendance) {
+				row.PlayerID = candidatePlayerID
+				row.CharacterID = candidateCharacterID
+				row.Role = role
+				row.IsSubstitute = true
+				row.IsBench = false
+				row.LateJoin = false
+				row.EarlyLeave = false
+				row.Notes = ""
+			},
+			raidcorrection.SnapshotPatch{
+				CharacterName: &characterName,
+				Class: &className,
+				Spec: &specName,
+			},
+		)
+		if err != nil {
+			return err
+		}
+		for i := range bench {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM raid_quick_add_requests WHERE attendance_id = ?", bench[i].ID); err != nil {
+				return err
+			}
+			if _, err := tx.NewDelete().Model((*attendance.Attendance)(nil)).
+				Where("id = ?", bench[i].ID).Exec(ctx); err != nil {
+				return err
+			}
+			if err := audit.NewRepo(tx).Record(ctx, actorID, "raid_attendance", bench[i].ID, "replacement_bench_removed", &bench[i], nil, "Ersatzbankeintrag bei manueller Platzübernahme entfernt"); err != nil {
+				return err
+			}
+		}
+		if err := audit.NewRepo(tx).Record(ctx, actorID, "raid_attendance", updated.ID, "replacement_manual_assigned", &targetBefore, updated, "Raidleitung hat einen manuellen Kandidaten übernommen"); err != nil {
+			return err
+		}
+		assigned = updated
+		return nil
+	})
+	return assigned, err
+}
+
 func (s *RequestService) PlayerIDForDiscord(ctx context.Context, discordUserID string) (int64, error) {
 	var id int64
 	err := s.db.NewSelect().TableExpr("players").

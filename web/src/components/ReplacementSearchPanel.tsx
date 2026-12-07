@@ -127,7 +127,6 @@ export function ReplacementSearchPanel({ raidID, attendance, classSpecs, playerN
       const result = await api.get<ReplacementCandidate[]>('/api/v1/raids/' + raidID + '/attendance/replacement-candidates?' + query.toString())
       setCandidates(result)
       setSearched(true)
-      setResolvingRequestID(null)
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Ersatzsuche fehlgeschlagen.')
       setCandidates([])
@@ -220,6 +219,8 @@ export function ReplacementSearchPanel({ raidID, attendance, classSpecs, playerN
               setTargetID(event.target.value)
               setCandidates([])
               setSearched(false)
+              // Changing the target seat abandons any pending NEXT-candidate selection.
+              setResolvingRequestID(null)
               if (next) {
                 setRole(next.role)
                 setClassName(next.class ?? '')
@@ -325,7 +326,24 @@ export function ReplacementSearchPanel({ raidID, attendance, classSpecs, playerN
                 {request.status === 'PENDING' && <span className="replacement-request-countdown">Restzeit: {countdown(request.expires_at, now)}</span>}
               </div>
               {request.status === 'LEAD_DECISION' && canDecide && <div className="replacement-candidate-actions">
-                <button type="button" onClick={() => setResolvingRequestID(request.id)}>Nächsten Kandidaten wählen</button>
+                <button type="button" onClick={() => {
+                  const seat = seats.find((row) => row.id === request.target_attendance_id)
+                  if (!seat) {
+                    setError('Der Zielplatz dieser Anfrage ist nicht mehr in der Aufstellung vorhanden.')
+                    setResolvingRequestID(null)
+                    return
+                  }
+                  setError('')
+                  setTargetID(String(seat.id))
+                  setRole(seat.role)
+                  setClassName(seat.class ?? '')
+                  setSpec(seat.spec ?? '')
+                  setCandidates([])
+                  setSearched(false)
+                  // Keep this request ID through the candidate search so NEXT updates
+                  // the expired request instead of creating a second request for the seat.
+                  setResolvingRequestID(request.id)
+                }}>Nächsten Kandidaten wählen</button>
                 <button type="button" className="danger-action" disabled={loading} onClick={() => void resolveRequest(request, 'CANCEL')}>Anfrage beenden</button>
               </div>}
             </article>

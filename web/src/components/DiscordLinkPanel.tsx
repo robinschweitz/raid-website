@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api, ApiError } from '../api'
 import { useAuth } from '../auth'
+import { ErrorMessage } from './ErrorMessage'
 
 interface LinkCode {
   code: string
@@ -50,7 +51,7 @@ export function DiscordLinkPanel() {
             <button type="button" className="primary-action" disabled={loading} onClick={() => void createCode()}>
               {loading ? 'Erstelle Code…' : 'Einmaligen Verknüpfungscode erstellen'}
             </button>
-            {error && <p className="field-error" role="alert">{error}</p>}
+            {error && <ErrorMessage>{error}</ErrorMessage>}
             {link && <div className="discord-link-code" aria-live="polite">
               <p><strong>Dein einmaliger Code</strong></p>
               <code>{link.code}</code>

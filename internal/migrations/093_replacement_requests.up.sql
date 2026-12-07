@@ -10,7 +10,9 @@ CREATE UNIQUE INDEX idx_players_discord_user_id ON players(discord_user_id) WHER
 CREATE TABLE replacement_requests (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   raid_id INTEGER NOT NULL REFERENCES raids(id) ON DELETE RESTRICT,
-  target_attendance_id INTEGER NOT NULL REFERENCES raid_attendance(id) ON DELETE RESTRICT,
+-- Keep the attendance ID as a historical snapshot, not a foreign key: a completed
+-- or cancelled request must not prevent the raid lead from removing that roster row.
+  target_attendance_id INTEGER NOT NULL,
   target_player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE RESTRICT,
   target_character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE RESTRICT,
   candidate_player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE RESTRICT,

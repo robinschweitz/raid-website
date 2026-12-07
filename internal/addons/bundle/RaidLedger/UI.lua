@@ -452,3 +452,22 @@ events:SetScript("OnEvent", function()
         ForgeTestBridge:RegisterFrame("RaidLedgerResize", grip)
     end
 end)
+-- FR-RL-067: the window starts closed at login (user request, 2026-12-04);
+-- a /reload keeps it as it was. VARIABLES_LOADED comes before PLAYER_LOGIN
+-- only on a /reload (the account data is cached then).
+local starter = CreateFrame("Frame", "RaidLedgerStarter")
+local loggedIn, reloading
+starter:RegisterEvent("VARIABLES_LOADED")
+starter:RegisterEvent("PLAYER_LOGIN")
+starter:RegisterEvent("PLAYER_LOGOUT")
+starter:SetScript("OnEvent", function(_, event)
+    if event == "VARIABLES_LOADED" then
+        if not loggedIn then reloading = true end
+    elseif event == "PLAYER_LOGIN" then
+        loggedIn = true
+        if not (reloading and window().open) then Ledger:Hide() end
+        window().open = nil
+    elseif event == "PLAYER_LOGOUT" then
+        window().open = Ledger:IsShown() or nil
+    end
+end)

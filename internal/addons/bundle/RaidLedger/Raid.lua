@@ -15,6 +15,8 @@ local INVITE_DELAY = 0.3    -- seconds between invites
 local INVITE_EXPIRY = 65    -- an unanswered invite stops reserving a party slot
 local MEMBER_HEIGHT = 15   -- the member list's row height
 local WHISPER_WORD = "inv"  -- the whisper that asks for an invite, unless the raid lead chose another
+local MAX_RAID = 40         -- a full raid invites nobody (FR-RL-037)
+local FULL_ANSWER_DELAY = 60   -- "the raid is full" goes to one sender at most once a minute
 
 local STATUS_LABELS = {
     open = L["open"], invited = L["invited"], joined = L["in raid"], declined = L["declined"],
@@ -33,6 +35,7 @@ local CALENDAR_MAX_INVITES = 100   -- the client's limit per event, the creator 
 local CALENDAR_TITLE_BYTES = 31
 local MAX_CONVERT_TRIES = 3  -- a party below level 10 cannot become a raid
 local queue, inviting, inviteDelay = {}, false, 0
+local fullAnswered = {}     -- lower(name) -> when that sender may get "the raid is full" again
 local convertTries, convertFailed = 0, false
 local memberOffset = 0
 local patterns
@@ -331,6 +334,8 @@ local function updatePanel()
         local member = members[i + memberOffset]
         if member then
             row.text:SetText(string.format("%s  %s", member.name, ROLE_LABELS[member.role] or member.role or ""))
+            -- Players who only whispered (FR-RL-037) are not from the website's list.
+            if member.extra then row.text:SetTextColor(0.55, 0.55, 0.55) else row.text:SetTextColor(0.82, 0.91, 0.96) end
             row.class:SetText(member.class or "")
             row.state:SetText(STATUS_LABELS[member.status] or member.status)
             local color = STATUS_COLORS[member.status] or STATUS_COLORS.open
@@ -341,7 +346,8 @@ local function updatePanel()
         end
     end
     benchButton:SetText(data.includeBench and L["BENCH: YES"] or L["BENCH: NO"])
-    whisperButton:SetText(data.whisperInvites and L["WHISPER INVITES: ON"] or L["WHISPER INVITES: OFF"])
+    whisperButton:SetText(not data.whisperInvites and L["WHISPER INVITES: OFF"]
+        or data.whisperOpen and L["WHISPER INVITES: ALL"] or L["WHISPER INVITES: LIST"])
     if not whisperBox:HasFocus() then whisperBox:SetText(data.whisperWord or WHISPER_WORD) end
 end
 
@@ -379,6 +385,7 @@ local function readInvites()
 end
 
 local function startInvites(retryMissing)
+    if ns.testMode then return ns.say(L["not in test mode: end it first (/ledger test off)."]) end   -- FR-RL-041
     local data = setup()
     if table.getn(data.members) == 0 then
         ns.say(L["Read the website's invite list first."])
@@ -453,29 +460,53 @@ local function whisperWord()
     return word ~= "" and word or WHISPER_WORD
 end
 
--- onWhisper invites a listed player who asks with the exact word. The sender
--- comes from the event; every other whisper is ignored without an answer.
+-- onWhisper invites a player who asks with the exact word: with LIST only a
+-- listed one (FR-RL-020), with ALL anyone (FR-RL-037), who then joins the
+-- member list as not from the website. The sender comes from the event (SC-019).
+-- Every other whisper is ignored without an answer; only ALL tells a sender,
+-- at most once a minute, that the raid is full.
 local function onWhisper(text, sender)
+    if ns.testMode then return end   -- FR-RL-041: test mode invites nobody
     local data = setup()
     if not data.whisperInvites or ns.lower(ns.trim(text or "")) ~= whisperWord() or not canManageGroup() then return end
-    local key = ns.lower(sender or "")
-    if groupNames()[key] then return end
-    pendingInvites()    -- an invite that ran out may be asked for again
-    for _, member in ipairs(data.members) do
-        if ns.lower(member.name) == key then
-            if member.status == "invited" or (member.bench and not data.includeBench) then return end
-            for _, queued in ipairs(queue) do
-                if queued == member then return end
-            end
-            table.insert(queue, member)
-            if not inviting then
-                inviting, inviteDelay = true, 0
-                convertTries, convertFailed = 0, false
-            end
-            updatePanel()
-            return
+    local name = ns.field(ns.trim(sender or ""))
+    local key = ns.lower(name)
+    if key == "" or groupNames()[key] then return end
+    if (GetNumRaidMembers() or 0) >= MAX_RAID then
+        if data.whisperOpen and GetTime() >= (fullAnswered[key] or 0) then
+            fullAnswered[key] = GetTime() + FULL_ANSWER_DELAY
+            SendChatMessage(L["The raid is full."], "WHISPER", nil, name)
         end
+        return
     end
+    pendingInvites()    -- an invite that ran out may be asked for again
+    local member
+    for _, listed in ipairs(data.members) do
+        if ns.lower(listed.name) == key then member = listed break end
+    end
+    if not member then
+        if not data.whisperOpen then return end
+        member = { name = name, role = "?", class = "", status = "open", extra = true }
+        table.insert(data.members, member)
+    end
+    if member.status == "invited" or (member.bench and not data.includeBench) then return end
+    for _, queued in ipairs(queue) do
+        if queued == member then return end
+    end
+    table.insert(queue, member)
+    if not inviting then
+        inviting, inviteDelay = true, 0
+        convertTries, convertFailed = 0, false
+    end
+    updatePanel()
+end
+
+-- setWhisperMode: "off", "list" (FR-RL-020) or "open" (FR-RL-037).
+local function setWhisperMode(mode)
+    local data = setup()
+    data.whisperInvites = (mode == "list" or mode == "open") or nil
+    data.whisperOpen = mode == "open" or nil
+    updatePanel()
 end
 
 -- recordAttendance remembers everyone in the raid and since when, so late
@@ -681,6 +712,7 @@ local function calendarStep(elapsed)
 end
 
 local function createCalendarEvent()
+    if ns.testMode then return ns.say(L["not in test mode: end it first (/ledger test off)."]) end   -- FR-RL-041
     if calendarJob and calendarJob.ready then
         finishCalendarEvent()       -- this click or slash command is the key press the client wants
         return
@@ -752,10 +784,10 @@ benchButton:SetScript("OnClick", function()
     end
     updatePanel()
 end)
+-- One click each: OFF -> LIST -> ALL -> OFF.
 whisperButton:SetScript("OnClick", function()
     local data = setup()
-    data.whisperInvites = not data.whisperInvites or nil
-    updatePanel()
+    setWhisperMode(not data.whisperInvites and "list" or not data.whisperOpen and "open" or "off")
 end)
 whisperBox:SetScript("OnTextChanged", function(self)
     local word = ns.trim(self:GetText() or "")
@@ -807,6 +839,7 @@ local function currentMasterLooterName()
         return UnitName(partyMaster == 0 and "player" or "party" .. partyMaster)
     end
 end
+ns.masterLooterName = currentMasterLooterName   -- TELL THE RAID (FR-RL-071)
 
 ---------------------------------------------------------------------------
 -- Loot method button (FR-RL-019, FR-RL-021): the leader's reminder and
@@ -823,6 +856,11 @@ lootButton:SetScript("OnDragStart", function(self) self:StartMoving() end)
 lootButton:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
 lootButton:Hide()
 local inBossFight, lootForced
+-- After a boss fight in an instance the button stays quiet about master loot
+-- while the boss is looted: until the next fight starts, at most LOOT_QUIET
+-- seconds (raid feedback 2026-12-04). In a trash fight it shows again.
+local LOOT_QUIET = 300
+local bossFightEndedAt
 
 local function isGroupLeader()
     if (GetNumRaidMembers() or 0) > 0 then return IsRaidLeader() end
@@ -831,28 +869,43 @@ end
 
 -- A boss fight is a boss unit, or combat while the player or a group member
 -- targets a boss. It lasts until combat ends, so turning to an add keeps it.
+local function isBoss(unit)
+    if ns.isBossUnit then return ns.isBossUnit(unit) end
+    return UnitClassification(unit) == "worldboss"
+end
+
 local function bossTargeted()
-    if UnitClassification("target") == "worldboss" then return true end
+    if isBoss("target") then return true end
     local prefix, count = "raid", GetNumRaidMembers() or 0
     if count == 0 then prefix, count = "party", GetNumPartyMembers() or 0 end
     for i = 1, count do
-        if UnitClassification(prefix .. i .. "target") == "worldboss" then return true end
+        if isBoss(prefix .. i .. "target") then return true end
     end
     return false
 end
 
 local function readBossFight()
+    local was = inBossFight
+    local inCombat = UnitAffectingCombat("player")
+    if inCombat then bossFightEndedAt = nil end
     for i = 1, 4 do
         if UnitExists("boss" .. i) then
             inBossFight = true
             return
         end
     end
-    if not UnitAffectingCombat("player") then
+    if not inCombat then
         inBossFight = false
+        if was and IsInInstance() then bossFightEndedAt = GetTime() end
     elseif bossTargeted() then
         inBossFight = true
     end
+end
+
+-- lootQuiet: a boss fight ended a moment ago and no new fight has started.
+local function lootQuiet()
+    if bossFightEndedAt and GetTime() - bossFightEndedAt >= LOOT_QUIET then bossFightEndedAt = nil end
+    return bossFightEndedAt ~= nil
 end
 
 local LOOT_TEXTS = { group = L["LOOT: GROUP"], master = L["LOOT: MASTER"] }
@@ -866,7 +919,8 @@ local LOOT_CHANGES = {
 local function updateLootButton()
     readBossFight()
     local method = GetLootMethod()
-    local wrong = IsInInstance() and (inBossFight and method ~= "master" or not inBossFight and method == "master")
+    local wrong = IsInInstance() and (inBossFight and method ~= "master"
+        or not inBossFight and method == "master" and not lootQuiet())
     if ns.ensureDatabase().lootButtonHidden or not isGroupLeader() or not (wrong or lootForced) then
         lootButton:Hide()
         return
@@ -944,6 +998,7 @@ events:SetScript("OnEvent", function(_, event, ...)
 end)
 events:SetScript("OnUpdate", function(_, elapsed)
     calendarStep(elapsed)
+    if bossFightEndedAt and GetTime() - bossFightEndedAt >= LOOT_QUIET then updateLootButton() end
     if not inviting then return end
     inviteDelay = inviteDelay - elapsed
     if inviteDelay <= 0 then inviteStep() end
@@ -957,17 +1012,18 @@ ns.tip(inviteButton, L["Invite everyone on the list who is not in the raid yet"]
 ns.tip(retryButton, L["Invite again whoever was offline, declined or did not answer"])
 ns.tip(benchButton, L["Also invite the players the website put on the bench"])
 ns.tip(calendarButton, L["Create a calendar raid event for the list's date and time, everyone on it invited"])
-ns.tip(whisperButton, L["Invite listed players who whisper you the word in the box"])
+ns.tip(whisperButton, L["Whisper invites: OFF, LIST (players on the invite list) or ALL (everyone who whispers the word in the box)"])
 ns.tip(whisperBox, L["The word players whisper you for an invite (empty: inv)"])
 ns.tip(lootButton, L["Click to switch between master loot and group loot; drag to move"])
 ns.tip(attendanceButton, L["Who was in the raid, for the website's roster import"])
 ns.tip(rosterText, L["Ctrl+C copies the attendance; paste it into the website"])
 ns.tip(sortButton, L["Sort the raid groups: tanks, healers, then the rest"])
 
-ns.commands.setup = function() showPanel(true) end
-ns.commands.invite = function(rest) startInvites(ns.lower(rest) == "missing") end
-ns.commands.groups = sortGroups
-ns.commands.lootbutton = function(rest)
+local commands, help = {}, {}   -- registered at the end (FR-RL-060)
+commands.setup = function() showPanel(true) end
+commands.invite = function(rest) startInvites(ns.lower(rest) == "missing") end
+commands.groups = sortGroups
+commands.lootbutton = function(rest)
     rest = ns.lower(ns.trim(rest or ""))
     if rest == "show" then
         lootForced = true
@@ -981,14 +1037,33 @@ ns.commands.lootbutton = function(rest)
     updateLootButton()
     ns.refreshOptions()
 end
-ns.commands.calendar = function() createCalendarEvent() end
-ns.commands.attendance = function()
+commands.calendar = function() createCalendarEvent() end
+commands.whisper = function(rest)
+    local command, word = ns.trim(rest or ""):match("^(%S*)%s*(.-)$")
+    command = ns.lower(command or "")
+    if command == "off" or command == "list" or command == "open" then
+        setWhisperMode(command)
+        ns.say(whisperButton:GetText())
+    elseif command == "word" and ns.trim(word) ~= "" then
+        setup().whisperWord = ns.trim(word)
+        whisperBox:ClearFocus()
+        whisperBox:SetText(setup().whisperWord)
+        updatePanel()
+        ns.say(string.format(L["whisper word: %s"], whisperWord()))
+    else
+        ns.say(L["usage: /ledger whisper off|list|open  or  /ledger whisper word <word>"])
+    end
+end
+commands.attendance = function()
     showPanel(true)
     exportAttendance()
 end
-table.insert(ns.help, L["/ledger setup - invites, groups and attendance (RAID button)"])
-table.insert(ns.help, L["/ledger invite [missing] - invite the website's list (or retry the missing)"])
-table.insert(ns.help, L["/ledger groups - sort raid groups: tanks, healers, the rest"])
-table.insert(ns.help, L["/ledger calendar - calendar raid event from the invite list, everyone on it invited"])
-table.insert(ns.help, L["/ledger attendance - export who was in the raid for the website"])
-table.insert(ns.help, L["/ledger lootbutton on|off|show - the loot method button"])
+table.insert(help, L["/ledger setup - invites, groups and attendance (RAID button)"])
+table.insert(help, L["/ledger invite [missing] - invite the website's list (or retry the missing)"])
+table.insert(help, L["/ledger groups - sort raid groups: tanks, healers, the rest"])
+table.insert(help, L["/ledger calendar - calendar raid event from the invite list, everyone on it invited"])
+table.insert(help, L["/ledger attendance - export who was in the raid for the website"])
+table.insert(help, L["/ledger lootbutton on|off|show - the loot method button"])
+table.insert(help, L["/ledger whisper off|list|open, /ledger whisper word <word> - whisper invites"])
+
+RaidLedger:RegisterModule("RaidSetup", { commands = commands, help = help })   -- FR-RL-060

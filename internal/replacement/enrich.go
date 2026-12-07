@@ -3,6 +3,7 @@ package replacement
 import (
 	"context"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -262,7 +263,7 @@ func (s *RequestService) EnrichCandidates(
 		if !ok || p.PlayerID != candidate.PlayerID {
 			continue
 		}
-		key := intString(candidate.CharacterID) + ":" + candidate.Spec
+		key := strconv.FormatInt(candidate.CharacterID, 10) + ":" + candidate.Spec
 		if seen[key] {
 			continue
 		}
@@ -290,7 +291,7 @@ func (s *RequestService) EnrichCandidates(
 				if !ok || role != vacancy.Role {
 					continue
 				}
-				key := intString(p.CharacterID) + ":" + spec
+				key := strconv.FormatInt(p.CharacterID, 10) + ":" + spec
 				if seen[key] {
 					continue
 				}

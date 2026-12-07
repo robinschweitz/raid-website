@@ -18,6 +18,7 @@ import (
 	"raid-website/internal/player"
 	"raid-website/internal/raid"
 	"raid-website/internal/raidcorrection"
+	"raid-website/internal/raidsignup"
 	"raid-website/internal/validation"
 )
 
@@ -73,11 +74,11 @@ type Request struct {
 	CreatedAt time.Time `bun:"created_at,notnull" json:"created_at"`
 	UpdatedAt time.Time `bun:"updated_at,notnull" json:"updated_at"`
 
-	RaidName string `bun:"-" json:"raid_name,omitempty"`
-	TargetPlayerName string `bun:"-" json:"target_player_name,omitempty"`
-	CandidatePlayerName string `bun:"-" json:"candidate_player_name,omitempty"`
-	TargetCharacterName string `bun:"-" json:"target_character_name,omitempty"`
-	CandidateCharacterName string `bun:"-" json:"candidate_character_name,omitempty"`
+	RaidName string `bun:",scanonly" json:"raid_name,omitempty"`
+	TargetPlayerName string `bun:",scanonly" json:"target_player_name,omitempty"`
+	CandidatePlayerName string `bun:",scanonly" json:"candidate_player_name,omitempty"`
+	TargetCharacterName string `bun:",scanonly" json:"target_character_name,omitempty"`
+	CandidateCharacterName string `bun:",scanonly" json:"candidate_character_name,omitempty"`
 }
 
 // RequestService coordinates replacement state, roster corrections and audit writes.
@@ -317,7 +318,7 @@ func (s *RequestService) Create(ctx context.Context, actorID, raidID, targetAtte
 		if _, err := player.NewRepo(tx).Get(ctx, actorID); err != nil {
 			return ErrRequestForbidden
 		}
-		if _, err := validateCandidate(ctx, tx, raidID, targetAttendanceID, candidatePlayerID, candidateCharacterID, spec, target.Role); err != nil {
+		if _, _, err := validateCandidate(ctx, tx, raidID, targetAttendanceID, candidatePlayerID, candidateCharacterID, spec, target.Role); err != nil {
 			return err
 		}
 		activeCount, err := tx.NewSelect().TableExpr("replacement_requests").
@@ -424,6 +425,25 @@ func (s *RequestService) ListMine(ctx context.Context, playerID int64) ([]Reques
 	return rows, err
 }
 
+// removeCandidateBenchRows removes the invited replacement's old bench rows before
+// CorrectAttendance runs its duplicate-roster validation. The caller's transaction
+// keeps the bench cleanup and the final seat transfer atomic.
+func removeCandidateBenchRows(ctx context.Context, tx bun.IDB, rows []attendance.Attendance, actorID int64, reason string) error {
+	for i := range rows {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM raid_quick_add_requests WHERE attendance_id = ?", rows[i].ID); err != nil {
+			return err
+		}
+		if _, err := tx.NewDelete().Model((*attendance.Attendance)(nil)).
+			Where("id = ?", rows[i].ID).Exec(ctx); err != nil {
+			return err
+		}
+		if err := audit.NewRepo(tx).Record(ctx, actorID, "raid_attendance", rows[i].ID, "replacement_bench_removed", &rows[i], nil, reason); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Respond allows only the invited player to answer. Acceptance revalidates the
 // seat and candidate, then uses raidcorrection inside the same transaction to
 // transfer the seat, remove the candidate's bench row and close the request.
@@ -491,6 +511,10 @@ func (s *RequestService) Respond(ctx context.Context, playerID, requestID int64,
 			return err
 		}
 		targetBefore := *target
+		// Remove matching bench rows before CorrectAttendance checks for duplicate players.
+		if err := removeCandidateBenchRows(ctx, tx, bench, playerID, "Ersatzbankeintrag bei Platzübernahme entfernt"); err != nil {
+			return err
+		}
 		// The replaced player's old signup must not become an eligible open candidate
 		// after their attendance row is transferred to the accepted replacement.
 		var oldSignup struct {
@@ -551,18 +575,6 @@ func (s *RequestService) Respond(ctx context.Context, playerID, requestID int64,
 			return err
 		}
 		target = updatedTarget
-		for i := range bench {
-			// Remove quick-add idempotency links before deleting the bench attendance row.
-			if _, err := tx.ExecContext(ctx, "DELETE FROM raid_quick_add_requests WHERE attendance_id = ?", bench[i].ID); err != nil {
-				return err
-			}
-			if _, err := tx.NewDelete().Model((*attendance.Attendance)(nil)).Where("id = ?", bench[i].ID).Exec(ctx); err != nil {
-				return err
-			}
-			if err := audit.NewRepo(tx).Record(ctx, playerID, "raid_attendance", bench[i].ID, "replacement_bench_removed", &bench[i], nil, "Ersatzbankeintrag bei Platzübernahme entfernt"); err != nil {
-				return err
-			}
-		}
 		req.Status = RequestAssigned
 		req.RespondedAt = &now
 		req.UpdatedAt = now
@@ -819,6 +831,10 @@ func (s *RequestService) AssignManual(ctx context.Context, actorID, raidID, targ
 			return err
 		}
 		targetBefore := *target
+		// Clear the bench row before roster duplicate validation in CorrectAttendance.
+		if err := removeCandidateBenchRows(ctx, tx, bench, actorID, "Ersatzbankeintrag bei manueller Platzübernahme entfernt"); err != nil {
+			return err
+		}
 		var oldSignup struct {
 			ID int64 `bun:"id"`
 			PlayerID int64 `bun:"player_id"`
@@ -877,18 +893,6 @@ func (s *RequestService) AssignManual(ctx context.Context, actorID, raidID, targ
 		)
 		if err != nil {
 			return err
-		}
-		for i := range bench {
-			if _, err := tx.ExecContext(ctx, "DELETE FROM raid_quick_add_requests WHERE attendance_id = ?", bench[i].ID); err != nil {
-				return err
-			}
-			if _, err := tx.NewDelete().Model((*attendance.Attendance)(nil)).
-				Where("id = ?", bench[i].ID).Exec(ctx); err != nil {
-				return err
-			}
-			if err := audit.NewRepo(tx).Record(ctx, actorID, "raid_attendance", bench[i].ID, "replacement_bench_removed", &bench[i], nil, "Ersatzbankeintrag bei manueller Platzübernahme entfernt"); err != nil {
-				return err
-			}
 		}
 		if err := audit.NewRepo(tx).Record(ctx, actorID, "raid_attendance", updated.ID, "replacement_manual_assigned", &targetBefore, updated, "Raidleitung hat einen manuellen Kandidaten übernommen"); err != nil {
 			return err

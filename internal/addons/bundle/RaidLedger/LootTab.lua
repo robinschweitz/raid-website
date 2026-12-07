@@ -23,15 +23,27 @@ local itemPane = ns.pane(panel, 0, 0, LEFT_WIDTH, nil, "RaidLedgerRollPane")
 local clearLoot = ns.flatButton(itemPane, L["EMPTY"], 64)
 clearLoot:SetHeight(18)
 clearLoot:SetPoint("TOPRIGHT", itemPane, "TOPRIGHT", -8, -6)
+-- "+" opens the dialog that adds raid loot by hand (FR-RL-033).
+local addOpen = ns.flatButton(itemPane, "+", 22, "RaidLedgerAddItemOpen")
+addOpen:SetHeight(18)
+addOpen:SetPoint("RIGHT", clearLoot, "LEFT", -4, 0)
 local emptyText = ns.label(itemPane, "GameFontNormalSmall", 11, {0.42, 0.61, 0.70})
 emptyText:SetPoint("CENTER", itemPane, "CENTER", 0, 10)
 emptyText:SetWidth(LEFT_WIDTH - 30)
 emptyText:SetText(L["Open the master loot window\nPlayers can then use /rnd"])
 emptyText:SetJustifyH("CENTER")
 
+-- The first line: who gets loot by rule (FR-RL-070); the loot rows start below it.
+local rulesLine = ns.label(itemPane, "GameFontNormalSmall", 10, {0.75, 0.85, 0.92}, "RaidLedgerRulesLine")
+rulesLine:SetPoint("TOPLEFT", itemPane, "TOPLEFT", 12, -30)
+rulesLine:SetPoint("RIGHT", itemPane, "RIGHT", -10, 0)
+rulesLine:SetJustifyH("LEFT")
+rulesLine:SetWordWrap(false)
+local LIST_TOP = 28 + ns.ROW_HEIGHT
+
 local itemRows = ns.rowList(function(i)
     local row = ns.listRow(itemPane, 0, { 66, 34 }, "RaidLedgerItemRow" .. i)
-    row:SetPoint("TOPLEFT", itemPane, "TOPLEFT", 10, -28 - (i - 1) * ns.ROW_HEIGHT)
+    row:SetPoint("TOPLEFT", itemPane, "TOPLEFT", 10, -LIST_TOP - (i - 1) * ns.ROW_HEIGHT)
     row:SetPoint("RIGHT", itemPane, "RIGHT", -10, 0)
     return row
 end)
@@ -93,6 +105,7 @@ recipientBox:SetWidth(132)
 recipientBox:SetHeight(22)
 recipientBox:SetAutoFocus(false)
 recipientBox:SetMaxLetters(24)
+ns.attachNameMenu(recipientBox, "RaidLedgerRecipientMenu")   -- FR-RL-061
 local allButton = ns.flatButton(detail, L["ALL (%d)"], 70, "RaidLedgerAllMembers")
 allButton:SetHeight(22)
 allButton:SetPoint("LEFT", recipientBox, "RIGHT", 8, 0)
@@ -198,7 +211,7 @@ ns.Ledger:HookScript("OnHide", function() picker:Hide() end)
 
 -- A larger window: more loot and roll rows, wider raid-group columns.
 ns.onResize(function(width, height)
-    itemRows.fit(ns.rowsFit(height, 28, RAID_BAR + 2))
+    itemRows.fit(ns.rowsFit(height, LIST_TOP, RAID_BAR + 2))
     layoutButtons(width)
     rollRows.fit(ns.rowsFit(height, ROLLS_TOP, ROLLS_BELOW))
     local cellWidth = math.floor((width - 22) / 5) - 4
@@ -229,8 +242,8 @@ menu.title:SetWordWrap(false)
 menu.options = {}
 local MENU_TIPS = { pass = L["The player passes: the next-best roll wins"], ms = L["Count it as main spec (1-100)"],
     enh = L["Count it as enhanced main spec: asks for the points"], os = L["Count it as off spec (1-99)"],
-    none = L["The roll does not count"] }
-for _, option in ipairs({ { "Pass", L["PASS"], "pass" }, { "MS", L["MAIN SPEC"], "ms" },
+    none = L["The roll does not count"], allow = L["The roll came too late: count it anyway"] }
+for _, option in ipairs({ { "Allow", L["ALLOW"], "allow" }, { "Pass", L["PASS"], "pass" }, { "MS", L["MAIN SPEC"], "ms" },
         { "Enhanced", L["ENHANCED..."], "enh" }, { "OS", L["OFF SPEC"], "os" },
         { "None", L["DOES NOT COUNT"], "none" } }) do
     local button = ns.flatButton(menu, option[2], 112, "RaidLedgerRollMenu" .. option[1])
@@ -255,9 +268,11 @@ function ns.openRollMenu(row, roll, record)
     menu.name, menu.record = roll.name, record
     menu.title:SetText(string.format("%s (%d)", roll.name, roll.value))
     local free = roll.kind == "boe"
+    local late = roll.note == "too late"
     local y = -26
     for _, option in ipairs(menu.options) do
-        if free and option.how ~= "pass" and option.how ~= "none" then
+        if (late and option.how ~= "allow") or (not late and option.how == "allow")
+            or (free and option.how ~= "pass" and option.how ~= "none") then
             option:Hide()
         else
             option:ClearAllPoints()
@@ -293,10 +308,15 @@ function ns.rollLineText(r, won, itemID)
 end
 
 -- ns.addPlayerLines adds what a player got this raid to the tooltip.
-function ns.addPlayerLines(name)
+-- summaryOnly: just the tally line (VERGABEN, live 2026-12-02: the list of
+-- every item the collector holds hid the hovered award). The list leaves out
+-- open items, DE and bank: the player only holds those.
+function ns.addPlayerLines(name, summaryOnly)
     GameTooltip:AddLine(core.summaryLine(name), 0.45, 0.85, 1.00)
+    if summaryOnly then return end
     for _, record in ipairs(core.history()) do
-        if record.state ~= "deleted" and ns.lower(record.recipient) == ns.lower(name) then
+        if record.state ~= "deleted" and not core.isOpenAward(record) and not core.NO_TALLY[record.state]
+            and ns.lower(record.recipient) == ns.lower(name) then
             GameTooltip:AddLine("  " .. record.item .. (record.spec and ("  " .. string.upper(record.spec)) or "")
                 .. (record.token and L["  (token)"] or ""))
         end
@@ -307,33 +327,71 @@ end
 -- Drawing
 ---------------------------------------------------------------------------
 local OPEN_COLOR, NOBODY_COLOR = { 0.85, 0.62, 1.00 }, { 0.55, 0.55, 0.55 }
+local BOSS_COLOR = { 1.00, 0.80, 0.32 }
 
 -- lootLines: the drops first, then a heading and the open awards.
+-- byBoss (FR-RL-043): with the grouping on (FR-RL-042, one switch for BEUTE
+-- and VERGABEN) the lines get a heading per boss, in the order the bosses
+-- appear; otherwise they are added as they are.
+local function byBoss(lines, items, sourceOf)
+    if not (ns.ensureDatabase().groupByBoss and ns.bosses) then
+        for _, item in ipairs(items) do table.insert(lines, item) end
+        return
+    end
+    local order, groups = {}, {}
+    for _, item in ipairs(items) do
+        local source = ns.bosses.sourceOf(sourceOf(item))
+        if not groups[source] then
+            groups[source] = {}
+            table.insert(order, source)
+        end
+        table.insert(groups[source], item)
+    end
+    for _, source in ipairs(order) do
+        table.insert(lines, { heading = string.format("%s (%d)", source, table.getn(groups[source])), boss = true,
+            items = groups[source] })
+        for _, item in ipairs(groups[source]) do table.insert(lines, item) end
+    end
+end
+
 local function lootLines()
-    local lines = {}
-    for _, entry in ipairs(core.active()) do table.insert(lines, { entry = entry }) end
+    local lines, drops = {}, {}
+    for _, entry in ipairs(core.active()) do table.insert(drops, { entry = entry }) end
+    byBoss(lines, drops, function(line) return line.entry end)
     local open = core.openRecords()
     if table.getn(open) > 0 then
         table.insert(lines, { heading = string.format(L["OPEN ITEMS (%d)"], table.getn(open)) })
-        local bundles = {}
+        local items, bundles = {}, {}
+        -- With the grouping on, a token bundle holds only one boss's copies
+        -- (live, 2026-12-02: Sindragosa's token was listed under Putricide).
+        local perBoss = ns.ensureDatabase().groupByBoss and ns.bosses
         for _, record in ipairs(open) do
             local key = record.token and record.itemID
+            if key and perBoss then key = key .. ":" .. tostring(ns.bosses.sourceOf(record)) end
             local bundle = key and bundles[key]
             if bundle then
                 table.insert(bundle.records, record)
             elseif key then
                 bundle = { records = { record } }
                 bundles[key] = bundle
-                table.insert(lines, bundle)
+                table.insert(items, bundle)
             else
-                table.insert(lines, { record = record })
+                table.insert(items, { record = record })
             end
         end
+        -- One open copy is a plain open item, not a "bundle" (FR-RL-031).
+        for _, line in ipairs(items) do
+            if line.records and table.getn(line.records) == 1 then line.record, line.records = line.records[1], nil end
+        end
+        -- A bundle stays whole (it rolls together, FR-RL-016) under its boss.
+        byBoss(lines, items, function(line) return line.record or line.records[1] end)
     end
     return lines, table.getn(open)
 end
 
 local function entryStatus(entry)
+    local rule = ns.rules and ns.rules.waitingFor(entry)   -- FR-RL-038
+    if rule then return string.format(L["RULE -> %s"], rule), {1.00, 0.79, 0.31} end
     if entry.winners and entry.winners[1] then return string.format(L["%d WINNERS"], table.getn(entry.winners)), {0.45, 0.85, 0.55} end
     if entry.winner then return entry.winner.name, {0.45, 0.85, 0.55} end
     if entry.endsAt then return string.format(L["%ds LEFT"], math.max(0, math.ceil(entry.endsAt - GetTime()))), {1.00, 0.79, 0.31} end
@@ -341,7 +399,16 @@ local function entryStatus(entry)
     return string.format(L["%d ROLLS"], core.activeRollCount(entry)), {0.58, 0.72, 0.80}
 end
 
+-- allNobody: every copy of an open bundle was rolled and nobody won it.
+local function allNobody(records)
+    for _, record in ipairs(records or {}) do if not record.nobody then return false end end
+    return records and records[1] and true or false
+end
+
 local function drawItems()
+    if ns.rules and ns.rules.summary then
+        rulesLine:SetText(string.format(L["Collector: %s   Shards: %s   Blood: %s"], ns.rules.summary()))
+    end
     local lines, openCount = lootLines()
     local selected = core.selectedEntry()
     itemOffset = math.max(0, math.min(itemOffset, table.getn(lines) - table.getn(itemRows)))
@@ -354,7 +421,8 @@ local function drawItems()
             row:Hide()
         elseif line.heading then
             row:SetText(line.heading)
-            row.text:SetTextColor(OPEN_COLOR[1], OPEN_COLOR[2], OPEN_COLOR[3])
+            local color = line.boss and BOSS_COLOR or OPEN_COLOR   -- boss headings (FR-RL-043) in gold
+            row.text:SetTextColor(color[1], color[2], color[3])
             row.columns[1]:SetText("")
             row.columns[2]:SetText("")
             ns.highlight(row, "heading")
@@ -367,7 +435,9 @@ local function drawItems()
             row.text:SetTextColor(0.82, 0.91, 0.96)
             local text, color
             if line.entry then text, color = entryStatus(line.entry)
+            elseif line.record and line.record.nobody then text, color = L["NOBODY"], NOBODY_COLOR
             elseif line.record then text, color = string.format(L["with %s"], line.record.recipient or "?"), OPEN_COLOR
+            elseif allNobody(line.records) then text, color = L["NOBODY"], NOBODY_COLOR
             else text, color = "", OPEN_COLOR end
             row.columns[1]:SetText(text)
             row.columns[1]:SetTextColor(color[1], color[2], color[3])
@@ -404,7 +474,7 @@ local function drawRolls(entry)
     local itemID = entry and core.itemIDFromLink(entry.item)
     for i, row in ipairs(rollRows) do
         local r = log[i + rollOffset]
-        row.roll = r and r.kind and not r.note and r or nil
+        row.roll = r and r.kind and (not r.note or r.note == "too late") and r or nil
         row.playerName = r and r.name
         if r then
             local isWinner = won(r)
@@ -498,6 +568,19 @@ local function drawDetail()
         ns.setEnabled(startButton, mayEdit and not rolling)
         drawHandOut(false)
         drawRolls(entry)
+    elseif entry and ns.rules and ns.rules.lockedFor(entry) then
+        -- The shard or blood rule hands it out by itself (FR-RL-038/051): nothing to do here.
+        local count = entry.count or 1
+        itemTitle:SetText((count > 1 and (count .. "x ") or "") .. entry.item)
+        local who, kind = ns.rules.lockedFor(entry)
+        stateLine:SetText(string.format(kind == "blood"
+            and L["Goes to %s by the blood rule (SHARDS: OFF to hand it out yourself)."]
+            or L["Goes to %s by the shard rule (SHARDS: OFF to hand it out yourself)."], who))
+        startButton:SetText(L["ROLL"])
+        ns.setEnabled(startButton, false)
+        ns.setEnabled(freeButton, false)
+        drawHandOut(false)
+        drawRolls(entry)
     elseif entry then
         local count = entry.count or 1
         itemTitle:SetText((count > 1 and (count .. "x ") or "") .. entry.item)
@@ -531,19 +614,23 @@ local function drawDetail()
     elseif openBundle then
         local count = table.getn(openBundle)
         itemTitle:SetText((count > 1 and (count .. "x ") or "") .. openBundle[1].item)
-        stateLine:SetText(L["Open item, not rolled yet."])
-        startButton:SetText(L["ROLL"])
+        local nobody = allNobody(openBundle)
+        stateLine:SetText(nobody and L["Already rolled: nobody wanted it."] or L["Open item, not rolled yet."])
+        startButton:SetText(nobody and L["ROLL AGAIN"] or L["ROLL"])
         ns.setEnabled(startButton, mayEdit)
-        ns.setPrimary(startButton, mayEdit)
-        drawHandOut(false)
+        ns.setPrimary(startButton, mayEdit and not nobody)
+        -- Each hand-out gives one copy without a roll (FR-RL-031).
+        drawHandOut(mayEdit, nobody and "de" or nil)
         drawRolls(nil)
     elseif openRecord then
         itemTitle:SetText(openRecord.item)
-        stateLine:SetText(string.format(L["Open: %s holds it."], openRecord.recipient or "?"))
-        startButton:SetText(L["ROLL"])
+        local nobody = openRecord.nobody
+        stateLine:SetText(nobody and L["Already rolled: nobody wanted it."]
+            or string.format(L["Open: %s holds it."], openRecord.recipient or "?"))
+        startButton:SetText(nobody and L["ROLL AGAIN"] or L["ROLL"])
         ns.setEnabled(startButton, mayEdit)
-        ns.setPrimary(startButton, mayEdit)
-        drawHandOut(mayEdit)
+        ns.setPrimary(startButton, mayEdit and not nobody)
+        drawHandOut(mayEdit, nobody and "de" or nil)
         drawRolls(nil)
     else
         itemTitle:SetText(L["Select an item on the left"])
@@ -584,6 +671,8 @@ ns.tip(lootTab.button, L["The loot to roll: start rolls, see every roll, hand it
 for _, row in ipairs(itemRows) do
     row:SetScript("OnClick", function(self)
         local line = self.line
+        -- A boss heading picks the boss of its items by hand (FR-RL-063).
+        if line and line.boss and line.items and ns.openBossMenu then ns.openBossMenu(self, line.items) return end
         if not line or line.heading then return end
         if line.entry then
             if core.selectedEntry() ~= line.entry then rollOffset = 0 end
@@ -604,6 +693,12 @@ for _, row in ipairs(itemRows) do
     end)
     row:SetScript("OnEnter", function(self)
         local line = self.line
+        if line and line.boss and line.items then
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(L["Click: choose the boss of these items"])
+            GameTooltip:Show()
+            return
+        end
         if not line or line.heading then return end
         local item = line.entry and line.entry.item or line.record and line.record.item or line.records[1].item
         ns.itemTooltip(self, item)
@@ -623,6 +718,7 @@ for _, row in ipairs(itemRows) do
         elseif line.records then
             GameTooltip:AddLine(string.format(L["%d tokens"], table.getn(line.records)), 0.85, 0.62, 1.00, true)
         end
+        if ns.addSourceLine then ns.addSourceLine(line.entry or line.record or line.records[1]) end   -- FR-RL-040
         GameTooltip:Show()
     end)
     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -689,6 +785,17 @@ local function handOut(state)
         if done then openRecord = nil end
         return done
     end
+    if openBundle then
+        -- One copy per hand-out; the rest of the bundle stays selected.
+        local done = roster.handOutRecord(openBundle[1], state, recipientBox:GetText())
+        if done then
+            table.remove(openBundle, 1)
+            if table.getn(openBundle) == 1 then openRecord, openBundle = openBundle[1], nil
+            elseif table.getn(openBundle) == 0 then openBundle = nil end
+            ui.refresh()
+        end
+        return done
+    end
     if state == "given" then return roster.giveSelected(recipientBox:GetText()) end
     if state == "parked" then return roster.parkSelected(recipientBox:GetText()) end
     return roster.giveAwaySelected(state, recipientBox:GetText())
@@ -749,6 +856,79 @@ end)
 ns.tip(bankButton, L["Guild bank: give it to the name in the box (or keep it); counts for nobody"])
 ns.tip(deRollButton, L["Roll the raid's disenchanter: everyone may /rnd 100, the winner gets every DE item"])
 ns.tip(clearLoot, L["Empty the loot list (the awards stay)"])
+
+---------------------------------------------------------------------------
+-- Add raid loot by hand (FR-RL-033)
+---------------------------------------------------------------------------
+-- Items that reached a raider without a master-loot window (tokens, mostly):
+-- shift-click the item into the first box, type who has it, press ADD. Each
+-- press adds one open copy, so the dialog stays open for the next one.
+local addItem = CreateFrame("Frame", "RaidLedgerAddItem", ns.Ledger)
+addItem:SetWidth(320)
+addItem:SetHeight(112)
+addItem:SetPoint("TOPLEFT", itemPane, "TOPRIGHT", 4, 0)
+addItem:SetFrameStrata("DIALOG")
+addItem:SetToplevel(true)
+addItem:EnableMouse(true)
+ns.makeBackdrop(addItem, 0.018, 0.031, 0.055, 0.98)
+addItem:Hide()
+local addTitle = ns.label(addItem, "GameFontNormal", 12, {1.00, 0.80, 0.32})
+addTitle:SetPoint("TOPLEFT", addItem, "TOPLEFT", 12, -10)
+addTitle:SetText(L["ADD ITEM"])
+local addClose = ns.flatButton(addItem, "X", 22, "RaidLedgerAddItemClose")
+addClose:SetHeight(18)
+addClose:SetPoint("TOPRIGHT", addItem, "TOPRIGHT", -10, -8)
+local addHint = ns.label(addItem, "GameFontNormalSmall", 9, {0.45, 0.60, 0.68})
+addHint:SetPoint("TOPLEFT", addItem, "TOPLEFT", 12, -30)
+addHint:SetPoint("RIGHT", addItem, "RIGHT", -12, 0)
+addHint:SetJustifyH("LEFT")
+addHint:SetWordWrap(false)
+addHint:SetText(L["Shift-click the item, then type who has it:"])
+-- The edit box template draws its border 6 px left of the frame.
+local addLink = CreateFrame("EditBox", "RaidLedgerAddItemLink", addItem, "InputBoxTemplate")
+addLink:SetPoint("TOPLEFT", addItem, "TOPLEFT", 18, -46)
+addLink:SetPoint("RIGHT", addItem, "RIGHT", -12, 0)
+addLink:SetHeight(22)
+addLink:SetAutoFocus(false)
+addLink:SetMaxLetters(200)
+local addHolder = CreateFrame("EditBox", "RaidLedgerAddItemHolder", addItem, "InputBoxTemplate")
+addHolder:SetPoint("TOPLEFT", addItem, "TOPLEFT", 18, -76)
+addHolder:SetWidth(160)
+addHolder:SetHeight(22)
+addHolder:SetAutoFocus(false)
+addHolder:SetMaxLetters(24)
+ns.attachNameMenu(addHolder, "RaidLedgerAddItemHolderMenu", "RaidLedgerAddItemHolderRaid")   -- FR-RL-061/062
+local addButton = ns.flatButton(addItem, L["ADD"], 120, "RaidLedgerAddItemAdd")
+addButton:SetHeight(22)
+addButton:SetPoint("TOPRIGHT", addItem, "TOPRIGHT", -12, -76)
+
+for _, box in ipairs({ addLink, addHolder }) do
+    box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+end
+-- A shift-click on an item (bags, chat, loot) calls ChatEdit_InsertLink.
+hooksecurefunc("ChatEdit_InsertLink", function(link)
+    if addItem:IsVisible() and addLink:HasFocus() and type(link) == "string" then addLink:SetText(link) end
+end)
+addOpen:SetScript("OnClick", function()
+    if addItem:IsShown() then addItem:Hide() return end
+    addItem:Show()
+    addLink:SetFocus()
+end)
+addClose:SetScript("OnClick", function() addItem:Hide() end)
+addItem:SetScript("OnHide", function() addLink:ClearFocus() addHolder:ClearFocus() end)
+-- The dialog belongs to BEUTE: leaving the tab or closing the window closes it, so it
+-- never shows through another tab (Robin's live review, 2026-12-07).
+panel:HookScript("OnHide", function() addItem:Hide() end)
+addButton:SetScript("OnClick", function()
+    addLink:ClearFocus()
+    addHolder:ClearFocus()
+    roster.addOpenItem(addLink:GetText(), addHolder:GetText())
+end)
+ns.tip(addOpen, L["Add an item by hand that RaidLedger did not see on a corpse (for example tokens)"])
+ns.tip(addLink, L["Shift-click the item here (from your bags or a chat link)"])
+ns.tip(addHolder, L["Who has the item (empty: you)"])
+ns.tip(addButton, L["Add one open copy held by that player; press again for more copies"])
 
 ---------------------------------------------------------------------------
 -- Compact master-loot assignment popup (FR-RL-014)
@@ -915,6 +1095,8 @@ local function drawMasterLoot()
         return
     end
     local mayEdit = (not ns.mayEdit or ns.mayEdit()) and true or false
+    -- A shard the shard rule hands out by itself offers nothing (FR-RL-038).
+    if ns.rules and ns.rules.lockedFor(masterLoot.entry) then mayEdit = false end
     ns.setEnabled(masterRoll, mayEdit)
     ns.setEnabled(masterGive, mayEdit)
     ns.setEnabled(masterLater, mayEdit)
@@ -976,7 +1158,10 @@ events:SetScript("OnEvent", function()
         ForgeTestBridge:RegisterFrame("RaidLedgerRollDetail", stateLine)
         ForgeTestBridge:RegisterFrame("RaidLedgerRollHeading", itemPane.heading)
         ForgeTestBridge:RegisterFrame("RaidLedgerAward", giveButton)
+        ForgeTestBridge:RegisterFrame("RaidLedgerAddItemOpen", addOpen)
+        ForgeTestBridge:RegisterFrame("RaidLedgerAddItem", addItem)
         ForgeTestBridge:RegisterFrame("RaidLedgerRecipient", recipientBox)
+        ForgeTestBridge:RegisterFrame("RaidLedgerRulesLine", rulesLine)   -- FR-RL-070
         ForgeTestBridge:RegisterFrame("RaidLedgerStart", startButton)
         ForgeTestBridge:RegisterFrame("RaidLedgerFreeRoll", freeButton)
         ForgeTestBridge:RegisterFrame("RaidLedgerDisenchant", deButton)

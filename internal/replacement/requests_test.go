@@ -185,6 +185,26 @@ func TestReplacementRequestAcceptanceMovesSeatAndRemovesBenchAtomically(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Both list endpoints must scan their display-only joined columns into scan-only model fields.
+	raidRequests, err := f.service.ListForRaid(ctx, f.raid.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(raidRequests) != 1 || raidRequests[0].TargetPlayerName != f.target.Name ||
+		raidRequests[0].CandidatePlayerName != candidate.Name ||
+		raidRequests[0].TargetCharacterName != f.targetCharacter.Name ||
+		raidRequests[0].CandidateCharacterName != candidateCharacter.Name {
+		t.Fatalf("raid replacement request display fields were not scanned: %+v", raidRequests)
+	}
+	myRequests, err := f.service.ListMine(ctx, candidate.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(myRequests) != 1 || myRequests[0].TargetPlayerName != f.target.Name ||
+		myRequests[0].CandidatePlayerName != candidate.Name ||
+		myRequests[0].RaidName != f.raid.Name {
+		t.Fatalf("player replacement inbox display fields were not scanned: %+v", myRequests)
+	}
 	if request.Status != RequestPending || !request.ExpiresAt.Equal(f.now.Add(RequestResponseWindow)) {
 		t.Fatalf("unexpected request state or expiry: %+v", request)
 	}
@@ -235,6 +255,33 @@ func TestReplacementRequestAcceptanceMovesSeatAndRemovesBenchAtomically(t *testi
 	}
 	if len(stored) != 1 || stored[0].Status != RequestAssigned {
 		t.Fatalf("request history missing assigned state: %+v", stored)
+	}
+}
+
+func TestReplacementRequestHistoryDoesNotRestrictDeletingTargetAttendance(t *testing.T) {
+	f := setupRequestFixture(t)
+	ctx := context.Background()
+	candidate, candidateCharacter := f.addCandidate(t, "HistoryCandidate", false)
+
+	request, err := f.service.Create(ctx, f.leader.ID, f.raid.ID, f.targetAttendanceID, candidate.ID, candidateCharacter.ID, candidateCharacter.MainSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.Respond(ctx, candidate.ID, request.ID, false); err != nil {
+		t.Fatal(err)
+	}
+
+	// A declined request is history only; removing the roster row must remain possible.
+	if _, err := f.database.DB.ExecContext(ctx, "DELETE FROM raid_attendance WHERE id = ?", f.targetAttendanceID); err != nil {
+		t.Fatalf("deleting an attendance row referenced only by request history should succeed: %v", err)
+	}
+	history, err := f.service.ListForRaid(ctx, f.raid.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(history) != 1 || history[0].ID != request.ID ||
+		history[0].TargetAttendanceID != f.targetAttendanceID || history[0].Status != RequestDeclined {
+		t.Fatalf("replacement request history was not retained after attendance deletion: %+v", history)
 	}
 }
 
@@ -294,6 +341,16 @@ func TestManualAssignmentIsRaidleadOnlyAndWaitsForRequestExpiry(t *testing.T) {
 	ctx := context.Background()
 	requestCandidate, requestCharacter := f.addCandidate(t, "OnlineCandidate", false)
 	manualCandidate, manualCharacter := f.addManualCandidate(t, "GuestNoLogin")
+	// Manual candidates can also be selected from the bench; that row must be
+	// removed before CorrectAttendance performs its duplicate-roster check.
+	manualBench := &attendance.Attendance{
+		RaidID: f.raid.ID, PlayerID: manualCandidate.ID, CharacterID: manualCharacter.ID,
+		CharacterName: manualCharacter.Name, Class: manualCharacter.Class, Spec: manualCharacter.MainSpec,
+		Role: validation.RoleHeal, IsBench: true, CreatedAt: f.now, UpdatedAt: f.now,
+	}
+	if err := attendance.NewRepo(f.database.DB).Create(ctx, manualBench); err != nil {
+		t.Fatal(err)
+	}
 
 	request, err := f.service.Create(
 		ctx, f.leader.ID, f.raid.ID, f.targetAttendanceID,

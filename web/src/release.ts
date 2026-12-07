@@ -1,8 +1,20 @@
-export const appVersion = '1.0.101'
+export const appVersion = '1.0.102'
 
 export const changelog = [
   {
     version: appVersion,
+    title: 'RaidLedger 2.12.0',
+    changes: [
+      'Neue RaidLedger-Version zum Herunterladen unter „Addons“. Danke an Michi (WEM1), der diese Version gebaut hat!',
+      'Namensfelder haben eine Auswahlliste der Gruppe (▼) und einen Knopf für den ganzen Raid nach Gruppen; tippen geht weiter.',
+      'Neues Fenster BEUTEREGELN: Der Sammler bekommt auf Wunsch alle Beute per Plündermeister, Schattenfrostsplitter und Säureblut gehen an feste Spieler. BEUTE zeigt oben, wer was nach Regel bekommt, und IM RAID ANSAGEN sagt es dem Raid. NEUER RAID setzt die Regeln zurück.',
+      'HANDELN (n) in VERGABEN und /ledger trade öffnen den Handel mit dem Gewinner und legen alles hinein, was du für ihn hältst. VERGABEN zeigt mit Haken oder Sanduhr, ob der Gewinner sein Item schon hat.',
+      'WÜRFELART unter EINSTELLUNGEN: normal, Enhanced (Standard) oder Fokus mit /rnd 101-200, zwei Fokuswürfe pro Raid.',
+      'Beute aus Truhen und von Trash-Leichen bekommt ihren Boss über eine Lootliste aller WotLK-Raids. Das Fenster startet nach dem Einloggen geschlossen.',
+    ],
+  },
+  {
+    version: '1.0.101',
     title: 'Loot im Archiv einfacher korrigieren',
     changes: [
       'Bei einer Loot-Korrektur lässt sich jetzt nur der Empfänger ändern, ohne Boss und Item neu zu wählen, auch bei alten Raids.',

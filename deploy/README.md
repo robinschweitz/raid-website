@@ -327,9 +327,18 @@ and put it only in `/etc/raid-website.env` or Cloudflare secrets (SC-033).
    - **Cloudflare API token (GitHub secret `CLOUDFLARE_API_TOKEN`).** It is used
      only by `.github/workflows/deploy-rising-gods-proxy.yml` to deploy the
      Worker. In the Cloudflare dashboard roll or delete the old token and create
-     a new one with only the Workers edit permission for this account, then
-     replace the GitHub repository secret of the same name. Check with a manual
-     run of that workflow (`workflow_dispatch`).
+     a new one from the template "Edit Cloudflare Workers", limited to this
+     account (user tokens: My Profile > API Tokens; account tokens: Manage
+     account > Account API tokens). "Workers Scripts: Edit" alone is not
+     enough: `wrangler deploy` uploads the script and then reads the
+     workers.dev subdomain, which fails with `Authentication error
+     [code: 10000]` (2026-12-09). Keep at least "Workers Scripts: Edit",
+     "Account Settings: Read", "User Details: Read" and "Memberships: Read".
+     Then replace the GitHub repository secret of the same name and check with
+     a manual run of that workflow (`workflow_dispatch`). The upload happens
+     before the subdomain step, so a POST without token to
+     `/?profile=resync&id=1` on the Worker answering 401 (not 405) shows the
+     current version is live even when the run failed afterwards.
    - **TOTP key (`TOTP_ENCRYPTION_KEY`).** Rotate it as "TOTP encryption
      (SC-014)" below describes: the old key goes into
      `TOTP_ENCRYPTION_KEYS_PREVIOUS`, and startup re-encrypts every secret under

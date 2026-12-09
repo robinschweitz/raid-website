@@ -20,6 +20,6 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: 9e91efb25b81b296f5f55438bd65407b
-          wranglerVersion: '3.114.0'
+          wranglerVersion: '4.172.1'
           workingDirectory: workers
           command: deploy

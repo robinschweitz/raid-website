@@ -243,9 +243,9 @@ chapter level only; requirement IDs are not cited until each is verified against
 
 **SC-027 - Rising-Gods egress**
 - **Status:** ACTIVE
-- **Rule:** Outbound requests MUST go only to `https://db.rising-gods.de` or the configured HTTPS Worker origin, with query values escaped, a 20-second timeout, and a 5 MiB response cap. Responses MUST be parsed as untrusted data, and a chosen profile MUST be reloaded and filtered before it is stored.
+- **Rule:** Outbound requests MUST go only to `https://db.rising-gods.de` or the configured HTTPS Worker origin, with query values escaped, a 20-second timeout, and a 5 MiB response cap. They MUST be GET, except the profiler resync of FR-7.7: `POST /?profile=resync&id=<digits>`, sent only for a signed-in user, at most once per profile in 15 minutes and at most 20 times in one hour (counted in memory, DR-9); a failed resync keeps its slot and is logged with the profile ID only. Responses MUST be parsed as untrusted data, and a chosen profile MUST be reloaded and filtered before it is stored.
 - **Enforcement:** `internal/registration/rising_gods.go`.
-- **Evidence:** FR-7.1–7.4, ADR 044, ADR 048. Code: compliant; pasted URLs are accepted only for host `db.rising-gods.de`. Threats: T-016.
+- **Evidence:** FR-7.1–7.4, FR-7.7, ADR 044, ADR 048, ADR 127. Code: compliant; pasted URLs are accepted only for host `db.rising-gods.de`; resync limits in `registration.RisingGodsClient.RequestResync` (tests `TestRequestResync*`, `TestOutdatedProfileResyncOnlyForSignedInUsers`). Threats: T-016.
 - **Verification:** A pasted URL with another host is rejected without an outbound request.
 
 **SC-028 - Visitor lookup limit**
@@ -257,7 +257,7 @@ chapter level only; requirement IDs are not cited until each is verified against
 
 **SC-029 - Worker access**
 - **Status:** ACTIVE
-- **Rule:** The Worker MUST accept only `GET /` with the shared token header and forward only the query to the fixed origin. The token MUST live only in Cloudflare secrets and the server environment file, never in the repository or logs.
+- **Rule:** The Worker MUST accept only `GET /` and `POST /?profile=resync&id=<digits>` (FR-7.7, ADR 127) with the shared token header and forward only the query to the fixed origin. The token MUST live only in Cloudflare secrets and the server environment file, never in the repository or logs.
 - **Enforcement:** `workers/rising-gods-proxy.js`, `internal/config`.
 - **Evidence:** ADR 048, ADR 053, ADR 054. Code: compliant. Threats: T-015.
 - **Verification:** Requests without the token or with another method or path are rejected.

@@ -25,6 +25,10 @@ var (
 	ErrExternalNotFound    = errors.New("rising-gods character not found")
 	ErrExternalInvalid     = errors.New("rising-gods profile invalid")
 	ErrExternalUnavailable = errors.New("rising-gods unavailable")
+	// ErrExternalOutdated marks an Alliance profile page that is not level 80
+	// yet: Rising-Gods can list a character as level 80 in its search while
+	// the profile page still shows an older snapshot.
+	ErrExternalOutdated = errors.New("rising-gods profile page is not level 80")
 
 	listviewProfileID   = regexp.MustCompile(`"id"\s*:\s*(\d+)`)
 	listviewName        = regexp.MustCompile(`"name"\s*:\s*"([^"]+)"`)
@@ -79,6 +83,11 @@ type risingGodsCache struct {
 	profiles map[string]cachedProfile
 	slugs    map[string]cachedSlug
 	inflight map[string]*risingGodsCall
+	// resyncs holds the last resync request per profile ID and resyncLog the
+	// times of recent requests, so the server cannot flood the Rising-Gods
+	// queue (FR-7.7, SC-027).
+	resyncs   map[string]time.Time
+	resyncLog []time.Time
 }
 
 type cachedSearch struct {
@@ -105,7 +114,7 @@ type risingGodsCall struct {
 }
 
 func newRisingGodsCache() *risingGodsCache {
-	return &risingGodsCache{searches: map[string]cachedSearch{}, profiles: map[string]cachedProfile{}, slugs: map[string]cachedSlug{}, inflight: map[string]*risingGodsCall{}}
+	return &risingGodsCache{searches: map[string]cachedSearch{}, profiles: map[string]cachedProfile{}, slugs: map[string]cachedSlug{}, inflight: map[string]*risingGodsCall{}, resyncs: map[string]time.Time{}}
 }
 
 func (c RisingGodsClient) client() *http.Client {
@@ -266,8 +275,11 @@ func (c RisingGodsClient) loadCharacterLive(ctx context.Context, id string) (Ext
 	name := firstSubmatch(profileName, raw)
 	class := className(classID)
 	faction := factionName(factionID)
-	if loadedID != id || name == "" || class == "" || level != 80 || faction != "Alliance" {
+	if loadedID != id || name == "" || class == "" || faction != "Alliance" {
 		return ExternalCharacter{}, "", ErrExternalInvalid
+	}
+	if level != 80 {
+		return ExternalCharacter{}, "", fmt.Errorf("%w: level %d", ErrExternalOutdated, level)
 	}
 	talentMatches := profileTalent.FindAllStringSubmatch(raw, 2)
 	mainSpec := ""
@@ -617,7 +629,11 @@ func (c RisingGodsClient) resolveProfileSlug(ctx context.Context, ref string) (s
 }
 
 func (c RisingGodsClient) fetch(ctx context.Context, u string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	return c.send(ctx, http.MethodGet, u)
+}
+
+func (c RisingGodsClient) send(ctx context.Context, method, u string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, method, u, nil)
 	if err != nil {
 		return "", err
 	}

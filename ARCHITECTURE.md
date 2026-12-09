@@ -77,7 +77,8 @@ the owner made on 2026-10-22 and that the code does not follow yet are marked
   actor on the request context; route guards `RequireAuth` and `RequireRole(role)` enforce the
   role matrix (FR-1.*); domain services re-check ownership where a rule depends on it (for
   example own locks, own wishlist).
-- **In-process state.** The Rising-Gods search cache, request coalescing, and the visitor
+- **In-process state.** The Rising-Gods search cache, request coalescing, the resync limits
+  (FR-7.7, SC-027), and the visitor
   search counter (FR-7.6, per client address, reset on restart) are in memory (Owner 2026-10-22, AQ-7).
   Login attempts, sessions, and MFA challenges are in the database. The design therefore
   assumes exactly one application process (DR-9).

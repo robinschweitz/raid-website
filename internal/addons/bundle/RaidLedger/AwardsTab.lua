@@ -44,6 +44,9 @@ local currentButton = ns.flatButton(list, L["CURRENT RAID"], 104, "RaidLedgerSho
 currentButton:SetHeight(18)
 currentButton:SetPoint("RIGHT", exportButton, "LEFT", -6, 0)
 currentButton:Hide()
+-- Grouping by boss (FR-RL-042): off by default, so the list reads as before.
+local bossButton = ns.flatButton(list, L["BOSS"], 48, "RaidLedgerGroupByBoss")
+bossButton:SetHeight(18)
 local emptyText = ns.label(list, "GameFontNormalSmall", 11, {0.42, 0.61, 0.70})
 emptyText:SetPoint("CENTER", list, "CENTER", 0, 10)
 emptyText:SetText(L["No awards recorded in this ledger."])
@@ -52,6 +55,16 @@ local awardRows = ns.rowList(function(i)
     local row = ns.listRow(list, 0, { 64, 86 }, "RaidLedgerAwardLine" .. i)
     row:SetPoint("TOPLEFT", list, "TOPLEFT", 10, -28 - (i - 1) * ns.ROW_HEIGHT)
     row:SetPoint("RIGHT", list, "RIGHT", -10, 0)
+    -- Whether the recipient has the item (FR-RL-072): a 12 px mark between the
+    -- recipient and the state, taken from the recipient column's right end.
+    row.columns[2]:SetWidth(72)
+    row.columns[2]:ClearAllPoints()
+    row.columns[2]:SetPoint("RIGHT", row, "RIGHT", -90, 0)
+    row.received = row:CreateTexture("RaidLedgerAwardLine" .. i .. "Received", "OVERLAY")
+    row.received:SetWidth(12)
+    row.received:SetHeight(12)
+    row.received:SetPoint("RIGHT", row, "RIGHT", -77, 0)
+    row.received:Hide()
     return row
 end)
 
@@ -97,6 +110,7 @@ recipientBox:SetPoint("TOPRIGHT", detail, "TOP", -3, -124)
 recipientBox:SetHeight(22)
 recipientBox:SetAutoFocus(false)
 recipientBox:SetMaxLetters(24)
+ns.attachNameMenu(recipientBox, "RaidLedgerAwardRecipientMenu", "RaidLedgerAwardRecipientRaid")   -- FR-RL-061/062
 local changeButton = ns.flatButton(detail, L["CHANGE"], 124, "RaidLedgerChangeRecipient")
 changeButton:SetHeight(22)
 changeButton:ClearAllPoints()
@@ -113,6 +127,17 @@ local removeButton = ns.flatButton(detail, L["REMOVE"], 90, "RaidLedgerRemove")
 removeButton:SetPoint("TOPLEFT", detail, "TOP", 3, -152)
 removeButton:SetPoint("TOPRIGHT", detail, "TOPRIGHT", -12, -152)
 ns.makeBackdrop(removeButton, 0.28, 0.10, 0.10, 0.98)
+-- Trade the winner the items the player holds for them (FR-RL-066).
+-- It sits at the right of the pane's heading, so the roll log keeps its rows.
+local tradeButton = ns.flatButton(detail, L["TRADE (%d)"], 110, "RaidLedgerAwardTrade")
+tradeButton:SetHeight(18)
+tradeButton:SetPoint("TOPRIGHT", detail, "TOPRIGHT", -10, -6)
+ns.makeBackdrop(tradeButton, 0.10, 0.26, 0.14, 0.98)
+tradeButton:SetScript("OnClick", function()
+    local record = core.editing()
+    if record and ns.tradeWith then ns.tradeWith(record.recipient) end
+end)
+ns.tip(tradeButton, L["Trade the winner: opens a trade and puts every item you hold for them in the window"])
 
 local logHeading = ns.label(detail, "GameFontNormal", 10, {1.00, 0.80, 0.32})
 logHeading:SetPoint("TOPLEFT", detail, "TOPLEFT", 12, -188)
@@ -199,7 +224,9 @@ local function drawExport(focus)
     if not raidBox:HasFocus() then raidBox:SetText(raid.raidID and tostring(raid.raidID) or "") end
     exportText.generated = core.export(raid) or ""
     exportText:SetText(exportText.generated)
-    if exportText.generated == "" then
+    if ns.testMode then
+        ui.status(L["No export in test mode."])   -- FR-RL-041
+    elseif exportText.generated == "" then
         ui.status(L["Enter the website's raid ID to build the export."])
     elseif focus then
         exportText:SetFocus()
@@ -227,21 +254,63 @@ local function selectedRecord()
     core.edit(nil)
 end
 
-local function drawList()
+local function groupedByBoss() return ns.ensureDatabase().groupByBoss and ns.bosses and true or false end
+
+-- awardLines: the list's lines. Normally every award, newest first; grouped
+-- by boss (FR-RL-042) a heading per boss in the order the bosses were looted,
+-- each followed by its awards, oldest first.
+local function awardLines()
     local history = awards()
-    local total = table.getn(history)
-    awardOffset = math.max(0, math.min(awardOffset, total - table.getn(awardRows)))
-    local heading = total > table.getn(awardRows) and string.format(L["AWARDS (%d, SCROLL)"], total) or string.format(L["AWARDS (%d)"], total)
+    if not groupedByBoss() then
+        local lines = {}
+        for _, record in ipairs(history) do table.insert(lines, { record = record }) end
+        return lines, table.getn(history)
+    end
+    local order, groups = {}, {}
+    for i = table.getn(history), 1, -1 do
+        local record = history[i]
+        local source = ns.bosses.sourceOf(record)
+        if not groups[source] then
+            groups[source] = {}
+            table.insert(order, source)
+        end
+        table.insert(groups[source], record)
+    end
+    local lines = {}
+    for _, source in ipairs(order) do
+        table.insert(lines, { heading = string.format("%s (%d)", source, table.getn(groups[source])), items = groups[source] })
+        for _, record in ipairs(groups[source]) do table.insert(lines, { record = record }) end
+    end
+    return lines, table.getn(history)
+end
+
+local function drawList()
+    local lines, total = awardLines()
+    awardOffset = math.max(0, math.min(awardOffset, table.getn(lines) - table.getn(awardRows)))
+    local heading = table.getn(lines) > table.getn(awardRows) and string.format(L["AWARDS (%d, SCROLL)"], total)
+        or string.format(L["AWARDS (%d)"], total)
     local raid = core.shownRaid()
     local past = raid ~= core.current()
     if past then heading = string.format(L["RAID %s (%d)"], core.raidLabel(raid, true), total) end
     list.heading:SetText(heading)
     if past then newRaidButton:Hide() currentButton:Show() else currentButton:Hide() newRaidButton:Show() end
+    bossButton:ClearAllPoints()
+    bossButton:SetPoint("RIGHT", past and currentButton or newRaidButton, "LEFT", -6, 0)
+    ns.setPrimary(bossButton, groupedByBoss())
     local selected = selectedRecord()
+    local delivered = ns.deliveries and ns.deliveries(core.shownRaid()) or {}
     for i, row in ipairs(awardRows) do
-        local record = history[i + awardOffset]
-        row.record = record
-        if record then
+        local line = lines[i + awardOffset]
+        local record = line and line.record
+        row.record, row.line = record, line
+        if line and line.heading then
+            row:SetText("|cffffcc52" .. line.heading .. "|r")
+            row.columns[1]:SetText("")
+            row.columns[2]:SetText("")
+            row.received:Hide()
+            ns.highlight(row, "heading")
+            row:Show()
+        elseif record then
             local text = string.format("#%d  %s  %s", record.id, record.time or "", record.item)
             if record.state == "deleted" then text = "|cff777777" .. string.gsub(text, "|c%x%x%x%x%x%x%x%x", "") .. "|r" end
             row:SetText(text)
@@ -250,6 +319,10 @@ local function drawList()
             row.columns[1]:SetTextColor(color[1], color[2], color[3])
             row.columns[2]:SetText(record.recipient or "")
             ns.classColor(row.columns[2], record.recipient)
+            local mark = delivered[record]
+            row.received:SetTexture(mark == "has" and "Interface\\RaidFrame\\ReadyCheck-Ready"
+                or "Interface\\RaidFrame\\ReadyCheck-Waiting")
+            if mark then row.received:Show() else row.received:Hide() end
             ns.highlight(row, record == selected and "selected" or (record.state == "deleted" and "muted") or nil)
             row:Show()
         else
@@ -267,7 +340,7 @@ local function drawLog(record)
     local winner = log and core.winningRoll(log)
     for i, row in ipairs(logRows) do
         local r = log and log[i + logOffset]
-        row.roll = r and r.kind and not r.note and r or nil
+        row.roll = r and r.kind and (not r.note or r.note == "too late") and r or nil
         row.playerName = r and r.name
         if r then
             -- "Name  (tie-break 1)  - won  (MS 21-120, 1 item)  - corrected, rolled 140 (41-140)  [WL #2]":
@@ -309,6 +382,12 @@ local function drawDetail()
     local record = selectedRecord()
     local mayEdit = not ns.mayEdit or ns.mayEdit()
     local controls = { changeButton, parkButton, removeButton }
+    -- HANDELN: the winner of an award the player holds, with the count of
+    -- items for them not traded yet; trading needs no editor rights.
+    local toTrade = record and record.state ~= "deleted" and core.shownRaid() == core.current() and ns.heldFor
+        and table.getn(ns.heldFor(record.recipient)) or 0
+    tradeButton:SetText(string.format(L["TRADE (%d)"], toTrade))
+    ns.setEnabled(tradeButton, toTrade > 0)
     if not record then
         awardTitle:SetText(L["Select an award on the left"])
         nowLine:SetText(L["Here you change its recipient, its tally, or remove it."])
@@ -383,8 +462,8 @@ function ns.showAward(record)
     core.edit(record)
     recipientBox:SetText(record and record.recipient or "")
     logOffset = 0
-    for i, r in ipairs(awards()) do
-        if r == record then awardOffset = math.max(0, i - math.floor(table.getn(awardRows) / 2)) end
+    for i, line in ipairs((awardLines())) do
+        if line.record == record then awardOffset = math.max(0, i - math.floor(table.getn(awardRows) / 2)) end
     end
     ui.show("awards")
     showView(nil)
@@ -395,6 +474,11 @@ end
 ---------------------------------------------------------------------------
 for _, row in ipairs(awardRows) do
     row:SetScript("OnClick", function(self)
+        -- A boss heading picks the boss of its awards by hand (FR-RL-063).
+        if not self.record and self.line and self.line.items and ns.openBossMenu then
+            ns.openBossMenu(self, self.line.items)
+            return
+        end
         if not self.record then return end
         core.edit(self.record)
         recipientBox:SetText(self.record.recipient or "")
@@ -403,6 +487,12 @@ for _, row in ipairs(awardRows) do
     end)
     row:SetScript("OnEnter", function(self)
         local record = self.record
+        if not record and self.line and self.line.items then
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(L["Click: choose the boss of these items"])
+            GameTooltip:Show()
+            return
+        end
         if not record then return end
         ns.itemTooltip(self, record.item)
         local state = stateText(record)
@@ -412,7 +502,14 @@ for _, row in ipairs(awardRows) do
             GameTooltip:AddLine(string.format(L["Roll %d, %s"], record.roll, record.spec and core.rollLabel({
                 kind = record.spec, low = record.low, high = record.high }) or L["spec unknown"]), 0.8, 0.8, 0.8)
         end
-        ns.addPlayerLines(record.recipient)
+        if ns.addSourceLine then ns.addSourceLine(record) end   -- FR-RL-040
+        local mark = ns.deliveries and ns.deliveries(core.shownRaid())[record]   -- FR-RL-072
+        if mark == "has" then
+            GameTooltip:AddLine(string.format(L["%s has the item."], record.recipient), 0.45, 0.85, 0.55)
+        elseif mark == "waiting" then
+            GameTooltip:AddLine(string.format(L["%s still holds it for %s."], record.holder, record.recipient), 1.00, 0.82, 0.30)
+        end
+        ns.addPlayerLines(record.recipient, true)
         GameTooltip:Show()
     end)
     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -477,6 +574,21 @@ StaticPopupDialogs["RAIDLEDGER_REMOVE_AWARD"] = {
     hideOnEscape = 1,
 }
 newRaidButton:SetScript("OnClick", function() StaticPopup_Show("RAIDLEDGER_NEW_RAID") end)
+-- setGroupByBoss switches the grouping (saved); the list starts at the top.
+local function setGroupByBoss(on)
+    ns.ensureDatabase().groupByBoss = on and true or nil
+    awardOffset = 0
+    ui.refresh()
+end
+bossButton:SetScript("OnClick", function() setGroupByBoss(not groupedByBoss()) end)
+ns.commands.byboss = function(rest)
+    rest = ns.lower(ns.trim(rest or ""))
+    if rest == "on" or rest == "off" then setGroupByBoss(rest == "on")
+    elseif rest == "" then setGroupByBoss(not groupedByBoss())
+    else ns.say(L["usage: /ledger byboss [on|off]"]) return end
+    ns.say(groupedByBoss() and L["BEUTE and VERGABEN are grouped by boss."] or L["BEUTE and VERGABEN are listed as before."])
+end
+table.insert(ns.help, L["/ledger byboss [on|off] - group BEUTE and VERGABEN by boss"])
 currentButton:SetScript("OnClick", function()
     core.showRaid(nil)
     ui.show("awards")
@@ -497,6 +609,7 @@ recipientBox:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
 recipientBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
 
 ns.tip(exportButton, L["The website export of this raid's awards (RS2 LOOT)"])
+ns.tip(bossButton, L["Group BEUTE and VERGABEN by boss (click again: as before)"])
 ns.tip(newRaidButton, L["New raid: starts an empty award list; this raid is kept under HISTORY"])
 ns.tip(currentButton, L["Back to the current raid's awards"])
 ns.tip(specButtons[1], L["The award counts in the winner's main-spec tally"])
@@ -525,6 +638,10 @@ events:SetScript("OnEvent", function()
         ForgeTestBridge:RegisterFrame("RaidLedgerChangeRecipient", changeButton)
         ForgeTestBridge:RegisterFrame("RaidLedgerHistory1Recipient", awardRows[1].columns[2])
         ForgeTestBridge:RegisterFrame("RaidLedgerAwardPark", parkButton)
+        ForgeTestBridge:RegisterFrame("RaidLedgerAwardTrade", tradeButton)                    -- FR-RL-066
+        ForgeTestBridge:RegisterFrame("RaidLedgerGroupByBoss", bossButton)                    -- FR-RL-042
+        ForgeTestBridge:RegisterFrame("RaidLedgerBossMenu1", RaidLedgerBossMenu1)             -- FR-RL-063
+        ForgeTestBridge:RegisterFrame("RaidLedgerHistory1Received", awardRows[1].received)    -- FR-RL-072
         ForgeTestBridge:RegisterFrame("RaidLedgerRemove", removeButton)
         ForgeTestBridge:RegisterFrame("RaidLedgerAwardLogHeading", logHeading)
         for _, button in ipairs(specButtons) do ForgeTestBridge:RegisterFrame("RaidLedgerSpec" .. button.spec, button) end

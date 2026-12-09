@@ -1,4 +1,4 @@
-export const appVersion = '1.0.102'
+export const appVersion = '1.0.103'
 
 export const changelog = [
   {
@@ -8,6 +8,18 @@ export const changelog = [
       'Zeigt die Profilseite eines Charakters bei Rising-Gods noch nicht Stufe 80, obwohl die Suche ihn schon als Stufe 80 listet, sagt die Seite das jetzt ausdrücklich.',
       'Die Seite stößt die Aktualisierung des Profils bei Rising-Gods dann selbst an. Nach ein bis zwei Minuten einfach erneut versuchen.',
       'Ist Rising-Gods beim Anlegen eines Charakters aus dem Raid nicht erreichbar, steht das jetzt so in der Meldung statt „Bitte einen aktiven Rising-Gods-Charakter auswählen“.',
+    ],
+  },
+  {
+    version: '1.0.102',
+    title: 'RaidLedger 2.12.0',
+    changes: [
+      'Neue RaidLedger-Version zum Herunterladen unter „Addons“. Danke an Michi (WEM1), der diese Version gebaut hat!',
+      'Namensfelder haben eine Auswahlliste der Gruppe (▼) und einen Knopf für den ganzen Raid nach Gruppen; tippen geht weiter.',
+      'Neues Fenster BEUTEREGELN: Der Sammler bekommt auf Wunsch alle Beute per Plündermeister, Schattenfrostsplitter und Säureblut gehen an feste Spieler. BEUTE zeigt oben, wer was nach Regel bekommt, und IM RAID ANSAGEN sagt es dem Raid. NEUER RAID setzt die Regeln zurück.',
+      'HANDELN (n) in VERGABEN und /ledger trade öffnen den Handel mit dem Gewinner und legen alles hinein, was du für ihn hältst. VERGABEN zeigt mit Haken oder Sanduhr, ob der Gewinner sein Item schon hat.',
+      'WÜRFELART unter EINSTELLUNGEN: normal, Enhanced (Standard) oder Fokus mit /rnd 101-200, zwei Fokuswürfe pro Raid.',
+      'Beute aus Truhen und von Trash-Leichen bekommt ihren Boss über eine Lootliste aller WotLK-Raids. Das Fenster startet nach dem Einloggen geschlossen.',
     ],
   },
   {

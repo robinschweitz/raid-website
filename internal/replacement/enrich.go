@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-
 	"raid-website/internal/attendance"
 	"raid-website/internal/raid"
 	"raid-website/internal/raidsignup"
@@ -16,7 +15,7 @@ import (
 
 // History summarizes a player's appearances in the most comparable completed raids.
 type History struct {
-	Appearances int
+	Appearances  int
 	LastPlayedAt *time.Time
 }
 
@@ -241,9 +240,12 @@ func (s *RequestService) EnrichCandidates(
 		}
 		sourceRank := func(source string) int {
 			switch source {
-			case "BENCH": return 0
-			case "SIGNUP": return 1
-			default: return 2
+			case "BENCH":
+				return 0
+			case "SIGNUP":
+				return 1
+			default:
+				return 2
 			}
 		}
 		if sourceRank(a.Source) != sourceRank(b.Source) {
@@ -274,7 +276,9 @@ func (s *RequestService) EnrichCandidates(
 
 func contains(values []string, value string) bool {
 	for _, item := range values {
-		if item == value { return true }
+		if item == value {
+			return true
+		}
 	}
 	return false
 }
@@ -284,7 +288,9 @@ func intString(value int) string {
 }
 
 func fmtInt(value int) string {
-	if value == 0 { return "0" }
+	if value == 0 {
+		return "0"
+	}
 	const digits = "0123456789"
 	var b [20]byte
 	i := len(b)
@@ -299,4 +305,3 @@ func fmtInt(value int) string {
 func addedString(count int) string {
 	return intString(count) + " zusätzliche, bisher ungedeckte Raid-Effekte"
 }
-

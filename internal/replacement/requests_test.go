@@ -17,14 +17,14 @@ import (
 )
 
 type requestFixture struct {
-	database *db.BunDB
-	service *RequestService
-	raid *raid.Raid
-	leader *player.Player
-	target *player.Player
-	targetCharacter *character.Character
+	database           *db.BunDB
+	service            *RequestService
+	raid               *raid.Raid
+	leader             *player.Player
+	target             *player.Player
+	targetCharacter    *character.Character
 	targetAttendanceID int64
-	now time.Time
+	now                time.Time
 }
 
 func setupRequestFixture(t *testing.T) *requestFixture {
@@ -90,14 +90,14 @@ func setupRequestFixture(t *testing.T) *requestFixture {
 	}
 
 	return &requestFixture{
-		database: database,
-		service: NewRequestService(database.DB).WithClock(func() time.Time { return now }),
-		raid: raidRow,
-		leader: leader,
-		target: target,
-		targetCharacter: targetCharacter,
+		database:           database,
+		service:            NewRequestService(database.DB).WithClock(func() time.Time { return now }),
+		raid:               raidRow,
+		leader:             leader,
+		target:             target,
+		targetCharacter:    targetCharacter,
 		targetAttendanceID: targetAttendance.ID,
-		now: now,
+		now:                now,
 	}
 }
 
@@ -142,9 +142,9 @@ func (f *requestFixture) addManualCandidate(t *testing.T, name string) (*player.
 	t.Helper()
 	ctx := context.Background()
 	p := &player.Player{
-		Name: name,
-		Role: validation.RoleGuest,
-		Active: true,
+		Name:      name,
+		Role:      validation.RoleGuest,
+		Active:    true,
 		CreatedAt: f.now,
 		UpdatedAt: f.now,
 	}
@@ -152,21 +152,20 @@ func (f *requestFixture) addManualCandidate(t *testing.T, name string) (*player.
 		t.Fatal(err)
 	}
 	c := &character.Character{
-		PlayerID: p.ID,
-		Name: name + "Heal",
-		Class: "Priester",
-		MainSpec: "Heilig",
+		PlayerID:   p.ID,
+		Name:       name + "Heal",
+		Class:      "Priester",
+		MainSpec:   "Heilig",
 		SecondSpec: "",
-		Active: true,
-		CreatedAt: f.now,
-		UpdatedAt: f.now,
+		Active:     true,
+		CreatedAt:  f.now,
+		UpdatedAt:  f.now,
 	}
 	if err := character.NewRepo(f.database.DB).Create(ctx, c); err != nil {
 		t.Fatal(err)
 	}
 	return p, c
 }
-
 
 func TestReplacementRequestAcceptanceMovesSeatAndRemovesBenchAtomically(t *testing.T) {
 	f := setupRequestFixture(t)

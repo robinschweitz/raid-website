@@ -4,8 +4,8 @@ import (
 	"slices"
 	"sort"
 	"strconv"
-	"time"
 	"strings"
+	"time"
 
 	"raid-website/internal/attendance"
 	"raid-website/internal/character"
@@ -29,28 +29,28 @@ type Input struct {
 }
 
 type Candidate struct {
-	PlayerID      int64                     `json:"player_id"`
-	CharacterID   int64                     `json:"character_id"`
-	CharacterName string                    `json:"character_name"`
-	Class         string                    `json:"class"`
-	Spec          string                    `json:"spec"`
-	Role          validation.AttendanceRole `json:"role"`
-	Source        string                    `json:"source"`
-	Stage         int                       `json:"stage"`
-	Score         int                       `json:"score"`
-	GearScore     *int                      `json:"gear_score"`
-	Tentative     bool                      `json:"tentative"`
-	CanRequest    bool                      `json:"can_request"`
-	IsGuest       bool                      `json:"is_guest"`
-	RecentAttendanceCount int               `json:"recent_attendance_count"`
-	CoverageScore int                       `json:"coverage_score"`
-	LastPlayedAt  *time.Time                `json:"last_played_at"`
-	Buffs         []string                  `json:"buffs"`
-	Debuffs       []string                  `json:"debuffs"`
-	NewBuffs      []string                  `json:"new_buffs"`
-	NewDebuffs    []string                  `json:"new_debuffs"`
-	Reasons       []string                  `json:"reasons"`
-	Warnings      []string                  `json:"warnings"`
+	PlayerID              int64                     `json:"player_id"`
+	CharacterID           int64                     `json:"character_id"`
+	CharacterName         string                    `json:"character_name"`
+	Class                 string                    `json:"class"`
+	Spec                  string                    `json:"spec"`
+	Role                  validation.AttendanceRole `json:"role"`
+	Source                string                    `json:"source"`
+	Stage                 int                       `json:"stage"`
+	Score                 int                       `json:"score"`
+	GearScore             *int                      `json:"gear_score"`
+	Tentative             bool                      `json:"tentative"`
+	CanRequest            bool                      `json:"can_request"`
+	IsGuest               bool                      `json:"is_guest"`
+	RecentAttendanceCount int                       `json:"recent_attendance_count"`
+	CoverageScore         int                       `json:"coverage_score"`
+	LastPlayedAt          *time.Time                `json:"last_played_at"`
+	Buffs                 []string                  `json:"buffs"`
+	Debuffs               []string                  `json:"debuffs"`
+	NewBuffs              []string                  `json:"new_buffs"`
+	NewDebuffs            []string                  `json:"new_debuffs"`
+	Reasons               []string                  `json:"reasons"`
+	Warnings              []string                  `json:"warnings"`
 }
 
 // RoleForSpec maps the German class/spec names stored by the WotLK 3.3.5a

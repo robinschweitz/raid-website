@@ -16,31 +16,31 @@ import (
 )
 
 type candidateProfile struct {
-	PlayerID int64 `bun:"player_id"`
-	PlayerName string `bun:"player_name"`
-	PlayerRole validation.Role `bun:"player_role"`
-	PlayerActive bool `bun:"player_active"`
-	Username *string `bun:"username"`
-	CharacterID int64 `bun:"character_id"`
-	CharacterName string `bun:"character_name"`
-	Class string `bun:"class"`
-	MainSpec string `bun:"main_spec"`
-	SecondSpec string `bun:"second_spec"`
-	GearScore *int `bun:"gear_score"`
-	CharacterActive bool `bun:"character_active"`
+	PlayerID        int64           `bun:"player_id"`
+	PlayerName      string          `bun:"player_name"`
+	PlayerRole      validation.Role `bun:"player_role"`
+	PlayerActive    bool            `bun:"player_active"`
+	Username        *string         `bun:"username"`
+	CharacterID     int64           `bun:"character_id"`
+	CharacterName   string          `bun:"character_name"`
+	Class           string          `bun:"class"`
+	MainSpec        string          `bun:"main_spec"`
+	SecondSpec      string          `bun:"second_spec"`
+	GearScore       *int            `bun:"gear_score"`
+	CharacterActive bool            `bun:"character_active"`
 }
 
 type historyRow struct {
-	PlayerID int64 `bun:"player_id"`
-	Appearances int `bun:"appearances"`
+	PlayerID     int64      `bun:"player_id"`
+	Appearances  int        `bun:"appearances"`
 	LastPlayedAt *time.Time `bun:"last_played_at"`
 }
 
 type activeSignup struct {
-	ID int64 `bun:"id"`
-	PlayerID int64 `bun:"player_id"`
+	ID          int64 `bun:"id"`
+	PlayerID    int64 `bun:"player_id"`
 	CharacterID int64 `bun:"character_id"`
-	IsWithdrawn bool `bun:"is_withdrawn"`
+	IsWithdrawn bool  `bun:"is_withdrawn"`
 }
 
 func reserveReplacementWriter(ctx context.Context, tx bun.Tx) error {
@@ -51,31 +51,54 @@ func reserveReplacementWriter(ctx context.Context, tx bun.Tx) error {
 func loadReplacementRequest(ctx context.Context, db bun.IDB, id int64) (*Request, error) {
 	row := new(Request)
 	err := db.NewSelect().Model(row).Where("replacement_request.id = ?", id).Scan(ctx)
-	if errors.Is(err, sql.ErrNoRows) { return nil, ErrRequestNotFound }
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrRequestNotFound
+	}
 	return row, err
 }
 
 func replacementCandidateHasSpec(ctx context.Context, db bun.IDB, raidID, playerID, characterID int64, spec string, c *character.Character) (bool, error) {
-	if spec == c.MainSpec || (c.SecondSpec != "" && spec == c.SecondSpec) { return true, nil }
+	if spec == c.MainSpec || (c.SecondSpec != "" && spec == c.SecondSpec) {
+		return true, nil
+	}
 	benchCount, err := db.NewSelect().TableExpr("raid_attendance").
 		Where("raid_id = ?", raidID).Where("player_id = ?", playerID).
 		Where("character_id = ?", characterID).Where("is_bench = TRUE").
 		Where("spec = ?", spec).Count(ctx)
-	if err != nil { return false, err }
-	if benchCount > 0 { return true, nil }
-	var signup struct { Spec string `bun:"spec"`; Specs string `bun:"specs"` }
+	if err != nil {
+		return false, err
+	}
+	if benchCount > 0 {
+		return true, nil
+	}
+	var signup struct {
+		Spec  string `bun:"spec"`
+		Specs string `bun:"specs"`
+	}
 	err = db.NewSelect().TableExpr("raid_signups").Column("spec", "specs").
 		Where("raid_id = ?", raidID).Where("player_id = ?", playerID).
 		Where("character_id = ?", characterID).Where("is_withdrawn = FALSE").
 		Limit(1).Scan(ctx, &signup)
-	if errors.Is(err, sql.ErrNoRows) { return false, nil }
-	if err != nil { return false, err }
-	if signup.Spec == spec { return true, nil }
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if signup.Spec == spec {
+		return true, nil
+	}
 	var specs []string
 	if signup.Specs != "" {
-		if err := json.Unmarshal([]byte(signup.Specs), &specs); err != nil { return false, err }
+		if err := json.Unmarshal([]byte(signup.Specs), &specs); err != nil {
+			return false, err
+		}
 	}
-	for _, enrolledSpec := range specs { if enrolledSpec == spec { return true, nil } }
+	for _, enrolledSpec := range specs {
+		if enrolledSpec == spec {
+			return true, nil
+		}
+	}
 	return false, nil
 }
 
@@ -111,7 +134,9 @@ func updateReplacementRequest(ctx context.Context, db bun.IDB, row *Request, col
 func expiredReplacementRequests(ctx context.Context, db bun.IDB, now time.Time, raidID *int64) ([]Request, error) {
 	rows := make([]Request, 0)
 	q := db.NewSelect().Model(&rows).Where("status = ?", RequestPending).Where("expires_at <= ?", now)
-	if raidID != nil { q = q.Where("raid_id = ?", *raidID) }
+	if raidID != nil {
+		q = q.Where("raid_id = ?", *raidID)
+	}
 	err := q.Order("id ASC").Scan(ctx)
 	return rows, err
 }
@@ -156,7 +181,9 @@ func listMyReplacementRequests(ctx context.Context, db bun.IDB, playerID int64) 
 }
 
 func deleteReplacementBenchAttendance(ctx context.Context, tx bun.IDB, id int64) error {
-	if _, err := tx.ExecContext(ctx, "DELETE FROM raid_quick_add_requests WHERE attendance_id = ?", id); err != nil { return err }
+	if _, err := tx.ExecContext(ctx, "DELETE FROM raid_quick_add_requests WHERE attendance_id = ?", id); err != nil {
+		return err
+	}
 	_, err := tx.NewDelete().Model((*attendance.Attendance)(nil)).Where("id = ?", id).Exec(ctx)
 	return err
 }
@@ -174,7 +201,9 @@ func activeReplacementSignup(ctx context.Context, db bun.IDB, raidID, playerID, 
 		Where("raid_id = ?", raidID).Where("player_id = ?", playerID).
 		Where("character_id = ?", characterID).Where("is_withdrawn = FALSE").
 		Limit(1).Scan(ctx, row)
-	if errors.Is(err, sql.ErrNoRows) { return nil, nil }
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
 	return row, err
 }
 
@@ -198,24 +227,34 @@ func comparableReplacementRaidIDs(ctx context.Context, db bun.IDB, current *raid
 		q := db.NewSelect().TableExpr("raids AS r").Column("r.id").
 			Where("r.id <> ?", current.ID).Where("r.status = 'COMPLETED'").
 			Where("r.completed_at IS NOT NULL")
-		if seriesID != nil { q = q.Where("r.series_id = ?", *seriesID) } else if instanceID != nil && *instanceID != "" { q = q.Where("r.catalog_instance_id = ?", *instanceID) }
+		if seriesID != nil {
+			q = q.Where("r.series_id = ?", *seriesID)
+		} else if instanceID != nil && *instanceID != "" {
+			q = q.Where("r.catalog_instance_id = ?", *instanceID)
+		}
 		err := q.OrderExpr("r.completed_at DESC, r.id DESC").Limit(10).Scan(ctx, &ids)
 		return ids, err
 	}
 	if current.SeriesID != nil {
 		ids, err := query(current.SeriesID, nil)
-		if err != nil || len(ids) > 0 { return ids, err }
+		if err != nil || len(ids) > 0 {
+			return ids, err
+		}
 	}
 	if current.CatalogInstanceID != nil && *current.CatalogInstanceID != "" {
 		ids, err := query(nil, current.CatalogInstanceID)
-		if err != nil || len(ids) > 0 { return ids, err }
+		if err != nil || len(ids) > 0 {
+			return ids, err
+		}
 	}
 	return query(nil, nil)
 }
 
 func replacementHistoryRows(ctx context.Context, db bun.IDB, ids []int64) ([]historyRow, error) {
 	rows := make([]historyRow, 0)
-	if len(ids) == 0 { return rows, nil }
+	if len(ids) == 0 {
+		return rows, nil
+	}
 	err := db.NewSelect().TableExpr("raid_attendance AS a").
 		ColumnExpr("a.player_id, COUNT(DISTINCT a.raid_id) AS appearances, MAX(r.completed_at) AS last_played_at").
 		Join("JOIN raids AS r ON r.id = a.raid_id").
@@ -236,10 +275,16 @@ func activeReplacementProfiles(ctx context.Context, db bun.IDB) ([]candidateProf
 
 func replacementHistoryForRaid(ctx context.Context, db bun.IDB, current *raid.Raid) (map[int64]History, error) {
 	ids, err := comparableReplacementRaidIDs(ctx, db, current)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	out := make(map[int64]History)
 	rows, err := replacementHistoryRows(ctx, db, ids)
-	if err != nil { return nil, err }
-	for _, row := range rows { out[row.PlayerID] = History{Appearances: row.Appearances, LastPlayedAt: row.LastPlayedAt} }
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out[row.PlayerID] = History{Appearances: row.Appearances, LastPlayedAt: row.LastPlayedAt}
+	}
 	return out, nil
 }

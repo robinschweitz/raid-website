@@ -12,37 +12,37 @@ func TestWotLKEffectGroupsShareEquivalentProviders(t *testing.T) {
 		group      string
 	}{
 		{
-			name: "attack power percentage",
+			name:      "attack power percentage",
 			leftClass: "Todesritter", leftSpec: "Blut (DD)",
 			rightClass: "Jäger", rightSpec: "Treffsicherheit",
 			group: "ap_percent",
 		},
 		{
-			name: "melee haste",
+			name:      "melee haste",
 			leftClass: "Todesritter", leftSpec: "Frost",
 			rightClass: "Schamane", rightSpec: "Verstärkung",
 			group: "melee_haste",
 		},
 		{
-			name: "spell damage taken",
+			name:      "spell damage taken",
 			leftClass: "Druide", leftSpec: "Gleichgewicht (Eule)",
 			rightClass: "Hexer", rightSpec: "Gebrechen",
 			group: "spell_damage_taken",
 		},
 		{
-			name: "major armor reduction",
+			name:      "major armor reduction",
 			leftClass: "Schurke", leftSpec: "Kampf",
 			rightClass: "Krieger", rightSpec: "Schutz (Tank)",
 			group: "armor_major",
 		},
 		{
-			name: "bleed damage taken",
+			name:      "bleed damage taken",
 			leftClass: "Druide", leftSpec: "Wilder Kampf (Cat)",
 			rightClass: "Krieger", rightSpec: "Waffen",
 			group: "bleed_taken",
 		},
 		{
-			name: "generic critical chance taken",
+			name:      "generic critical chance taken",
 			leftClass: "Paladin", leftSpec: "Vergeltung",
 			rightClass: "Todesritter", rightSpec: "Unheilig",
 			group: "crit_taken",
@@ -69,7 +69,7 @@ func TestWotLKEffectGroupsShareEquivalentProviders(t *testing.T) {
 
 func TestEffectCoverageCountsAnEquivalentGroupOnlyOnce(t *testing.T) {
 	candidate := map[string]string{
-		"ap_percent": "Angriffskraft prozentual",
+		"ap_percent":  "Angriffskraft prozentual",
 		"melee_haste": "Nahkampftempo",
 	}
 	current := map[string]string{

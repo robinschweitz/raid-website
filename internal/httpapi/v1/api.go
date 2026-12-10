@@ -34,29 +34,29 @@ import (
 
 // Deps holds the dependencies shared by the v1 HTTP handlers.
 type Deps struct {
-	DB                *bun.DB
-	Auth              *auth.Service
-	CookieSecure      bool
-	TrustProxyHeaders bool
-	PublicOrigin      string
-	Players           *player.Repo
-	Characters        *character.Repo
-	Raids             *raid.Repo
-	RaidSeries        *raidseries.Repo
-	Attendance        *attendance.Repo
-	Loot              *loot.Service
-	LootRepo          *loot.Repo
-	Points            *enhancepoints.Repo
-	Polls             *poll.Repo
-	Roster            *roster.Repo
-	Audit             *audit.Repo
-	Completion        *raidcompletion.Service
-	Corrections       *raidcorrection.Service
-	Signups           *raidsignup.Service
-	Recruitment       *recruitment.Service
-	Shadowmourne      *shadowmourne.Service
-	Registration      *registration.Service
-	AccountMerge      *accountmerge.Service
+	DB                  *bun.DB
+	Auth                *auth.Service
+	CookieSecure        bool
+	TrustProxyHeaders   bool
+	PublicOrigin        string
+	Players             *player.Repo
+	Characters          *character.Repo
+	Raids               *raid.Repo
+	RaidSeries          *raidseries.Repo
+	Attendance          *attendance.Repo
+	Loot                *loot.Service
+	LootRepo            *loot.Repo
+	Points              *enhancepoints.Repo
+	Polls               *poll.Repo
+	Roster              *roster.Repo
+	Audit               *audit.Repo
+	Completion          *raidcompletion.Service
+	Corrections         *raidcorrection.Service
+	Signups             *raidsignup.Service
+	Recruitment         *recruitment.Service
+	Shadowmourne        *shadowmourne.Service
+	Registration        *registration.Service
+	AccountMerge        *accountmerge.Service
 	Push                *push.Service
 	ReplacementRequests *replacement.RequestService
 }

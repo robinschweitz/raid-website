@@ -10,17 +10,17 @@ import (
 )
 
 type createReplacementRequestBody struct {
-	TargetAttendanceID int64 `json:"target_attendance_id"`
-	CandidatePlayerID int64 `json:"candidate_player_id"`
-	CandidateCharacterID int64 `json:"candidate_character_id"`
-	Spec string `json:"spec"`
+	TargetAttendanceID   int64  `json:"target_attendance_id"`
+	CandidatePlayerID    int64  `json:"candidate_player_id"`
+	CandidateCharacterID int64  `json:"candidate_character_id"`
+	Spec                 string `json:"spec"`
 }
 
 type replacementDecisionBody struct {
-	Action string `json:"action"`
-	CandidatePlayerID int64 `json:"candidate_player_id"`
-	CandidateCharacterID int64 `json:"candidate_character_id"`
-	Spec string `json:"spec"`
+	Action               string `json:"action"`
+	CandidatePlayerID    int64  `json:"candidate_player_id"`
+	CandidateCharacterID int64  `json:"candidate_character_id"`
+	Spec                 string `json:"spec"`
 }
 
 type replacementResponseBody struct {
@@ -70,7 +70,7 @@ func (a *API) createReplacementRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	WriteJSON(w, http.StatusCreated, map[string]any{"data": req})
-	}
+}
 
 // assignManualReplacement is the no-login fallback. The service still checks
 // that the caller has Roster permission for this exact raid.
@@ -244,4 +244,3 @@ func writeReplacementError(w http.ResponseWriter, err error) {
 		WriteError(w, http.StatusInternalServerError, "internal", "Ersatzanfrage konnte nicht verarbeitet werden.")
 	}
 }
-

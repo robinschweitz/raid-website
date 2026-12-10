@@ -27,8 +27,8 @@ type replacementResponseBody struct {
 	Action string `json:"action"`
 }
 
-// createReplacementRequest opens a five-minute invitation and returns the
-// persisted request before returning the persisted request.
+// requireReplacementRaidAccess enforces occurrence-scoped Roster permission and
+// the admin second-factor requirement for every staff replacement action.
 func requireReplacementRaidAccess(w http.ResponseWriter, r *http.Request, raidID int64) bool {
 	if !requireOccurrence(w, r, raidID, raidpermission.Roster) {
 		return false
@@ -70,7 +70,6 @@ func (a *API) createReplacementRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	WriteJSON(w, http.StatusCreated, map[string]any{"data": req})
-	_ = http.NewResponseController(w).Flush()
 	}
 
 // assignManualReplacement is the no-login fallback. The service still checks
@@ -130,8 +129,8 @@ func (a *API) listReplacementRequests(w http.ResponseWriter, r *http.Request) {
 	writeListJSON(w, rows)
 }
 
-// decideReplacementRequest accepts only the raidlead's post-timeout CANCEL/NEXT
-// decision. NEXT creates a new candidate invitation with a fresh response window.
+// decideReplacementRequest accepts only a staff member with effective Roster
+// permission on the raid after the candidate response window has expired.
 func (a *API) decideReplacementRequest(w http.ResponseWriter, r *http.Request) {
 	actorID, ok := ActorID(r)
 	if !ok {
@@ -166,7 +165,6 @@ func (a *API) decideReplacementRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"data": req})
-	_ = http.NewResponseController(w).Flush()
 }
 
 func (a *API) listMyReplacementRequests(w http.ResponseWriter, r *http.Request) {
@@ -224,7 +222,6 @@ func (a *API) respondReplacementRequest(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"data": req})
-	_ = http.NewResponseController(w).Flush()
 }
 
 func writeReplacementError(w http.ResponseWriter, err error) {

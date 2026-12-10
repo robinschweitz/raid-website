@@ -3,7 +3,6 @@ package replacement
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -18,7 +17,6 @@ import (
 	"raid-website/internal/raid"
 	"raid-website/internal/raidcorrection"
 	"raid-website/internal/raidpermission"
-	"raid-website/internal/raidsignup"
 	"raid-website/internal/validation"
 )
 
@@ -112,9 +110,7 @@ func activeRaid(rd *raid.Raid) bool {
 func (s *RequestService) transaction(ctx context.Context, fn func(context.Context, bun.Tx) error) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		// Reserve SQLite's writer before reading state that controls a seat change.
-		if _, err := tx.ExecContext(ctx, "UPDATE players SET id = id WHERE id = -1"); err != nil {
-			return err
-		}
+		if err := reserveReplacementWriter(ctx, tx); err != nil { return err }
 		if err := loot.NewRepo(tx).ReserveWriter(ctx); err != nil {
 			return err
 		}
@@ -136,15 +132,6 @@ func requestID(after, before any) int64 {
 	return 0
 }
 
-func loadRequest(ctx context.Context, db bun.IDB, id int64) (*Request, error) {
-	row := new(Request)
-	err := db.NewSelect().Model(row).Where("replacement_request.id = ?", id).Scan(ctx)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrRequestNotFound
-	}
-	return row, err
-}
-
 func loadRaid(ctx context.Context, db bun.IDB, raidID int64) (*raid.Raid, error) {
 	rd, err := raid.NewRepo(db).Get(ctx, raidID)
 	if err != nil {
@@ -154,61 +141,6 @@ func loadRaid(ctx context.Context, db bun.IDB, raidID int64) (*raid.Raid, error)
 		return nil, ErrRequestRaidState
 	}
 	return rd, nil
-}
-
-// candidateHasSpec accepts only a spec the player has actually associated with
-// this character: main/second spec, a spec recorded on this raid's bench row, or
-// a spec included in this raid's active signup. A class-wide possible spec alone
-// is not sufficient authorization to request that character.
-func candidateHasSpec(ctx context.Context, db bun.IDB, raidID, playerID, characterID int64, spec string, c *character.Character) (bool, error) {
-	if spec == c.MainSpec || (c.SecondSpec != "" && spec == c.SecondSpec) {
-		return true, nil
-	}
-	benchCount, err := db.NewSelect().TableExpr("raid_attendance").
-		Where("raid_id = ?", raidID).
-		Where("player_id = ?", playerID).
-		Where("character_id = ?", characterID).
-		Where("is_bench = TRUE").
-		Where("spec = ?", spec).
-		Count(ctx)
-	if err != nil {
-		return false, err
-	}
-	if benchCount > 0 {
-		return true, nil
-	}
-	var signup struct {
-		Spec string `bun:"spec"`
-		Specs string `bun:"specs"`
-	}
-	err = db.NewSelect().TableExpr("raid_signups").
-		Column("spec", "specs").
-		Where("raid_id = ?", raidID).
-		Where("player_id = ?", playerID).
-		Where("character_id = ?", characterID).
-		Where("is_withdrawn = FALSE").
-		Limit(1).Scan(ctx, &signup)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if signup.Spec == spec {
-		return true, nil
-	}
-	var specs []string
-	if signup.Specs != "" {
-		if err := json.Unmarshal([]byte(signup.Specs), &specs); err != nil {
-			return false, err
-		}
-	}
-	for _, enrolledSpec := range specs {
-		if enrolledSpec == spec {
-			return true, nil
-		}
-	}
-	return false, nil
 }
 
 // validateCandidate re-checks mutable candidate facts at the moment an invitation
@@ -237,7 +169,7 @@ func validateCandidate(ctx context.Context, db bun.IDB, raidID, targetAttendance
 	if !c.Active || c.PlayerID != candidatePlayerID {
 		return nil, nil, ErrRequestInvalid
 	}
-	eligibleSpec, err := candidateHasSpec(ctx, db, raidID, candidatePlayerID, candidateCharacterID, spec, c)
+	eligibleSpec, err := replacementCandidateHasSpec(ctx, db, raidID, candidatePlayerID, candidateCharacterID, spec, c)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -248,24 +180,15 @@ func validateCandidate(ctx context.Context, db bun.IDB, raidID, targetAttendance
 	if !ok || role != requiredRole {
 		return nil, nil, ErrRequestInvalid
 	}
-	alreadyInRaid, err := db.NewSelect().TableExpr("raid_attendance").
-		Where("raid_id = ?", raidID).
-		Where("player_id = ?", candidatePlayerID).
-		Where("is_bench = FALSE").
-		Where("id <> ?", targetAttendanceID).
-		Count(ctx)
+	alreadyInRaid, err := replacementCandidateAlreadyRostered(ctx, db, raidID, targetAttendanceID, candidatePlayerID)
 	if err != nil {
 		return nil, nil, err
 	}
 	if alreadyInRaid > 0 {
 		return nil, nil, ErrRequestConflict
 	}
-	var declined int
-	if err := db.NewSelect().TableExpr("raid_absences").ColumnExpr("COUNT(*)").
-		Where("raid_id = ?", raidID).Where("player_id = ?", candidatePlayerID).
-		Where("status = 'DECLINED'").Scan(ctx, &declined); err != nil {
-		return nil, nil, err
-	}
+	declined, err := replacementCandidateDeclined(ctx, db, raidID, candidatePlayerID)
+	if err != nil { return nil, nil, err }
 	if declined > 0 {
 		return nil, nil, ErrRequestInvalid
 	}
@@ -321,10 +244,7 @@ func (s *RequestService) Create(ctx context.Context, actorID, raidID, targetAtte
 		if _, _, err := validateCandidate(ctx, tx, raidID, targetAttendanceID, candidatePlayerID, candidateCharacterID, spec, target.Role); err != nil {
 			return err
 		}
-		activeCount, err := tx.NewSelect().TableExpr("replacement_requests").
-			Where("target_attendance_id = ?", targetAttendanceID).
-			Where("status IN (?)", bun.In([]string{string(RequestPending), string(RequestLeadDecision)})).
-			Count(ctx)
+		activeCount, err := replacementActiveRequestCount(ctx, tx, targetAttendanceID)
 		if err != nil {
 			return err
 		}
@@ -340,9 +260,7 @@ func (s *RequestService) Create(ctx context.Context, actorID, raidID, targetAtte
 			Status: RequestPending, RequestedAt: now, ExpiresAt: now.Add(RequestResponseWindow),
 			CreatedByPlayerID: actorID, CreatedAt: now, UpdatedAt: now,
 		}
-		if _, err := tx.NewInsert().Model(created).Exec(ctx); err != nil {
-			return err
-		}
+		if err := insertReplacementRequest(ctx, tx, created); err != nil { return err }
 		return requestAudit(ctx, tx, actorID, "request_created", nil, created, "")
 	})
 	return created, err
@@ -353,105 +271,47 @@ func (s *RequestService) Create(ctx context.Context, actorID, raidID, targetAtte
 // the server—not a browser countdown—is authoritative for the deadline.
 func (s *RequestService) expire(ctx context.Context, raidID *int64) error {
 	return s.transaction(ctx, func(ctx context.Context, tx bun.Tx) error {
-		rows := make([]Request, 0)
-		q := tx.NewSelect().Model(&rows).
-			Where("status = ?", RequestPending).
-			Where("expires_at <= ?", s.now())
-		if raidID != nil {
-			q = q.Where("raid_id = ?", *raidID)
-		}
-		if err := q.Order("id ASC").Scan(ctx); err != nil {
-			return err
-		}
+		rows, err := expiredReplacementRequests(ctx, tx, s.now(), raidID)
+		if err != nil { return err }
 		for i := range rows {
 			before := rows[i]
 			rows[i].Status = RequestLeadDecision
 			rows[i].UpdatedAt = s.now()
-			if _, err := tx.NewUpdate().Model(&rows[i]).Column("status", "updated_at").WherePK().Exec(ctx); err != nil {
-				return err
-			}
-			if err := requestAudit(ctx, tx, 0, "response_timeout", &before, &rows[i], "Fünf-Minuten-Antwortfrist abgelaufen"); err != nil {
-				return err
-			}
+			if err := updateReplacementRequest(ctx, tx, &rows[i], "status", "updated_at"); err != nil { return err }
+			if err := requestAudit(ctx, tx, 0, "response_timeout", &before, &rows[i], "Fünf-Minuten-Antwortfrist abgelaufen"); err != nil { return err }
 		}
 		return nil
 	})
 }
 
 func (s *RequestService) ListForRaid(ctx context.Context, raidID int64) ([]Request, error) {
-	if err := s.expire(ctx, &raidID); err != nil {
-		return nil, err
-	}
-	rows := make([]Request, 0)
-	err := s.db.NewSelect().Model(&rows).
-		ColumnExpr("replacement_request.*").
-		ColumnExpr("target_player.name AS target_player_name").
-		ColumnExpr("candidate_player.name AS candidate_player_name").
-		ColumnExpr("target_character.name AS target_character_name").
-		ColumnExpr("candidate_character.name AS candidate_character_name").
-		ColumnExpr("raid.name AS raid_name").
-		Join("JOIN players AS target_player ON target_player.id = replacement_request.target_player_id").
-		Join("JOIN players AS candidate_player ON candidate_player.id = replacement_request.candidate_player_id").
-		Join("JOIN characters AS target_character ON target_character.id = replacement_request.target_character_id").
-		Join("JOIN characters AS candidate_character ON candidate_character.id = replacement_request.candidate_character_id").
-		Join("JOIN raids AS raid ON raid.id = replacement_request.raid_id").
-		Where("replacement_request.raid_id = ?", raidID).
-		OrderExpr("replacement_request.requested_at DESC, replacement_request.id DESC").
-		Scan(ctx)
-	return rows, err
+	if err := s.expire(ctx, &raidID); err != nil { return nil, err }
+	return listReplacementRequestsForRaid(ctx, s.db, raidID)
 }
-
 func (s *RequestService) ListMine(ctx context.Context, playerID int64) ([]Request, error) {
-	if err := s.expire(ctx, nil); err != nil {
-		return nil, err
-	}
-	rows := make([]Request, 0)
-	err := s.db.NewSelect().Model(&rows).
-		ColumnExpr("replacement_request.*").
-		ColumnExpr("target_player.name AS target_player_name").
-		ColumnExpr("candidate_player.name AS candidate_player_name").
-		ColumnExpr("target_character.name AS target_character_name").
-		ColumnExpr("candidate_character.name AS candidate_character_name").
-		ColumnExpr("raid.name AS raid_name").
-		Join("JOIN players AS target_player ON target_player.id = replacement_request.target_player_id").
-		Join("JOIN players AS candidate_player ON candidate_player.id = replacement_request.candidate_player_id").
-		Join("JOIN characters AS target_character ON target_character.id = replacement_request.target_character_id").
-		Join("JOIN characters AS candidate_character ON candidate_character.id = replacement_request.candidate_character_id").
-		Join("JOIN raids AS raid ON raid.id = replacement_request.raid_id").
-		Where("replacement_request.candidate_player_id = ?", playerID).
-		Where("replacement_request.status = ?", RequestPending).
-		OrderExpr("replacement_request.expires_at ASC, replacement_request.id ASC").
-		Scan(ctx)
-	return rows, err
+	if err := s.expire(ctx, nil); err != nil { return nil, err }
+	return listMyReplacementRequests(ctx, s.db, playerID)
 }
 
-// removeCandidateBenchRows removes the invited replacement's old bench rows before
+// // removeCandidateBenchRows removes the invited replacement's old bench rows before
 // CorrectAttendance runs its duplicate-roster validation. The caller's transaction
 // keeps the bench cleanup and the final seat transfer atomic.
 func removeCandidateBenchRows(ctx context.Context, tx bun.IDB, rows []attendance.Attendance, actorID int64, reason string) error {
 	for i := range rows {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM raid_quick_add_requests WHERE attendance_id = ?", rows[i].ID); err != nil {
-			return err
-		}
-		if _, err := tx.NewDelete().Model((*attendance.Attendance)(nil)).
-			Where("id = ?", rows[i].ID).Exec(ctx); err != nil {
-			return err
-		}
-		if err := audit.NewRepo(tx).Record(ctx, actorID, "raid_attendance", rows[i].ID, "replacement_bench_removed", &rows[i], nil, reason); err != nil {
-			return err
-		}
+		if err := deleteReplacementBenchAttendance(ctx, tx, rows[i].ID); err != nil { return err }
+		if err := audit.NewRepo(tx).Record(ctx, actorID, "raid_attendance", rows[i].ID, "replacement_bench_removed", &rows[i], nil, reason); err != nil { return err }
 	}
 	return nil
 }
 
-// Respond allows only the invited player to answer. Acceptance revalidates the
+// // Respond allows only the invited player to answer. Acceptance revalidates the
 // seat and candidate, then uses raidcorrection inside the same transaction to
 // transfer the seat, remove the candidate's bench row and close the request.
 func (s *RequestService) Respond(ctx context.Context, playerID, requestID int64, accept bool) (*Request, error) {
 	var result *Request
 	expired := false
 	err := s.transaction(ctx, func(ctx context.Context, tx bun.Tx) error {
-		req, err := loadRequest(ctx, tx, requestID)
+		req, err := loadReplacementRequest(ctx, tx, requestID)
 		if err != nil {
 			return err
 		}
@@ -467,9 +327,7 @@ func (s *RequestService) Respond(ctx context.Context, playerID, requestID int64,
 			req.Status = RequestLeadDecision
 			req.UpdatedAt = now
 			expired = true
-			if _, err := tx.NewUpdate().Model(req).Column("status", "updated_at").WherePK().Exec(ctx); err != nil {
-				return err
-			}
+			if err := updateReplacementRequest(ctx, tx, req, "status", "updated_at"); err != nil { return err }
 			return requestAudit(ctx, tx, 0, "response_timeout", &before, req, "Antwort nach Ablauf der Frist")
 		}
 		before := *req
@@ -477,9 +335,7 @@ func (s *RequestService) Respond(ctx context.Context, playerID, requestID int64,
 			req.Status = RequestDeclined
 			req.RespondedAt = &now
 			req.UpdatedAt = now
-			if _, err := tx.NewUpdate().Model(req).Column("status", "responded_at", "updated_at").WherePK().Exec(ctx); err != nil {
-				return err
-			}
+			if err := updateReplacementRequest(ctx, tx, req, "status", "responded_at", "updated_at"); err != nil { return err }
 			result = req
 			return requestAudit(ctx, tx, playerID, "candidate_declined", &before, req, "")
 		}
@@ -504,12 +360,8 @@ func (s *RequestService) Respond(ctx context.Context, playerID, requestID int64,
 			return ErrRequestHasLoot
 		}
 
-		bench := make([]attendance.Attendance, 0)
-		if err := tx.NewSelect().Model(&bench).Where("raid_id = ?", req.RaidID).
-			Where("player_id = ?", req.CandidatePlayerID).Where("is_bench = TRUE").
-			Order("id ASC").Scan(ctx); err != nil {
-			return err
-		}
+		bench, err := replacementBenchRows(ctx, tx, req.RaidID, req.CandidatePlayerID)
+		if err != nil { return err }
 		targetBefore := *target
 		// Remove matching bench rows before CorrectAttendance checks for duplicate players.
 		if err := removeCandidateBenchRows(ctx, tx, bench, playerID, "Ersatzbankeintrag bei Platzübernahme entfernt"); err != nil {
@@ -517,34 +369,15 @@ func (s *RequestService) Respond(ctx context.Context, playerID, requestID int64,
 		}
 		// The replaced player's old signup must not become an eligible open candidate
 		// after their attendance row is transferred to the accepted replacement.
-		var oldSignup struct {
-			ID int64 `bun:"id"`
-			PlayerID int64 `bun:"player_id"`
-			CharacterID int64 `bun:"character_id"`
-			IsWithdrawn bool `bun:"is_withdrawn"`
-		}
-		signupErr := tx.NewSelect().TableExpr("raid_signups").
-			Column("id", "player_id", "character_id", "is_withdrawn").
-			Where("raid_id = ?", req.RaidID).
-			Where("player_id = ?", req.TargetPlayerID).
-			Where("character_id = ?", req.TargetCharacterID).
-			Where("is_withdrawn = FALSE").
-			Limit(1).Scan(ctx, &oldSignup)
-		if signupErr != nil && !errors.Is(signupErr, sql.ErrNoRows) {
-			return signupErr
-		}
-		if signupErr == nil {
-			beforeSignup := oldSignup
-			if _, err := tx.NewUpdate().Table("raid_signups").
-				Set("is_withdrawn = TRUE").Set("updated_at = ?", now).
-				Where("id = ?", oldSignup.ID).Exec(ctx); err != nil {
-				return err
-			}
+		oldSignup, signupErr := activeReplacementSignup(ctx, tx, req.RaidID, req.TargetPlayerID, req.TargetCharacterID)
+		if signupErr != nil { return signupErr }
+		if oldSignup != nil {
+			beforeSignup := *oldSignup
+			if err := withdrawReplacementSignup(ctx, tx, oldSignup.ID, now); err != nil { return err }
 			oldSignup.IsWithdrawn = true
-			if err := audit.NewRepo(tx).Record(ctx, playerID, "raid_signup", oldSignup.ID, "replacement_withdraw", beforeSignup, oldSignup, "Spieler wurde im Raid durch einen Ersatz ersetzt"); err != nil {
-				return err
-			}
+			if err := audit.NewRepo(tx).Record(ctx, playerID, "raid_signup", oldSignup.ID, "replacement_withdraw", beforeSignup, oldSignup, "Spieler wurde im Raid durch einen Ersatz ersetzt"); err != nil { return err }
 		}
+
 		characterName := candidateChar.Name
 		className := candidateChar.Class
 		specName := req.CandidateSpec
@@ -578,9 +411,7 @@ func (s *RequestService) Respond(ctx context.Context, playerID, requestID int64,
 		req.Status = RequestAssigned
 		req.RespondedAt = &now
 		req.UpdatedAt = now
-		if _, err := tx.NewUpdate().Model(req).Column("status", "responded_at", "updated_at").WherePK().Exec(ctx); err != nil {
-			return err
-		}
+		if err := updateReplacementRequest(ctx, tx, req, "status", "responded_at", "updated_at"); err != nil { return err }
 		if err := audit.NewRepo(tx).Record(ctx, playerID, "raid_attendance", target.ID, "replacement_assigned", &targetBefore, target, "Ersatzplatz angenommen"); err != nil {
 			return err
 		}
@@ -635,9 +466,7 @@ func (s *RequestService) Decide(ctx context.Context, actorID, raidID, requestID 
 			before := *req
 			req.Status = RequestLeadDecision
 			req.UpdatedAt = s.now()
-			if _, err := tx.NewUpdate().Model(req).Column("status", "updated_at").WherePK().Exec(ctx); err != nil {
-				return err
-			}
+			if err := updateReplacementRequest(ctx, tx, req, "status", "updated_at"); err != nil { return err }
 			if err := requestAudit(ctx, tx, 0, "response_timeout", &before, req, "Fünf-Minuten-Antwortfrist abgelaufen"); err != nil {
 				return err
 			}
@@ -652,9 +481,7 @@ func (s *RequestService) Decide(ctx context.Context, actorID, raidID, requestID 
 			req.DecisionByPlayerID = &actorID
 			req.DecisionNote = "Raidlead hat die Ersatzanfrage beendet"
 			req.UpdatedAt = now
-			if _, err := tx.NewUpdate().Model(req).Column("status", "decision_by_player_id", "decision_note", "updated_at").WherePK().Exec(ctx); err != nil {
-				return err
-			}
+			if err := updateReplacementRequest(ctx, tx, req, "status", "decision_by_player_id", "decision_note", "updated_at"); err != nil { return err }
 			result = req
 			return requestAudit(ctx, tx, actorID, "lead_cancelled", &before, req, req.DecisionNote)
 		}
@@ -674,9 +501,7 @@ func (s *RequestService) Decide(ctx context.Context, actorID, raidID, requestID 
 		req.DecisionByPlayerID = &actorID
 		req.DecisionNote = "Nächster Ersatzkandidat angefragt"
 		req.UpdatedAt = now
-		if _, err := tx.NewUpdate().Model(req).Column("status", "decision_by_player_id", "decision_note", "updated_at").WherePK().Exec(ctx); err != nil {
-			return err
-		}
+		if err := updateReplacementRequest(ctx, tx, req, "status", "decision_by_player_id", "decision_note", "updated_at"); err != nil { return err }
 		if err := requestAudit(ctx, tx, actorID, "next_candidate_selected", &before, req, req.DecisionNote); err != nil {
 			return err
 		}
@@ -688,9 +513,7 @@ func (s *RequestService) Decide(ctx context.Context, actorID, raidID, requestID 
 			Status: RequestPending, RequestedAt: now, ExpiresAt: now.Add(RequestResponseWindow),
 			CreatedByPlayerID: actorID, CreatedAt: now, UpdatedAt: now,
 		}
-		if _, err := tx.NewInsert().Model(next).Exec(ctx); err != nil {
-			return err
-		}
+		if err := insertReplacementRequest(ctx, tx, next); err != nil { return err }
 		result = next
 		return requestAudit(ctx, tx, actorID, "next_candidate_requested", nil, next, "")
 	})
@@ -726,7 +549,7 @@ func (s *RequestService) AssignManual(ctx context.Context, actorID, raidID, targ
 		if err != nil || !candidateCharacter.Active || candidateCharacter.PlayerID != candidatePlayerID {
 			return ErrRequestInvalid
 		}
-		eligibleSpec, err := candidateHasSpec(ctx, tx, raidID, candidatePlayerID, candidateCharacterID, spec, candidateCharacter)
+		eligibleSpec, err := replacementCandidateHasSpec(ctx, tx, raidID, candidatePlayerID, candidateCharacterID, spec, candidateCharacter)
 		if err != nil {
 			return err
 		}
@@ -737,27 +560,15 @@ func (s *RequestService) AssignManual(ctx context.Context, actorID, raidID, targ
 		if !ok || role != target.Role {
 			return ErrRequestInvalid
 		}
-		alreadyInRaid, err := tx.NewSelect().TableExpr("raid_attendance").
-			Where("raid_id = ?", raidID).
-			Where("player_id = ?", candidatePlayerID).
-			Where("is_bench = FALSE").
-			Where("id <> ?", targetAttendanceID).
-			Count(ctx)
+		alreadyInRaid, err := replacementCandidateAlreadyRostered(ctx, tx, raidID, targetAttendanceID, candidatePlayerID)
 		if err != nil {
 			return err
 		}
 		if alreadyInRaid > 0 {
 			return ErrRequestConflict
 		}
-		var declined int
-		if err := tx.NewSelect().TableExpr("raid_absences").
-			ColumnExpr("COUNT(*)").
-			Where("raid_id = ?", raidID).
-			Where("player_id = ?", candidatePlayerID).
-			Where("status = ?", raidsignup.AbsenceDeclined).
-			Scan(ctx, &declined); err != nil {
-			return err
-		}
+		declined, err := replacementCandidateDeclined(ctx, tx, raidID, candidatePlayerID)
+		if err != nil { return err }
 		if declined > 0 {
 			return ErrRequestInvalid
 		}
@@ -770,13 +581,8 @@ func (s *RequestService) AssignManual(ctx context.Context, actorID, raidID, targ
 		}
 
 		// A manual assignment cannot bypass a live candidate response window.
-		activeRequests := make([]Request, 0)
-		if err := tx.NewSelect().Model(&activeRequests).
-			Where("target_attendance_id = ?", targetAttendanceID).
-			Where("status IN (?)", bun.In([]string{string(RequestPending), string(RequestLeadDecision)})).
-			Order("id ASC").Scan(ctx); err != nil {
-			return err
-		}
+		activeRequests, err := activeReplacementRequestsForSeat(ctx, tx, targetAttendanceID)
+		if err != nil { return err }
 		for i := range activeRequests {
 			request := &activeRequests[i]
 			if request.Status == RequestPending {
@@ -786,11 +592,7 @@ func (s *RequestService) AssignManual(ctx context.Context, actorID, raidID, targ
 				beforeExpiry := *request
 				request.Status = RequestLeadDecision
 				request.UpdatedAt = s.now()
-				if _, err := tx.NewUpdate().Model(request).
-					Column("status", "updated_at").
-					WherePK().Exec(ctx); err != nil {
-					return err
-				}
+				if err := updateReplacementRequest(ctx, tx, request, "status", "updated_at"); err != nil { return err }
 				if err := requestAudit(ctx, tx, 0, "response_timeout", &beforeExpiry, request, "Fünf-Minuten-Antwortfrist abgelaufen"); err != nil {
 					return err
 				}
@@ -800,57 +602,26 @@ func (s *RequestService) AssignManual(ctx context.Context, actorID, raidID, targ
 			request.DecisionByPlayerID = &actorID
 			request.DecisionNote = "Raidlead hat manuell einen Kandidaten ohne Website-Login übernommen"
 			request.UpdatedAt = s.now()
-			if _, err := tx.NewUpdate().Model(request).
-				Column("status", "decision_by_player_id", "decision_note", "updated_at").
-				WherePK().Exec(ctx); err != nil {
-				return err
-			}
+			if err := updateReplacementRequest(ctx, tx, request, "status", "decision_by_player_id", "decision_note", "updated_at"); err != nil { return err }
 			if err := requestAudit(ctx, tx, actorID, "lead_manual_assignment", &before, request, request.DecisionNote); err != nil {
 				return err
 			}
 		}
 
-		bench := make([]attendance.Attendance, 0)
-		if err := tx.NewSelect().Model(&bench).
-			Where("raid_id = ?", raidID).
-			Where("player_id = ?", candidatePlayerID).
-			Where("is_bench = TRUE").
-			Order("id ASC").Scan(ctx); err != nil {
-			return err
-		}
+		bench, err := replacementBenchRows(ctx, tx, raidID, candidatePlayerID)
+		if err != nil { return err }
 		targetBefore := *target
 		// Clear the bench row before roster duplicate validation in CorrectAttendance.
 		if err := removeCandidateBenchRows(ctx, tx, bench, actorID, "Ersatzbankeintrag bei manueller Platzübernahme entfernt"); err != nil {
 			return err
 		}
-		var oldSignup struct {
-			ID int64 `bun:"id"`
-			PlayerID int64 `bun:"player_id"`
-			CharacterID int64 `bun:"character_id"`
-			IsWithdrawn bool `bun:"is_withdrawn"`
-		}
-		signupErr := tx.NewSelect().TableExpr("raid_signups").
-			Column("id", "player_id", "character_id", "is_withdrawn").
-			Where("raid_id = ?", raidID).
-			Where("player_id = ?", target.PlayerID).
-			Where("character_id = ?", target.CharacterID).
-			Where("is_withdrawn = FALSE").
-			Limit(1).Scan(ctx, &oldSignup)
-		if signupErr != nil && !errors.Is(signupErr, sql.ErrNoRows) {
-			return signupErr
-		}
-		if signupErr == nil {
-			beforeSignup := oldSignup
-			if _, err := tx.NewUpdate().Table("raid_signups").
-				Set("is_withdrawn = TRUE").
-				Set("updated_at = ?", s.now()).
-				Where("id = ?", oldSignup.ID).Exec(ctx); err != nil {
-				return err
-			}
+		oldSignup, signupErr := activeReplacementSignup(ctx, tx, raidID, target.PlayerID, target.CharacterID)
+		if signupErr != nil { return signupErr }
+		if oldSignup != nil {
+			beforeSignup := *oldSignup
+			if err := withdrawReplacementSignup(ctx, tx, oldSignup.ID, s.now()); err != nil { return err }
 			oldSignup.IsWithdrawn = true
-			if err := audit.NewRepo(tx).Record(ctx, actorID, "raid_signup", oldSignup.ID, "replacement_withdraw", beforeSignup, oldSignup, "Spieler wurde manuell durch die Raidleitung ersetzt"); err != nil {
-				return err
-			}
+			if err := audit.NewRepo(tx).Record(ctx, actorID, "raid_signup", oldSignup.ID, "replacement_withdraw", beforeSignup, oldSignup, "Spieler wurde manuell durch die Raidleitung ersetzt"); err != nil { return err }
 		}
 
 		characterName := candidateCharacter.Name

@@ -118,7 +118,7 @@ func replacementCandidateDeclined(ctx context.Context, db bun.IDB, raidID, playe
 
 func replacementActiveRequestCount(ctx context.Context, db bun.IDB, attendanceID int64) (int64, error) {
 	return db.NewSelect().TableExpr("replacement_requests").Where("target_attendance_id = ?", attendanceID).
-		Where("status IN (?)", bun.In([]string{string(RequestPending), string(RequestLeadDecision)})).Count(ctx)
+		Where("status IN (?)", bun.List([]string{string(RequestPending), string(RequestLeadDecision)})).Count(ctx)
 }
 
 func insertReplacementRequest(ctx context.Context, db bun.IDB, row *Request) error {
@@ -216,7 +216,7 @@ func withdrawReplacementSignup(ctx context.Context, db bun.IDB, id int64, now ti
 func activeReplacementRequestsForSeat(ctx context.Context, db bun.IDB, attendanceID int64) ([]Request, error) {
 	rows := make([]Request, 0)
 	err := db.NewSelect().Model(&rows).Where("target_attendance_id = ?", attendanceID).
-		Where("status IN (?)", bun.In([]string{string(RequestPending), string(RequestLeadDecision)})).
+		Where("status IN (?)", bun.List([]string{string(RequestPending), string(RequestLeadDecision)})).
 		Order("id ASC").Scan(ctx)
 	return rows, err
 }
@@ -258,7 +258,7 @@ func replacementHistoryRows(ctx context.Context, db bun.IDB, ids []int64) ([]his
 	err := db.NewSelect().TableExpr("raid_attendance AS a").
 		ColumnExpr("a.player_id, COUNT(DISTINCT a.raid_id) AS appearances, MAX(r.completed_at) AS last_played_at").
 		Join("JOIN raids AS r ON r.id = a.raid_id").
-		Where("a.raid_id IN (?)", bun.In(ids)).Where("a.is_bench = FALSE").
+		Where("a.raid_id IN (?)", bun.List(ids)).Where("a.is_bench = FALSE").
 		Group("a.player_id").Scan(ctx, &rows)
 	return rows, err
 }

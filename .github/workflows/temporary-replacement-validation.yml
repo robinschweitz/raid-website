@@ -9,77 +9,107 @@ on:
       - internal/replacement/repo.go
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  validate:
+  quality:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout branch
-        uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          ref: feature/website-ersatzsuche
-          fetch-depth: 0
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
+          node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
-
-      - name: Install web dependencies
+      - name: Install frontend dependencies
         working-directory: web
         run: npm ci
-
-      - name: Frontend tests
+      - name: Audit frontend dependencies
         working-directory: web
-        run: npm test
-
-      - name: Frontend build and TypeScript
+        run: npm audit --omit=dev --audit-level=high
+      - name: Build frontend
         working-directory: web
         run: npm run build
-
-      - name: Frontend lint
+      - name: Lint frontend
         working-directory: web
         run: npm run lint
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
+      - name: Test frontend
+        working-directory: web
+        run: npm test
+      - name: Lint DESIGN.md
+        run: npx --yes @google/design.md@0.4.0 lint DESIGN.md
+      - name: Check host scripts
+        run: shellcheck -s sh deploy/bin/*
+      - name: Test backup restore environment
+        run: python3 -m unittest discover -s deploy -p 'test_*.py'
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.26.11'
-
-      - name: Format Go sources
-        run: gofmt -w cmd internal
-
-      - name: Commit gofmt changes
+          go-version: 1.26.11
+          cache: true
+      - name: Check Go toolchain
+        shell: bash
         run: |
-          if ! git diff --quiet; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add cmd internal
-            git commit -m "Run gofmt on Go sources"
-            git push origin HEAD:refs/heads/feature/website-ersatzsuche
-          fi
-
-      - name: Verify gofmt
-        run: |
-          files="$(gofmt -l cmd internal)"
-          if [ -n "$files" ]; then
-            echo "$files"
+          want="$(awk '/^toolchain /{print $2}' go.mod)"
+          have="$(go env GOVERSION)"
+          echo "go.mod toolchain: $want, CI Go: $have"
+          if ! printf '%s\\n%s\\n' "$want" "$have" | sort -V -C; then
+            echo "CI Go $have is older than the go.mod toolchain $want (SC-045)."
             exit 1
           fi
-
-      - name: Check Go modules
+      - name: Check Go formatting
+        shell: bash
+        run: |
+          unformatted="$(gofmt -l cmd internal)"
+          if [ -n "$unformatted" ]; then
+            printf 'Run gofmt -w cmd internal. Unformatted files:\\n%s\\n' "$unformatted"
+            exit 1
+          fi
+      - name: Check go mod tidy
         run: |
           go mod tidy
           git diff --exit-code -- go.mod go.sum
-
-      - name: Go vet
+      - name: Vet Go
         run: go vet ./...
-
-      - name: Go build
+      - name: Install golangci-lint
+        run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
+      - name: Lint Go
+        run: $(go env GOPATH)/bin/golangci-lint run
+      - name: Build Go
         run: go build ./...
-
-      - name: Go tests
+      - name: Scan Go vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+      - name: Test Go
         run: go test ./...
+
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: 1.26.11
+          cache: false
+      - name: Install frontend dependencies
+        working-directory: web
+        run: npm ci
+      - name: Install Chromium headless shell
+        working-directory: web
+        run: npx playwright install --only-shell chromium
+      - name: Run end-to-end tests
+        working-directory: web
+        run: npm run e2e
+      - name: Upload report and screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-report
+          path: |
+            web/playwright-report
+            web/e2e-screenshots
+          retention-days: 14

@@ -439,6 +439,27 @@ All controls are native HTML elements (`button`, `input`, `select`, `textarea`, 
   implementation issue, built only from the components above, and reviewed through the
   screenshots in the pull request (Owner 2026-10-22, DQ-4).
 
+### Replacement search and request inbox (FR-13.15–13.21)
+
+The replacement search belongs directly below the raid roster on an active raid page. It is
+visible only when the viewer has effective Roster permission for that occurrence. Keep the
+candidate search clearly advisory: the form filters by role, class/spec and optional minimum
+GearScore, and the results explain whether they are an exact fit, a same-class alternative or
+a role-matched alternative. Show effect-group additions, fairness history and warnings without
+suggesting that the site has inspected live auras, talents or uptime.
+
+Candidate cards use the existing roster card language, with reasons and warnings grouped below
+the character and spec. The request action is explicit and distinct from search. An invitation
+shows its five-minute countdown and current state. Only after expiry may an authorized staff
+member choose the next candidate, cancel the request or use the manual assignment action.
+
+The authenticated player inbox is shown near the top of the signed-in layout. It uses a quiet
+green accent for an invitation, shows the raid, outgoing character, required role/spec and
+remaining response time, and offers two clear actions: "Annehmen" and "Ablehnen". The inbox
+must remain useful on mobile: requests stack vertically and actions wrap to full-width buttons.
+Use the shared ErrorMessage component for failures. No Discord account panel or external
+notification flow belongs to this website-only feature.
+
 ## Do's and Don'ts
 
 - Do show only stored data; show an explicit loading, empty or error state instead of a guess.

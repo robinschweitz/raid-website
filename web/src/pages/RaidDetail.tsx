@@ -7,6 +7,7 @@ import { Link } from '../router'
 import { RaidLootList } from '../components/RaidLootList'
 import { RaidBanner } from '../components/RaidBanner'
 import { RaidRosterBoard } from '../components/RaidRosterBoard'
+import { ReplacementSearchPanel } from '../components/ReplacementSearchPanel'
 import { RaidSignups } from '../components/RaidSignups'
 import { RaidLeadersEditor } from '../components/RaidLeadersEditor'
 import { atLeast, catalogModeLabels, catalogRaidSizes, type ArchiveResponse, type Absence, type Attendance, type AttendanceRole, type SignupOverview, type CatalogBoss, type CatalogItemDrop, type Character, type LootAward, type LootCatalog, type Player, type Raid, type RaidSeries, isDeclined } from '../types'
@@ -199,6 +200,8 @@ function RaidDetail({ raidID, initialView }: Props) {
   const isActiveRaid = !!raid && !raid.archived_at && (raid.status === 'PLANNED' || raid.status === 'OPEN')
   const editable = !!raid && (isActiveRaid || raid.status === 'COMPLETED')
   const canRoster = !!(mask & 1) && editable
+  // The replacement controls use the same occurrence-scoped Roster permission.
+  const canDecideReplacement = canRoster
   const canLoot = !!(mask & 4) && editable
   const canWrite = view === 'roster' ? canRoster : view === 'loot' ? canLoot : canRoster || canLoot
   const attNeedsReason = !!raid?.archived_at
@@ -1097,6 +1100,7 @@ function RaidDetail({ raidID, initialView }: Props) {
           </div>
         )}
         </RaidRosterBoard>
+        {canRoster && isActiveRaid && <ReplacementSearchPanel raidID={raidID} attendance={attendance} classSpecs={classSpecs} playerName={playerName} canDecide={canDecideReplacement} />}
         <p className="muted setup-caption">Gespeicherte Aufstellung dieses Raids. Die Ersatzbank folgt derselben EP-Regel.</p>
         {raid.status !== 'CANCELLED' && <ShadowmourneRaidCard raidID={raidID} rosterKey={attendance.map((row) => row.character_id).join(',')} />}
         {canManage && attendance.length > 0 && <AddonInviteExport raidID={raidID} rosterKey={attendance.map((row) => `${row.id}:${row.character_id}:${row.is_bench}`).join(',')} />}

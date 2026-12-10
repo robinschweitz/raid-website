@@ -25,6 +25,7 @@ import (
 	"raid-website/internal/raidsignup"
 	"raid-website/internal/recruitment"
 	"raid-website/internal/registration"
+	"raid-website/internal/replacement"
 	"raid-website/internal/roster"
 	"raid-website/internal/shadowmourne"
 	"raid-website/internal/validation"
@@ -33,30 +34,31 @@ import (
 
 // Deps holds the dependencies shared by the v1 HTTP handlers.
 type Deps struct {
-	DB                *bun.DB
-	Auth              *auth.Service
-	CookieSecure      bool
-	TrustProxyHeaders bool
-	PublicOrigin      string
-	Players           *player.Repo
-	Characters        *character.Repo
-	Raids             *raid.Repo
-	RaidSeries        *raidseries.Repo
-	Attendance        *attendance.Repo
-	Loot              *loot.Service
-	LootRepo          *loot.Repo
-	Points            *enhancepoints.Repo
-	Polls             *poll.Repo
-	Roster            *roster.Repo
-	Audit             *audit.Repo
-	Completion        *raidcompletion.Service
-	Corrections       *raidcorrection.Service
-	Signups           *raidsignup.Service
-	Recruitment       *recruitment.Service
-	Shadowmourne      *shadowmourne.Service
-	Registration      *registration.Service
-	AccountMerge      *accountmerge.Service
-	Push              *push.Service
+	DB                  *bun.DB
+	Auth                *auth.Service
+	CookieSecure        bool
+	TrustProxyHeaders   bool
+	PublicOrigin        string
+	Players             *player.Repo
+	Characters          *character.Repo
+	Raids               *raid.Repo
+	RaidSeries          *raidseries.Repo
+	Attendance          *attendance.Repo
+	Loot                *loot.Service
+	LootRepo            *loot.Repo
+	Points              *enhancepoints.Repo
+	Polls               *poll.Repo
+	Roster              *roster.Repo
+	Audit               *audit.Repo
+	Completion          *raidcompletion.Service
+	Corrections         *raidcorrection.Service
+	Signups             *raidsignup.Service
+	Recruitment         *recruitment.Service
+	Shadowmourne        *shadowmourne.Service
+	Registration        *registration.Service
+	AccountMerge        *accountmerge.Service
+	Push                *push.Service
+	ReplacementRequests *replacement.RequestService
 }
 
 // API holds the dependencies shared by the v1 HTTP handlers.
@@ -154,6 +156,13 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/raid-series/{id}/plan", RequireRole(validation.RoleRaidassistent, a.planRaidSeries))
 
 	mux.HandleFunc("GET /api/v1/raids/{id}/attendance", a.listAttendance)
+	mux.HandleFunc("GET /api/v1/raids/{id}/attendance/replacement-candidates", RequireRole(validation.RoleRaidassistent, a.getReplacementCandidates))
+	mux.HandleFunc("POST /api/v1/raids/{id}/attendance/replacement-requests", RequireRole(validation.RoleRaidassistent, a.createReplacementRequest))
+	mux.HandleFunc("POST /api/v1/raids/{id}/attendance/replacement-manual", RequireRole(validation.RoleRaidassistent, a.assignManualReplacement))
+	mux.HandleFunc("GET /api/v1/raids/{id}/attendance/replacement-requests", RequireRole(validation.RoleRaidassistent, a.listReplacementRequests))
+	mux.HandleFunc("POST /api/v1/raids/{id}/attendance/replacement-requests/{requestID}/decision", RequireRole(validation.RoleRaidassistent, a.decideReplacementRequest))
+	mux.HandleFunc("GET /api/v1/replacement-requests/mine", RequireAuth(a.listMyReplacementRequests))
+	mux.HandleFunc("POST /api/v1/replacement-requests/{requestID}/respond", RequireAuth(a.respondReplacementRequest))
 	mux.HandleFunc("GET /api/v1/raids/{id}/recruitment-template", RequireRole(validation.RoleRaidassistent, a.getRecruitmentTemplate))
 	mux.HandleFunc("PUT /api/v1/raids/{id}/recruitment-template", RequireRole(validation.RoleRaidassistent, a.saveRecruitmentTemplate))
 	mux.HandleFunc("GET /api/v1/raids/{id}/signups", RequireAuth(a.getSignups))

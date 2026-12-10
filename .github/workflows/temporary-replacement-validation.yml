@@ -6,6 +6,7 @@ on:
       - feature/website-ersatzsuche
     paths:
       - .github/workflows/temporary-replacement-validation.yml
+      - internal/replacement/repo.go
 
 permissions:
   contents: write

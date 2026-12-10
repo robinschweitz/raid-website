@@ -31,6 +31,7 @@ import (
 	"raid-website/internal/raidsignup"
 	"raid-website/internal/recruitment"
 	"raid-website/internal/registration"
+	"raid-website/internal/replacement"
 	"raid-website/internal/roster"
 	"raid-website/internal/shadowmourne"
 	"raid-website/internal/statistics"
@@ -128,7 +129,8 @@ func New(db *bun.DB, opts Options) (http.Handler, error) {
 		Shadowmourne:      shadowmourne.NewService(shadowmourne.NewRepo(db), chars),
 		Registration:      registrationSvc,
 		AccountMerge:      accountmerge.NewService(accountmerge.NewRepo(db)),
-		Push:              pushSvc,
+		Push:                pushSvc,
+		ReplacementRequests: replacement.NewRequestService(db),
 	})
 
 	mux := http.NewServeMux()

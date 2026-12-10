@@ -19,7 +19,7 @@ The state machine is:
 - `DECLINED`: candidate declined;
 - `LEAD_DECISION`: the five-minute deadline passed; candidate responses are rejected;
 - `CANCELLED`: the staff member with effective Roster permission for the exact raid ended an expired request;
-- `SUPERSEDED`: the assigned raid lead or an ADMIN chose the next candidate, creating a new five-minute request for the same seat.
+- `SUPERSEDED`: a staff member with effective `raidpermission.Roster` permission for the exact raid chose the next candidate, creating a new five-minute request for the same seat.
 
 Every read of the request list/inbox and every response re-checks expiry. A pending request past its deadline is transitioned to `LEAD_DECISION`. No client-side timer is trusted for authorization.
 

@@ -293,7 +293,7 @@ func (s *RequestService) ListMine(ctx context.Context, playerID int64) ([]Reques
 	return listMyReplacementRequests(ctx, s.db, playerID)
 }
 
-// // removeCandidateBenchRows removes the invited replacement's old bench rows before
+// removeCandidateBenchRows removes the invited replacement's old bench rows before
 // CorrectAttendance runs its duplicate-roster validation. The caller's transaction
 // keeps the bench cleanup and the final seat transfer atomic.
 func removeCandidateBenchRows(ctx context.Context, tx bun.IDB, rows []attendance.Attendance, actorID int64, reason string) error {
@@ -304,7 +304,7 @@ func removeCandidateBenchRows(ctx context.Context, tx bun.IDB, rows []attendance
 	return nil
 }
 
-// // Respond allows only the invited player to answer. Acceptance revalidates the
+// Respond allows only the invited player to answer. Acceptance revalidates the
 // seat and candidate, then uses raidcorrection inside the same transaction to
 // transfer the seat, remove the candidate's bench row and close the request.
 func (s *RequestService) Respond(ctx context.Context, playerID, requestID int64, accept bool) (*Request, error) {
@@ -458,7 +458,7 @@ func (s *RequestService) Decide(ctx context.Context, actorID, raidID, requestID 
 		if err := s.canDecide(ctx, tx, actorID, raidID); err != nil {
 			return err
 		}
-		req, err := loadRequest(ctx, tx, requestID)
+		req, err := loadReplacementRequest(ctx, tx, requestID)
 		if err != nil || req.RaidID != raidID {
 			return ErrRequestNotFound
 		}
@@ -521,8 +521,8 @@ func (s *RequestService) Decide(ctx context.Context, actorID, raidID, requestID 
 }
 
 // AssignManual is the fallback for directory candidates without an active website
-// login. Only the raidlead/admin can perform it, and it cannot bypass a live
-// candidate response window. The same seat, loot, signup and audit safeguards apply.
+// login. The caller must have effective Roster permission for this raid, and the
+// operation cannot bypass a live candidate response window. The same seat, loot, signup and audit safeguards apply.
 func (s *RequestService) AssignManual(ctx context.Context, actorID, raidID, targetAttendanceID, candidatePlayerID, candidateCharacterID int64, spec string) (*attendance.Attendance, error) {
 	var assigned *attendance.Attendance
 	err := s.transaction(ctx, func(ctx context.Context, tx bun.Tx) error {

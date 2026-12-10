@@ -102,7 +102,7 @@ func replacementCandidateHasSpec(ctx context.Context, db bun.IDB, raidID, player
 	return false, nil
 }
 
-func replacementCandidateAlreadyRostered(ctx context.Context, db bun.IDB, raidID, targetAttendanceID, playerID int64) (int, error) {
+func replacementCandidateAlreadyRostered(ctx context.Context, db bun.IDB, raidID, targetAttendanceID, playerID int64) (int64, error) {
 	return db.NewSelect().TableExpr("raid_attendance").Where("raid_id = ?", raidID).
 		Where("player_id = ?", playerID).Where("is_bench = FALSE").
 		Where("id <> ?", targetAttendanceID).Count(ctx)
@@ -116,7 +116,7 @@ func replacementCandidateDeclined(ctx context.Context, db bun.IDB, raidID, playe
 	return count, err
 }
 
-func replacementActiveRequestCount(ctx context.Context, db bun.IDB, attendanceID int64) (int, error) {
+func replacementActiveRequestCount(ctx context.Context, db bun.IDB, attendanceID int64) (int64, error) {
 	return db.NewSelect().TableExpr("replacement_requests").Where("target_attendance_id = ?", attendanceID).
 		Where("status IN (?)", bun.In([]string{string(RequestPending), string(RequestLeadDecision)})).Count(ctx)
 }

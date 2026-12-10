@@ -168,6 +168,7 @@ and similar notes say which specified parts the code does not have yet. All rows
 | `raidsignup` | Signup availability, choices, acceptance, absences | Deadline, ownership, one accepted character | signups, absences | FR-12 | SUPPORTED |
 | `attendance` | Roster rows with per-raid snapshots | Snapshot completeness | raid attendance | FR-13.2–13.4 | SUPPORTED |
 | `raidcorrection` | Roster and loot writes, corrections, withdrawal, quick-add, manual unclaimed loot with its kill | Raid-state rules, archived reason, EP eligibility delta, retry receipts | quick-add receipts (coordinator otherwise) | FR-13, FR-14.8–14.10, FR-16.5–16.6, FR-29.5 | SUPPORTED |
+| `replacement` | Staged candidate recommendations, fairness/effect enrichment, persisted replacement request lifecycle and atomic seat transfer | Per-occurrence Roster permission, five-minute candidate response, server-side revalidation, transactional roster and signup changes, audit | replacement requests | FR-13.15–13.21 | PARTIALLY DEFINED (ADRs 128/129 proposed) |
 | `loot` | Loot awards, methods, enhanced cost, lock auto-award, token derivation | Roster recipient, request-ID idempotency, cost formula | loot awards | FR-14, FR-18 | SUPPORTED |
 | `unclaimedloot` | Items that went to nobody | No player effect | unclaimed loot | FR-15 | SUPPORTED |
 | `enhancepoints` | EP pools, EP ledger, balances per pool, item locks | 150-EP lock threshold per pool, competing locks, ownership, unique pool names | EP pools, EP transactions, item locks | FR-16, FR-17 | SUPPORTED |
@@ -203,6 +204,14 @@ and similar notes say which specified parts the code does not have yet. All rows
 5. **Addon exchange.** Website → invite text → person pastes it into RaidLedger. RaidLedger →
    roster or loot text → person pastes it into the website → preview (no writes) → apply through
    the ordinary roster and loot paths (FR-20). Wishlist: website → WL2 text → RaidWishlist.
+
+6. **Find and assign a replacement.** The raid page requests staged candidates through the
+   read-only replacement search. A chosen candidate gets a persisted five-minute invitation.
+   Acceptance revalidates the candidate and, in one transaction, moves the attendance seat,
+   withdraws the outgoing signup, removes stale bench links, and records the audit event. A
+   timeout leaves the seat unchanged until a staff member with effective Roster permission
+   for that exact raid chooses the next candidate, cancels, or performs an allowed manual
+   assignment. Admin actions require the configured second factor (FR-13.15–13.21).
 
 ### Trust boundaries
 

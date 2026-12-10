@@ -1,0 +1,79 @@
+name: Temporary replacement validation
+
+on:
+  push:
+    branches:
+      - feature/website-ersatzsuche
+    paths:
+      - .github/workflows/temporary-replacement-validation.yml
+
+permissions:
+  contents: write
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/website-ersatzsuche
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+
+      - name: Format Go sources
+        run: gofmt -w cmd internal
+
+      - name: Commit gofmt changes
+        run: |
+          if ! git diff --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add cmd internal
+            git commit -m "Run gofmt on Go sources"
+            git push origin HEAD:refs/heads/feature/website-ersatzsuche
+          fi
+
+      - name: Verify gofmt
+        run: |
+          files="$(gofmt -l cmd internal)"
+          if [ -n "$files" ]; then
+            echo "$files"
+            exit 1
+          fi
+
+      - name: Go vet
+        run: go vet ./internal/replacement ./internal/httpapi ./internal/httpapi/v1
+
+      - name: Go build
+        run: go build ./cmd/server
+
+      - name: Go tests
+        run: go test ./internal/replacement ./internal/httpapi ./internal/httpapi/v1
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Frontend tests
+        working-directory: web
+        run: npm test
+
+      - name: Frontend build and TypeScript
+        working-directory: web
+        run: npm run build
+
+      - name: Frontend lint
+        working-directory: web
+        run: npm run lint

@@ -8,6 +8,7 @@ import { LoginPage } from './pages/Login'
 import { DashboardPage } from './pages/Dashboard'
 import { RaidDetailPage } from './pages/RaidDetail'
 import { PlayersPage } from './pages/Players'
+import { PermissionsPage } from './pages/Permissions'
 import { PlayerDetailPage } from './pages/PlayerDetail'
 import { CharacterDetailPage } from './pages/CharacterDetail'
 import { RosterPage } from './pages/Roster'
@@ -71,6 +72,7 @@ function Routes() {
     return <RosterPage />
   }
   if (parts[0] === 'raid-series') return <RaidSeriesPage />
+  if (parts[0] === 'berechtigungen') return player?.role === 'ADMIN' && !supportSession() ? <PermissionsPage /> : <p>Nur Admins können Berechtigungen verwalten.</p>
   if (parts[0] === 'statistics') return <StatisticsPage />
   if (parts[0] === 'punkte') return <PointsPage />
   if (parts[0] === 'loot-catalog') return <LootCatalogPage />
@@ -131,6 +133,7 @@ function Layout() {
             <Link className={path.startsWith('/players') ? 'nav-link admin-nav active' : 'nav-link admin-nav'} to="/players"><NavIcon name="players" />Spieler</Link>
           </>}
           {player && atLeast(player.role, 'ADMIN') && <>
+            {!supportSession() && <Link className={path === '/berechtigungen' ? 'nav-link admin-nav active' : 'nav-link admin-nav'} to="/berechtigungen"><NavIcon name="settings" />Berechtigungen</Link>}
             <Link className={path === '/roster' ? 'nav-link admin-nav active' : 'nav-link admin-nav'} to="/roster"><NavIcon name="settings" />Gildenkonfiguration</Link>
             <Link className={path === '/raid-series' ? 'nav-link admin-nav active' : 'nav-link admin-nav'} to="/raid-series"><NavIcon name="series" />Raidserien</Link>
             <Link className={path === '/registration-requests' ? 'nav-link admin-nav active' : 'nav-link admin-nav'} to="/registration-requests"><NavIcon name="players" />Registrierung</Link>
@@ -167,6 +170,7 @@ function Layout() {
         {player && atLeast(player.role, 'MEMBER') && <Link className={path === '/wishlist' ? 'active' : ''} to="/wishlist"><NavIcon name="heart" />Wunschliste</Link>}
         {player && atLeast(player.role, 'RAIDASSISTENT') && <Link className={path.startsWith('/players') ? 'active' : ''} to="/players"><NavIcon name="players" />Spieler</Link>}
         <Link className={path === '/anleitung' ? 'active' : ''} to="/anleitung"><NavIcon name="info" />Hilfe</Link>
+        {player?.role === 'ADMIN' && !supportSession() && <Link className={path === '/berechtigungen' ? 'active' : ''} to="/berechtigungen"><NavIcon name="settings" />Berechtigungen</Link>}
       </nav>
     </div>
   )

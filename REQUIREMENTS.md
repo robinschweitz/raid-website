@@ -39,7 +39,12 @@ implemented yet when it differs from the code.
 
 - **FR-1.11** An ADMIN MUST be able to restrict individual RAIDASSISTENT and RAIDLEADER accounts by raid scope and action: signups and roster, reading absence notes, loot and EP, and planning and completion. Existing accounts MUST retain their current access until configured. The server MUST enforce the effective rights. (Owner 2026-11-19; #246, ADR 122)
 - **FR-1.12** The permission manager MUST show the effective rights and their source both by player and by raid. The raid's own leader list takes precedence over the series' inherited leaders for that occurrence. (Owner 2026-11-19; #246)
+- An ADMIN MUST be able to compare and edit the scope and allowed tasks of active raid staff centrally, without opening a raid, and inspect permissions and substitutes for a selected raid from the same page. (FR-1.12; Owner 2026-11-20)
+- The same page MUST let an ADMIN inspect and change the ordered leaders of a raid series for newly created occurrences (FR-9.1, FR-10.17).
 - **FR-1.13** An ADMIN manages all assignments. A RAIDLEADER assigned to a raid MAY designate a substitute for that occurrence only and MUST NOT delegate permissions they do not hold there. (Owner 2026-11-19; #246; recipient eligibility: OQ-16)
+
+- **FR-1.14** The central series view MUST show and edit the per-task series exceptions decided in OQ-17. The server MUST apply them to occurrence checks, series planning and the ceiling for delegated actions, and audit changes. Removing an exception MUST restore inheritance.
+- **FR-1.15** Raid staff operations MUST be separately assignable rather than requiring an entire task group. The existing scope, series exceptions and occurrence delegation apply to individual actions. Existing grants MUST neither broaden nor narrow during migration: each former group becomes exactly the actions whose operations it guarded (signups and roster; absence notes; loot and EP, including kills, unclaimed loot, withdrawn-loot restore and raid wishlists; planning and completion, including the recruitment template and raid leaders). The UI groups the actions under these four headings. (Owner 2026-11-26 and 2026-12-13; ADR 130)
 
 ### 2. Authentication and sessions
 
@@ -435,7 +440,8 @@ The owner's question and review passes on 2026-10-22, 2026-10-23, and 2026-10-24
 the requirements marked "Owner 2026-10-22". NFR-2.4 (delete the pre-migration-066 backup) is
 done and was removed. IDs are not reused.
 
-None open.
+- **OQ-17 (resolved)** For active raid staff, an ADMIN may explicitly allow or deny individual tasks per series, overriding the account default in either direction (FR-1.14, ADR 124; Owner 2026-11-20).
+- **OQ-18** Which currently ADMIN-only account and security operations may be delegated, to which roles? Until decided the existing ADMIN/MFA restrictions apply.
 
 ### Resolved (2026-10-22)
 

@@ -73,22 +73,15 @@ func checkRaidAction(w http.ResponseWriter, r *http.Request) bool {
 			permissionError(w, err)
 			return false
 		}
-		return requireOccurrence(w, r, raid, rp.LootEP)
+		return requireOccurrence(w, r, raid, rp.RemoveUnclaimed)
 	}
 	if path == "/api/v1/raid-series/{id}/plan" {
 		return requireSeries(w, r, repo, p.ID, id)
 	}
 	suffix := strings.TrimPrefix(path, prefix)
 	group, _, _ := strings.Cut(strings.TrimPrefix(suffix, "/"), "/")
-	var action rp.Actions
-	switch group {
-	case "signups", "attendance", "quick-add", "shadowmourne", "addon-roster-import":
-		action = rp.Roster
-	case "kills", "loot", "unclaimed-loot", "wishlist", "addon-loot-import":
-		action = rp.LootEP
-	case "", "archive", "archive-preview", "cancel", "uncancel", "recruitment-template", "leaders":
-		action = rp.Planning
-	case "substitutes", "permissions":
+	action := raidOperations[r.Method+" "+suffix]
+	if group == "permissions" {
 		return true // these handlers check the grantor/target directly
 	}
 	if group == "leaders" {
@@ -110,34 +103,78 @@ func checkRaidAction(w http.ResponseWriter, r *http.Request) bool {
 			permissionError(w, err)
 			return false
 		}
-		if series != 0 && !requireSeries(w, r, repo, p.ID, series) {
-			return false
+		if series != 0 {
+			rights, err := repo.SeriesEffective(r.Context(), p.ID, series, p.Role)
+			if !checkMask(w, rights.Allowed, rp.WriteTemplate, err) {
+				return false
+			}
 		}
 	}
 	return requireOccurrence(w, r, id, action)
 }
+
+var raidOperations = map[string]rp.Actions{
+	"PATCH ": rp.Planning, "PUT /leaders": rp.SetLeaders, "POST /cancel": rp.CancelRaid, "POST /uncancel": rp.ReopenRaid, "GET /archive-preview": rp.PreviewArchive, "POST /archive": rp.ArchiveRaid,
+	"PUT /signups/availability": rp.SignupAvailability, "POST /signups/{signupID}/accept": rp.AcceptSignup, "POST /attendance": rp.AddAttendance, "PATCH /attendance/{recordID}": rp.EditAttendance, "DELETE /attendance/{recordID}": rp.RemoveAttendance, "POST /quick-add": rp.QuickAdd, "PUT /shadowmourne/{task}": rp.AssignTask, "POST /addon-roster-import/preview": rp.PreviewRoster, "POST /addon-roster-import": rp.ImportRoster,
+	"POST /loot": rp.LootEP, "PATCH /loot/{recordID}": rp.EditLoot, "POST /loot/{recordID}/withdraw": rp.WithdrawLoot, "POST /kills": rp.AddKill, "PATCH /kills/{killID}": rp.EditKill, "POST /kills/{killID}/remove": rp.RemoveKill, "POST /unclaimed-loot": rp.AddUnclaimed, "POST /addon-loot-import/preview": rp.PreviewLoot, "POST /addon-loot-import": rp.ImportLoot, "GET /wishlist": rp.ReadWishlist, "GET /recruitment-template": rp.ReadTemplate, "PUT /recruitment-template": rp.WriteTemplate,
+}
+
 func requireSeries(w http.ResponseWriter, r *http.Request, repo rp.Repo, actor, series int64) bool {
-	p, err := repo.Policy(r.Context(), actor)
-	if err != nil {
-		permissionError(w, err)
-		return false
-	}
-	if p == nil {
-		return true
-	}
-	own := false
-	if p.AssignedOnly && series > 0 {
-		own, err = repo.SeriesLeader(r.Context(), actor, series)
-	}
-	return checkMask(w, rp.Base(validation.RoleRaidleader, p, own).Allowed, rp.Planning, err)
+	p, _ := CurrentPlayer(r)
+	rights, err := repo.SeriesEffective(r.Context(), actor, series, p.Role)
+	return checkMask(w, rights.Allowed, rp.Planning, err)
 }
 
 func (a *API) registerRaidPermissions(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/raid-series/{id}/permissions", RequireRole(validation.RoleAdmin, a.seriesRules))
+	mux.HandleFunc("PUT /api/v1/raid-series/{id}/permissions/{playerID}", RequireRole(validation.RoleAdmin, a.setSeriesRule))
+	mux.HandleFunc("GET /api/v1/raid-permissions", RequireRole(validation.RoleAdmin, a.listRaidPolicies))
 	mux.HandleFunc("GET /api/v1/players/{id}/raid-permissions/overview", RequireRole(validation.RoleAdmin, a.playerRightsOverview))
 	mux.HandleFunc("GET /api/v1/players/{id}/raid-permissions", RequireRole(validation.RoleAdmin, a.playerPolicy))
 	mux.HandleFunc("PUT /api/v1/players/{id}/raid-permissions", RequireRole(validation.RoleAdmin, a.playerPolicy))
 	mux.HandleFunc("GET /api/v1/raids/{id}/permissions", RequireRole(validation.RoleRaidassistent, a.raidRights))
 	mux.HandleFunc("PUT /api/v1/raids/{id}/substitutes/{playerID}", RequireRole(validation.RoleRaidleader, a.setSubstitute))
+}
+
+func (a *API) seriesRules(w http.ResponseWriter, r *http.Request) {
+	series, ok := pathID(r, "id")
+	if !ok {
+		BadRequest(w, "Ungültige Serien-ID.")
+		return
+	}
+	rows, err := (rp.Repo{DB: a.DB}).SeriesRows(r.Context(), series)
+	if err != nil {
+		permissionError(w, err)
+		return
+	}
+	writeListJSON(w, rows)
+}
+func (a *API) setSeriesRule(w http.ResponseWriter, r *http.Request) {
+	series, ok := pathID(r, "id")
+	target, valid := pathID(r, "playerID")
+	var req struct {
+		Allow *rp.Actions `json:"allow"`
+		Deny  *rp.Actions `json:"deny"`
+	}
+	if !ok || !valid || DecodeJSON(r, &req) != nil || req.Allow == nil || req.Deny == nil {
+		BadRequest(w, "Vollständige Serienregel erforderlich.")
+		return
+	}
+	actor, _ := ActorID(r)
+	if err := (rp.Repo{DB: a.DB}).SetSeriesRule(r.Context(), actor, target, series, rp.SeriesRule{Allow: *req.Allow, Deny: *req.Deny}); err != nil {
+		permissionError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *API) listRaidPolicies(w http.ResponseWriter, r *http.Request) {
+	rows, err := (rp.Repo{DB: a.DB}).Policies(r.Context())
+	if err != nil {
+		permissionError(w, err)
+		return
+	}
+	writeListJSON(w, rows)
 }
 func (a *API) playerRightsOverview(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r, "id")

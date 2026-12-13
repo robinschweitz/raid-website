@@ -2,7 +2,7 @@ module raid-website
 
 go 1.26.0
 
-toolchain go1.26.11
+toolchain go1.26.12
 
 require (
 	github.com/go-webauthn/webauthn v0.18.2

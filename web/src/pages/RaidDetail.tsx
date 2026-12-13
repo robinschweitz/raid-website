@@ -201,7 +201,8 @@ function RaidDetail({ raidID, initialView }: Props) {
   const editable = !!raid && (isActiveRaid || raid.status === 'COMPLETED')
   const canRoster = !!(mask & 1) && editable
   // The replacement controls use the same occurrence-scoped Roster permission.
-  const canDecideReplacement = canRoster
+  const canReplace = !!(mask & (1 << 7)) && editable
+  const canDecideReplacement = canReplace
   const canLoot = !!(mask & 4) && editable
   const canWrite = view === 'roster' ? canRoster : view === 'loot' ? canLoot : canRoster || canLoot
   const attNeedsReason = !!raid?.archived_at
@@ -1100,7 +1101,7 @@ function RaidDetail({ raidID, initialView }: Props) {
           </div>
         )}
         </RaidRosterBoard>
-        {canRoster && isActiveRaid && <ReplacementSearchPanel raidID={raidID} attendance={attendance} classSpecs={classSpecs} playerName={playerName} canDecide={canDecideReplacement} />}
+        {canReplace && isActiveRaid && <ReplacementSearchPanel raidID={raidID} attendance={attendance} classSpecs={classSpecs} playerName={playerName} canDecide={canDecideReplacement} />}
         <p className="muted setup-caption">Gespeicherte Aufstellung dieses Raids. Die Ersatzbank folgt derselben EP-Regel.</p>
         {raid.status !== 'CANCELLED' && <ShadowmourneRaidCard raidID={raidID} rosterKey={attendance.map((row) => row.character_id).join(',')} />}
         {canManage && attendance.length > 0 && <AddonInviteExport raidID={raidID} rosterKey={attendance.map((row) => `${row.id}:${row.character_id}:${row.is_bench}`).join(',')} />}

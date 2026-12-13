@@ -44,7 +44,7 @@ const (
 )
 
 // The former task groups, as the actions whose routes each of them guarded
-// before ADR 125. Migration 093 uses the same values.
+// before ADR 130. Migration 093 uses the same values.
 const (
 	GroupRoster = Roster | RevokeAbsence | SignupAvailability | AcceptSignup | AddAttendance |
 		EditAttendance | RemoveAttendance | QuickAdd | AssignTask | PreviewRoster | ImportRoster

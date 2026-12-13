@@ -44,7 +44,7 @@ implemented yet when it differs from the code.
 - **FR-1.13** An ADMIN manages all assignments. A RAIDLEADER assigned to a raid MAY designate a substitute for that occurrence only and MUST NOT delegate permissions they do not hold there. (Owner 2026-11-19; #246; recipient eligibility: OQ-16)
 
 - **FR-1.14** The central series view MUST show and edit the per-task series exceptions decided in OQ-17. The server MUST apply them to occurrence checks, series planning and the ceiling for delegated actions, and audit changes. Removing an exception MUST restore inheritance.
-- **FR-1.15** Raid staff operations MUST be separately assignable rather than requiring an entire task group. The existing scope, series exceptions and occurrence delegation apply to individual actions. Existing grants must not broaden during migration. (Owner 2026-11-26; ADR 125)
+- **FR-1.15** Raid staff operations MUST be separately assignable rather than requiring an entire task group. The existing scope, series exceptions and occurrence delegation apply to individual actions. Existing grants MUST neither broaden nor narrow during migration: each former group becomes exactly the actions whose operations it guarded (signups and roster; absence notes; loot and EP, including kills, unclaimed loot, withdrawn-loot restore and raid wishlists; planning and completion, including the recruitment template and raid leaders). The UI groups the actions under these four headings. (Owner 2026-11-26 and 2026-12-13; ADR 130)
 
 ### 2. Authentication and sessions
 

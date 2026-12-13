@@ -13,7 +13,7 @@ import (
 )
 
 // The former groups split into disjoint action sets that cover every action,
-// and migration 093 uses exactly these numbers (FR-1.15, ADR 125).
+// and migration 093 uses exactly these numbers (FR-1.15, ADR 130).
 func TestFormerGroupsCoverEveryActionOnce(t *testing.T) {
 	groups := []rp.Actions{rp.GroupRoster, rp.GroupAbsenceNotes, rp.GroupLootEP, rp.GroupPlanning}
 	var union rp.Actions

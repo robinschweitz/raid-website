@@ -1,4 +1,4 @@
-// Individually assignable raid staff actions (FR-1.15, ADR 125), grouped under
+// Individually assignable raid staff actions (FR-1.15, ADR 130), grouped under
 // the former task groups. The bits match internal/raidpermission/policy.go.
 export type PermissionAction = readonly [bit: number, label: string]
 export type PermissionGroup = { label: string; mask: number; actions: readonly PermissionAction[] }

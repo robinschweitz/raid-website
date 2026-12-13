@@ -1,4 +1,4 @@
--- Raid staff rights become individual actions (FR-1.15, ADR 125). The four
+-- Raid staff rights become individual actions (FR-1.15, ADR 130). The four
 -- former groups keep their bits (1 roster, 2 absence notes, 4 loot and EP,
 -- 8 planning) for the action they still name. Each stored group grows by
 -- exactly the actions whose routes it guarded before, so no grant widens or

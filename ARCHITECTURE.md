@@ -352,3 +352,8 @@ Addon loot imports (#96) reserve the SQLite writer before a fresh preview/kill r
 - `raid_news` stores publication status and text; `raid_news_acknowledgements` stores per-player confirmation.
 - v1 endpoints read published posts and require raid-assistant role for management; signed-in actors acknowledge published important posts.
 - Dashboard loads news independently of raid data.
+
+### Raid staff permissions (ADR 122, 124, 130)
+- The `raidpermission` package owns `raid_permission_policies` (account ceiling and scope), `raid_substitutes` (one-occurrence delegation) and `series_permission_rules` (per-series allow and deny masks). All three store a bit mask of individual actions (`raidpermission.Actions`); migration 093 widened the columns and expanded the former four groups.
+- `RequireRole(RAIDASSISTENT)` calls `checkRaidAction` for non-Admins: the registered route pattern selects one action from `raidOperations`, and `Repo.Effective` resolves account policy, scope, series rule and substitution for the raid. Unmapped staff routes are denied.
+- Admin endpoints: `GET /api/v1/raid-permissions`, `GET`/`PUT /api/v1/players/{id}/raid-permissions`, `GET /api/v1/players/{id}/raid-permissions/overview`, `GET /api/v1/raid-series/{id}/permissions`, `PUT /api/v1/raid-series/{id}/permissions/{playerID}`; raid staff read `GET /api/v1/raids/{id}/permissions`, assigned leaders write `PUT /api/v1/raids/{id}/substitutes/{playerID}`.

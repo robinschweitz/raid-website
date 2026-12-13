@@ -51,7 +51,7 @@ test('replacement search uses the responsive icy roster design and release note'
   const release = read('release.ts')
   assert.ok(css.includes('.replacement-search'))
   assert.ok(css.includes('@media (max-width: 650px)'))
-  assert.ok(release.includes("appVersion = '1.0.104'"))
+  assert.ok(release.includes("appVersion = '1.0.105'"))
   assert.ok(release.includes('Intelligente Ersatzsuche und Ersatzanfragen'))
   assert.ok(!release.includes('Discord'))
 })

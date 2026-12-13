@@ -19,6 +19,7 @@ import { StatisticsPage } from './pages/Statistics'
 import { PointsPage } from './pages/Points'
 import { GuildCrest } from './components/GuildCrest'
 import { NavIcon } from './components/NavIcon'
+import { ReplacementRequestInbox } from './components/ReplacementRequestInbox'
 import { LootCatalogPage } from './pages/LootCatalog'
 import { RegistrationRequestsPage } from './pages/RegistrationRequests'
 import { ChangelogPage } from './pages/Changelog'
@@ -153,6 +154,7 @@ function Layout() {
       </header>
       {path !== '/kontosicherheit' && <MFAReminderBanner isSignedIn={player !== null} adminID={player?.role === 'ADMIN' ? player.id : undefined} path={path} />}
       <PWAInstall />
+      {player && <ReplacementRequestInbox />}
       <main id="main-content" className={path === '/' ? undefined : 'secondary-page'} tabIndex={-1}>
         {error && <ErrorMessage>{error}</ErrorMessage>}
         <Routes />

@@ -1,8 +1,19 @@
-export const appVersion = '1.0.104'
+export const appVersion = '1.0.105'
 
 export const changelog = [
   {
     version: appVersion,
+    title: 'Intelligente Ersatzsuche und Ersatzanfragen',
+    changes: [
+      'Die mehrstufige Ersatzsuche bewertet Rolle, Klasse/Spec, mögliche Buff- und Debuff-Ergänzungen sowie Einsätze in den letzten zehn vergleichbaren Raids.',
+      'Raidassistenten mit dem Recht „Aufstellung ergänzen“ für den jeweiligen Raid können Ersatzanfragen starten. Der Kandidat hat fünf Minuten zum Annehmen oder Ablehnen; nach Ablauf entscheidet berechtigtes Raidpersonal über den nächsten Kandidaten.',
+      'Spieler sehen offene Ersatzanfragen in der globalen Website-Inbox und können sie dort annehmen oder ablehnen.',
+      'Die manuelle Spielersuche berücksichtigt aktive Charaktere und registrierte Gäste. Spieler ohne Website-Login können nach Ablauf einer laufenden Anfrage nur durch berechtigtes Raidpersonal manuell übernommen werden.',
+      'Buff-/Debuff-Gruppen beschreiben mögliche Klassen-/Spec-Effekte und keine live geprüften Auren, Talente oder Begleiter.',
+    ],
+  },
+  {
+    version: '1.0.104',
     title: 'Berechtigungen zentral und einzeln verwalten',
     changes: [
       'Unter Administration → Berechtigungen vergleichen und bearbeiten Admins die Kontorechte des Raidteams. „Nach Raid“ zeigt die wirksamen Rechte und Vertretungen für einen Termin.',

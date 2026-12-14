@@ -86,26 +86,33 @@ func (r Repo) UnclaimedRaid(ctx context.Context, id int64) (int64, error) {
 	return raid, err
 }
 func (r Repo) Effective(ctx context.Context, id, raid int64, role validation.Role) (Effective, error) {
-	base, err := r.occurrenceBase(ctx, id, raid, role)
+	return EffectiveOn(ctx, r.DB, id, raid, role)
+}
+
+// EffectiveOn resolves the same policy, occurrence leader/substitute and series
+// exceptions as Repo.Effective, using the supplied transaction when necessary.
+// Replacement decisions must not bypass series allow/deny rules.
+func EffectiveOn(ctx context.Context, db bun.IDB, id, raid int64, role validation.Role) (Effective, error) {
+	base, err := occurrenceBaseOn(ctx, db, id, raid, role)
 	if err != nil || !eligible(role) {
 		return base, err
 	}
-	rule, err := occurrenceRule(ctx, r.DB, id, raid)
+	rule, err := occurrenceRule(ctx, db, id, raid)
 	return rule.apply(base), err
 }
 
-func (r Repo) occurrenceBase(ctx context.Context, id, raid int64, role validation.Role) (Effective, error) {
+func occurrenceBaseOn(ctx context.Context, db bun.IDB, id, raid int64, role validation.Role) (Effective, error) {
 	if role == validation.RoleAdmin || !role.AtLeast(validation.RoleRaidassistent) {
 		return Base(role, nil, false), nil
 	}
-	p, err := r.Policy(ctx, id)
+	p, err := policy(ctx, db, id)
 	if err != nil {
 		return Effective{}, err
 	}
 	if p == nil || !p.AssignedOnly {
 		return Base(role, p, false), nil
 	}
-	own, err := leader(ctx, r.DB, id, raid)
+	own, err := leader(ctx, db, id, raid)
 	if err != nil {
 		return Effective{}, err
 	}
@@ -115,19 +122,20 @@ func (r Repo) occurrenceBase(ctx context.Context, id, raid int64, role validatio
 	}
 	var from int64
 	var actions Actions
-	err = r.DB.QueryRowContext(ctx, "SELECT grantor_id,allowed FROM raid_substitutes WHERE player_id=? AND raid_id=?", id, raid).Scan(&from, &actions)
+	err = db.QueryRowContext(ctx, "SELECT grantor_id,allowed FROM raid_substitutes WHERE player_id=? AND raid_id=?", id, raid).Scan(&from, &actions)
 	if errors.Is(err, sql.ErrNoRows) {
 		return base, nil
 	}
 	if err != nil {
 		return Effective{}, err
 	}
-	authority, err := grantor(ctx, r.DB, from, raid)
+	authority, err := grantor(ctx, db, from, raid)
 	if err != nil {
 		return Effective{}, err
 	}
 	return Effective{Allowed: p.Allowed & actions & authority, Source: "substitute"}, nil
 }
+
 func grantor(ctx context.Context, db bun.IDB, id, raid int64) (Actions, error) {
 	role, err := staff(ctx, db, id)
 	if errors.Is(err, sql.ErrNoRows) {

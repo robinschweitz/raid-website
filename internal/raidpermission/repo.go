@@ -101,10 +101,6 @@ func EffectiveOn(ctx context.Context, db bun.IDB, id, raid int64, role validatio
 	return rule.apply(base), err
 }
 
-func (r Repo) occurrenceBase(ctx context.Context, id, raid int64, role validation.Role) (Effective, error) {
-	return occurrenceBaseOn(ctx, r.DB, id, raid, role)
-}
-
 func occurrenceBaseOn(ctx context.Context, db bun.IDB, id, raid int64, role validation.Role) (Effective, error) {
 	if role == validation.RoleAdmin || !role.AtLeast(validation.RoleRaidassistent) {
 		return Base(role, nil, false), nil

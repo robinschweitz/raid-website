@@ -418,6 +418,7 @@ All controls are native HTML elements (`button`, `input`, `select`, `textarea`, 
   control (FR-16.3, FR-16.4).
 - **Loot catalog:** read-only; catalog provenance and raw source variants are secondary detail,
   hidden from the ordinary item view (ADR 030).
+- **Player profile characters:** the "Charaktere" tab shows the character table first. "Charakter hinzufügen" and "Charakter beanspruchen" sit below it in collapsed disclosures, and the Admin-only duplicate merge sits in a collapsed "Verwaltung" disclosure; the table scrolls inside `.table-scroll` on narrow screens (#204).
 - **Copy box:** for addon exports, numbered steps and one "Export kopieren" button; if the
   clipboard is blocked, the text is shown selected for manual copying (ADR 081).
 

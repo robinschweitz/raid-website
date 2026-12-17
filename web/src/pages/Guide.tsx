@@ -239,7 +239,7 @@ export function GuidePage() {
     </Section>
 
     <Section id="ep" audience="mitglieder" title="EP, Item-Locks, Konto und Umfragen">
-      <p>Dein Profil öffnest du mit einem Klick auf deinen Namen oben rechts. Dort gibt es die Reiter <strong>EP</strong>, <strong>Loot</strong>, <strong>Charaktere</strong>, <strong>Item-Locks</strong> und <strong>Konto</strong>.</p>
+      <p>Dein Profil öffnest du mit einem Klick auf deinen Namen oben rechts. Dort gibt es die Reiter <strong>EP</strong>, <strong>Loot</strong>, <strong>Charaktere</strong>, <strong>Item-Locks</strong> und <strong>Konto</strong>. Im Reiter „Charaktere“ steht zuerst die Liste; „Charakter hinzufügen“, „Charakter beanspruchen“ und die Admin-Verwaltung sind darunter einklappbar.</p>
       <h3>EP (Enhance Points)</h3>
       <ul>
         <li>Wird ein Raid archiviert, bekommt jeder Teilnehmer <strong>ohne Main-Spec-Item EP</strong>, meist +10. Wie viele, legt die Raidserie fest; manche Raids geben keine EP.</li>

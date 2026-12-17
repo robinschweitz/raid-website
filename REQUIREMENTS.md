@@ -115,7 +115,7 @@ implemented yet when it differs from the code.
 - **FR-6.3** Character names MUST be changeable. The system MUST keep a name history. The system MUST NOT require globally unique character names. (ADR 013)
 - **FR-6.4** Interactive creation of a character MUST use a loaded Rising-Gods profile for name, class, and specs. (ADR 042)
 - **FR-6.5** The system MUST NOT link one Rising-Gods profile to two players. (ADR 042)
-- **FR-6.6** Only an ADMIN MUST be able to create or edit a live character outside raid quick-add, except the owner's own specs (FR-6.16) and own profile reload (FR-6.15). Edits MUST be audited and MUST write the name history. (ADR 032, 109)
+- **FR-6.6** Only an ADMIN MUST be able to create or edit a live character outside raid quick-add, except the owner's own specs and gear score (FR-6.16, FR-6.17) and own profile reload (FR-6.15). Edits MUST be audited and MUST write the name history. (ADR 032, 109)
 - **FR-6.7** An ADMIN MUST be able to move a character to another existing player. The move MUST also move the wishlist and the player reference of every roster row of that character, also in archived raids. (ADR 090, 091)
 - **FR-6.8** A character move MUST NOT move loot, EP transactions, item locks, or signups. (ADR 091)
 - **FR-6.9** A character move MUST be rejected when the target player already has the character in the same raid roster. (ADR 091)
@@ -126,6 +126,7 @@ implemented yet when it differs from the code.
 - **FR-6.14** An ADMIN MUST be able to reload the Rising-Gods profile data of a linked character at any time. (code; Owner 2026-10-22, review)
 - **FR-6.15** The owner of a linked character, MEMBER or higher, MUST be able to reload its Rising-Gods profile at most once per 7 days per character; an earlier attempt MUST give HTTP 409 `profile_reload_too_soon` and change nothing. Every reload, also by an ADMIN, MUST record its time and MUST be audited. (Owner 2026-11-03, ADR 109)
 - **FR-6.16** The owner of a character, MEMBER or higher, MUST be able to set its main spec and second spec to valid specs of its class; the second spec is optional and MUST differ from the main spec. The change MUST be audited. After the owner has set the specs, a profile reload (FR-6.14, FR-6.15) MUST keep them and update only name and gear score. (Owner 2026-11-03, ADR 109)
+- **FR-6.17** The owner of a character, MEMBER or higher, MUST be able to set its gear score, an integer from 0 to 10000, together with the specs of FR-6.16; omitted means unchanged, a value outside the range MUST be rejected with HTTP 422 `invalid_gear_score`, and nothing changes on any error. The system MUST remember that the value was set by hand. A profile reload (FR-6.14, FR-6.15) that finds a hand-set gear score differing from the profile's MUST answer 409 `gear_score_choice_required` with both values and MUST change nothing (no reload time, no audit entry) until the request names `keep` (keep the own value and its mark; name and the rest update) or `profile` (take the profile's value and clear the mark). Without a hand-set value, or with equal values, the reload works as before. (Owner 2026-12-17, ADR 132, #203)
 
 ### 7. Rising-Gods lookup
 

@@ -120,7 +120,7 @@ func TestReqAccount013_AC03(t *testing.T) {
 	if err := svc.characters.Create(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	got, err := svc.ReloadLinkedCharacter(ctx, admin.ID, c.ID)
+	got, err := svc.ReloadLinkedCharacter(ctx, admin.ID, c.ID, "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -239,7 +239,7 @@ export function GuidePage() {
     </Section>
 
     <Section id="ep" audience="mitglieder" title="EP, Item-Locks, Konto und Umfragen">
-      <p>Dein Profil öffnest du mit einem Klick auf deinen Namen oben rechts. Dort gibt es die Reiter <strong>EP</strong>, <strong>Loot</strong>, <strong>Charaktere</strong>, <strong>Item-Locks</strong> und <strong>Konto</strong>.</p>
+      <p>Dein Profil öffnest du mit einem Klick auf deinen Namen oben rechts. Dort gibt es die Reiter <strong>EP</strong>, <strong>Loot</strong>, <strong>Charaktere</strong>, <strong>Item-Locks</strong> und <strong>Konto</strong>. Im Reiter „Charaktere“ steht zuerst die Liste; „Charakter hinzufügen“, „Charakter beanspruchen“ und die Admin-Verwaltung sind darunter einklappbar.</p>
       <h3>EP (Enhance Points)</h3>
       <ul>
         <li>Wird ein Raid archiviert, bekommt jeder Teilnehmer <strong>ohne Main-Spec-Item EP</strong>, meist +10. Wie viele, legt die Raidserie fest; manche Raids geben keine EP.</li>
@@ -402,7 +402,7 @@ export function GuidePage() {
       <p>Ein alter Registrierungscode ist nicht wiederherstellbar. Unter „Details“ prüfst du Status und Gültigkeit. Stelle bei Verlust einen neuen Code aus, kopiere ihn zur Weitergabe und widerrufe den alten Code.</p>
       <Shot name="53-registrierung" caption="Verlauf: welcher Code welchem Spieler zugeordnet wurde" />
       <h3>Wer hat schon ein Konto?</h3>
-      <p>Für Support öffnest du im Spielerprofil den Reiter <strong>Konto</strong> und wählst <strong>Als Spieler ansehen</strong>. Der Balken zeigt das Zielkonto. Erst mit <strong>Als Spieler handeln</strong> kannst du Anmeldungen, Absagen, Wunschliste, Item-Locks oder die eigenen Charakterspecs bearbeiten. Abstimmungen, Kontosicherheit und Verwaltungsaktionen sind gesperrt. Mit <strong>Zurück zum Admin</strong> beendest du die Ansicht.</p>
+      <p>Für Support öffnest du im Spielerprofil den Reiter <strong>Konto</strong> und wählst <strong>Als Spieler ansehen</strong>. Der Balken zeigt das Zielkonto. Erst mit <strong>Als Spieler handeln</strong> kannst du Anmeldungen, Absagen, Wunschliste, Item-Locks oder die eigenen Charakterspecs und den GearScore bearbeiten. Abstimmungen, Kontosicherheit und Verwaltungsaktionen sind gesperrt. Mit <strong>Zurück zum Admin</strong> beendest du die Ansicht.</p>
       <p>Unter <strong>Spieler</strong> sehen Admins zu jedem Spieler seine <strong>Charaktere</strong>, das <strong>Konto</strong> und die <strong>Rolle</strong>. Oben steht, wie viele Spieler schon ein Konto haben. Wurde ein Charakter versehentlich dem falschen Spieler zugeordnet, öffne beim bisherigen Spieler den Reiter „Charaktere“, klicke beim Charakter auf <strong>Verschieben</strong> und wähle den richtigen Spieler. Die Raid-Aufstellungen zeigen danach den richtigen Spieler; Loot und EP bleiben unverändert.</p>
       <Shot name="52b-charakter-verschieben" caption="Charakter dem richtigen Spieler zuordnen" />
       <ul>

@@ -51,6 +51,7 @@ export interface Character {
   profile_reloaded_at?: string | null
   /** Set once the owner chose the specs; reloads keep them (FR-6.16). */
   specs_chosen_at?: string | null
+  gear_score_chosen_at?: string | null
   created_at: string
   updated_at: string
 }

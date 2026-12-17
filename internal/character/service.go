@@ -25,6 +25,7 @@ var (
 	ErrInvalidName        = errors.New("name cannot be empty")
 	ErrInvalidClass       = errors.New("unknown class")
 	ErrInvalidSpec        = errors.New("spec does not belong to the class")
+	ErrInvalidGearScore   = errors.New("gear score out of range")
 	ErrPlayerNotFound     = errors.New("target player not found")
 	ErrSameOwner          = errors.New("character already belongs to this player")
 	ErrAttendanceConflict = errors.New("target player already has this character in a raid roster")
@@ -147,9 +148,16 @@ func (s *Service) Correct(ctx context.Context, actorID, characterID int64, patch
 	return corrected, nil
 }
 
+// MaxGearScore is the highest gear score an owner may set by hand (FR-6.17).
+const MaxGearScore = 10000
+
 // SetOwnSpecs lets the owner (MEMBER and higher) choose main and second spec of
-// an own character (FR-6.16). Later profile reloads keep the choice.
-func (s *Service) SetOwnSpecs(ctx context.Context, actorID, characterID int64, mainSpec, secondSpec string) (*Character, error) {
+// an own character (FR-6.16) and, when gearScore is given, its gear score
+// (FR-6.17). Later profile reloads keep the specs; a differing gear score is asked about.
+func (s *Service) SetOwnSpecs(ctx context.Context, actorID, characterID int64, mainSpec, secondSpec string, gearScore *int) (*Character, error) {
+	if gearScore != nil && (*gearScore < 0 || *gearScore > MaxGearScore) {
+		return nil, ErrInvalidGearScore
+	}
 	mainSpec = strings.TrimSpace(mainSpec)
 	secondSpec = strings.TrimSpace(secondSpec)
 	var updated *Character
@@ -183,6 +191,10 @@ func (s *Service) SetOwnSpecs(ctx context.Context, actorID, characterID int64, m
 		c.MainSpec = mainSpec
 		c.SecondSpec = secondSpec
 		c.SpecsChosenAt = &now
+		if gearScore != nil {
+			c.GearScore = gearScore
+			c.GearScoreChosenAt = &now
+		}
 		c.UpdatedAt = now
 		after, err := json.Marshal(c)
 		if err != nil {

@@ -581,6 +581,8 @@ export interface AddonLootPreview {
   rows: AddonLootPreviewRow[]
   recipient_options: { character_id: number; character_name: string }[]
   warnings: string[]
+  is_completed: boolean
+  is_archived: boolean
 }
 
 export interface AddonRosterPreviewRow {

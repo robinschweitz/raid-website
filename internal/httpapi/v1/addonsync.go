@@ -6,6 +6,7 @@ import (
 
 	"raid-website/internal/addonsync"
 	"raid-website/internal/loot"
+	"raid-website/internal/raidcorrection"
 	"raid-website/internal/validation"
 )
 
@@ -38,6 +39,9 @@ type addonPreviewRequest struct {
 type addonLootImportRequest struct {
 	Payload    string                    `json:"payload"`
 	Selections []addonsync.LootSelection `json:"selections"`
+	// Reason is required for an archived raid (FR-26.5).
+	Reason             string `json:"reason"`
+	ConfirmEPShortfall bool   `json:"confirm_ep_shortfall"`
 }
 
 type addonRosterImportRequest struct {
@@ -94,7 +98,7 @@ func (h AddonSyncHandlers) applyLootImport(w http.ResponseWriter, r *http.Reques
 		BadRequest(w, "malformed json body")
 		return
 	}
-	results, err := h.AddonSync.ApplyLootImport(r.Context(), raidID, actor, req.Payload, req.Selections)
+	results, err := h.AddonSync.ApplyLootImport(r.Context(), raidID, actor, req.Payload, req.Selections, addonsync.LootImportOptions{Reason: req.Reason, ConfirmEPShortfall: req.ConfirmEPShortfall})
 	if err != nil {
 		writeAddonSyncError(w, err)
 		return
@@ -153,6 +157,14 @@ func (h AddonSyncHandlers) applyRosterImport(w http.ResponseWriter, r *http.Requ
 }
 
 func writeAddonSyncError(w http.ResponseWriter, err error) {
+	var shortfall *raidcorrection.ShortfallError
+	if errors.As(err, &shortfall) {
+		WriteJSON(w, http.StatusConflict, map[string]any{
+			"error": ErrorBody{Code: "ep_shortfall", Message: "Der Import würde mehr EP abziehen, als Spieler haben"},
+			"data":  map[string]any{"shortfalls": nonNil(shortfall.Shortfalls)},
+		})
+		return
+	}
 	var failure *addonsync.ImportFailure
 	if errors.As(err, &failure) {
 		status := http.StatusUnprocessableEntity
@@ -170,8 +182,10 @@ func writeAddonSyncError(w http.ResponseWriter, err error) {
 		WriteError(w, http.StatusNotFound, "not_found", "Raid nicht gefunden")
 	case errors.Is(err, addonsync.ErrInvalidPayload):
 		WriteError(w, http.StatusBadRequest, "invalid_addon_export", "Der Text ist kein passender Export von RaidLedger")
+	case errors.Is(err, raidcorrection.ErrReason):
+		WriteError(w, http.StatusBadRequest, "reason_required", "Bei archivierten Raids ist eine Begründung nötig.")
 	case errors.Is(err, addonsync.ErrRaidState):
-		WriteError(w, http.StatusConflict, "raid_state", "Addon-Daten können nur in geplante oder offene, nicht archivierte Raids importiert werden")
+		WriteError(w, http.StatusConflict, "raid_state", "Diese Addon-Daten passen nicht zum Raidstatus: Aufstellungen nur in geplante oder offene Raids, Loot auch in abgeschlossene Raids")
 	case errors.Is(err, loot.ErrCatalogContextRequired):
 		WriteError(w, http.StatusConflict, "catalog_context_required", "Raidinstanz und Raidgroesse muessen vor dem Lootimport konfiguriert werden")
 	default:

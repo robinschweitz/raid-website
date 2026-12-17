@@ -52,7 +52,9 @@ type addonPreview struct {
 		CharacterID   int64  `json:"character_id"`
 		CharacterName string `json:"character_name"`
 	} `json:"recipient_options"`
-	Warnings []string `json:"warnings"`
+	Warnings    []string `json:"warnings"`
+	IsCompleted bool     `json:"is_completed"`
+	IsArchived  bool     `json:"is_archived"`
 }
 
 type addonImportResult struct {
@@ -427,11 +429,10 @@ func TestAddonLootImportPermissionsAndRaidState(t *testing.T) {
 	if !bytes.Contains(result, []byte(`"code":"invalid_addon_export"`)) {
 		t.Fatalf("wrong code: %s", result)
 	}
+	// An archived, completed raid accepts the loot import (REQ-RAID-022) but
+	// still not the roster import (FR-20.5).
 	f.archiveHistory()
-	result = f.request(http.MethodPost, "/addon-loot-import/preview", map[string]any{"payload": payload}, http.StatusConflict)
-	if !bytes.Contains(result, []byte(`"code":"raid_state"`)) {
-		t.Fatalf("wrong code: %s", result)
-	}
+	f.request(http.MethodPost, "/addon-loot-import/preview", map[string]any{"payload": payload}, http.StatusOK)
 }
 
 func TestAddonLootReimportAfterTradeKeepsTheAward(t *testing.T) {

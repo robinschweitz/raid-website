@@ -333,6 +333,8 @@ None open. The owner resolved AQ-1 to AQ-8 on 2026-10-22; the answers are in the
 - **AQ-7** Visitor search counter in memory.
 - **AQ-8** `go mod tidy`, delete `internal/logger` (DR-11, DR-12).
 
+The loot import also accepts completed raids, archived or not (ADR 131): `POST /api/v1/raids/{id}/addon-loot-import` takes `reason` (required when archived) and `confirm_ep_shortfall`; `raidcorrection.WithShortfallCollector` gathers the limited EP corrections of all lines, and without confirmation the import rolls back with `409 ep_shortfall`. The preview reports `is_completed` and `is_archived`.
+
 Addon loot imports (#96) reserve the SQLite writer before a fresh preview/kill read. The addon coordinator binds every repository and both loot services to the same transaction, so selected awards, unclaimed entries, kills, lock changes, EP and audit writes commit together or roll back together.
 
 ### EP pools and award per series (ADR 113)

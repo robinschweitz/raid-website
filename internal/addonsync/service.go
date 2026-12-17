@@ -27,7 +27,9 @@ import (
 var (
 	// ErrRaidNotFound means the raid in the URL does not exist.
 	ErrRaidNotFound = errors.New("raid not found")
-	// ErrRaidState means addon exports can only be imported into planned or open
+	// ErrRaidState means the raid does not accept this addon import: rosters go
+	// only into planned or open, unarchived raids; loot also into completed
+	// raids, archived or not (FR-20.3, ADR 131).
 	// raids that are not archived; archived raids use ordinary corrections.
 	ErrRaidState = errors.New("raid does not accept addon imports")
 )
@@ -141,6 +143,10 @@ type LootPreview struct {
 	Rows             []LootPreviewRow  `json:"rows"`
 	RecipientOptions []RecipientOption `json:"recipient_options"`
 	Warnings         []string          `json:"warnings"`
+	// IsCompleted raids book only the EP eligibility change of each award
+	// (FR-16.5); IsArchived raids need a reason for the apply (FR-26.5).
+	IsCompleted bool `json:"is_completed"`
+	IsArchived  bool `json:"is_archived"`
 }
 
 // RecipientOption is a roster character staff may pick as the real winner,
@@ -195,7 +201,8 @@ func (s *Service) PreviewLootImport(ctx context.Context, raidID int64, text stri
 	if err != nil {
 		return nil, err
 	}
-	preview := &LootPreview{MissingKills: []BossDifficulty{}, RaidID: rd.ID, HeaderRaidID: export.RaidID, Recorder: export.Recorder, Rows: []LootPreviewRow{}, RecipientOptions: resolver.recipientOptions(), Warnings: []string{}}
+	preview := &LootPreview{MissingKills: []BossDifficulty{}, RaidID: rd.ID, HeaderRaidID: export.RaidID, Recorder: export.Recorder, Rows: []LootPreviewRow{}, RecipientOptions: resolver.recipientOptions(), Warnings: []string{},
+		IsCompleted: rd.Status == validation.RaidStatusCompleted, IsArchived: rd.ArchivedAt != nil}
 	if export.RaidID != rd.ID {
 		preview.Warnings = append(preview.Warnings, fmt.Sprintf("Der Export wurde für Raid #%d aufgezeichnet, nicht für diesen Raid (#%d).", export.RaidID, rd.ID))
 	}
@@ -258,17 +265,36 @@ type LootImportResult struct {
 	Message       string `json:"message"`
 }
 
+// LootImportOptions carries the staff decisions that apply to the whole import.
+type LootImportOptions struct {
+	// Reason is required for an archived raid and stored on every award, kill,
+	// unclaimed entry and EP correction of the import (FR-26.5).
+	Reason string
+	// ConfirmEPShortfall saves EP corrections that the zero floor limits
+	// (FR-16.6) after staff saw the warning (FR-16.8).
+	ConfirmEPShortfall bool
+}
+
 // ApplyLootImport records the selected lines through the ordinary loot path,
-// so catalog validation, roster checks, item locks and Enhanced costs apply
-// exactly as for a manual entry. Every selected line and its kill share one
-// transaction; any failed line rolls the entire import back.
-func (s *Service) ApplyLootImport(ctx context.Context, raidID, actorID int64, text string, selections []LootSelection) ([]LootImportResult, error) {
+// so catalog validation, roster checks, item locks, Enhanced costs and, for a
+// completed raid, the EP eligibility correction apply exactly as for a manual
+// entry. Every selected line and its kill share one transaction; any failed
+// line, or an unconfirmed EP shortfall, rolls the entire import back.
+func (s *Service) ApplyLootImport(ctx context.Context, raidID, actorID int64, text string, selections []LootSelection, options LootImportOptions) ([]LootImportResult, error) {
 	var results []LootImportResult
+	collector := &raidcorrection.ShortfallCollector{}
+	ctx = raidcorrection.WithShortfallCollector(ctx, collector)
 	err := s.repo.InTransaction(ctx, func(tx bun.Tx) error {
 		bound := s.withTx(tx)
 		var err error
-		results, err = bound.applyLootImport(ctx, raidID, actorID, text, selections)
-		return err
+		results, err = bound.applyLootImport(ctx, raidID, actorID, text, selections, strings.TrimSpace(options.Reason))
+		if err != nil {
+			return err
+		}
+		if len(collector.Shortfalls) > 0 && !options.ConfirmEPShortfall {
+			return &raidcorrection.ShortfallError{Shortfalls: collector.Shortfalls}
+		}
+		return nil
 	})
 	return results, err
 }
@@ -279,10 +305,13 @@ func (s *Service) withTx(tx bun.Tx) *Service {
 	return NewService(s.repo.WithTx(tx), raids, s.series.WithTx(tx), s.attendance.WithTx(tx), s.characters.WithTx(tx), s.players.WithTx(tx), catalog, s.loot.WithTx(tx), s.points.WithTx(tx), raidcorrection.NewService(raidcorrection.NewRepo(tx)), unclaimedloot.NewService(unclaimedloot.NewRepo(tx), raids, catalog))
 }
 
-func (s *Service) applyLootImport(ctx context.Context, raidID, actorID int64, text string, selections []LootSelection) ([]LootImportResult, error) {
+func (s *Service) applyLootImport(ctx context.Context, raidID, actorID int64, text string, selections []LootSelection, reason string) ([]LootImportResult, error) {
 	rd, err := s.importableRaid(ctx, raidID)
 	if err != nil {
 		return nil, err
+	}
+	if rd.ArchivedAt != nil && reason == "" {
+		return nil, raidcorrection.ErrReason
 	}
 	export, err := ParseLootExport(text)
 	if err != nil {
@@ -307,14 +336,14 @@ func (s *Service) applyLootImport(ctx context.Context, raidID, actorID int64, te
 		case line.Error != "":
 			result.Status, result.Code, result.Message = ResultFailed, "invalid_line", line.Error
 		case line.State.Unclaimed() && !hasAward(imported, selection.LineKey):
-			s.importUnclaimed(ctx, rd, actorID, selection, line, &result)
+			s.importUnclaimed(ctx, rd, actorID, selection, line, reason, &result)
 		case !line.State.Importable():
 			result.Status, result.Code, result.Message = ResultFailed, "not_importable", "Gelöschte oder verwahrte Zeilen werden nicht übernommen"
 		case hasAward(imported, selection.LineKey):
 			award := imported[selection.LineKey]
 			result.Status, result.AwardID = ResultAlreadyImported, &award.ID
 		default:
-			award, err := s.importLine(ctx, rd, actorID, selection, line)
+			award, err := s.importLine(ctx, rd, actorID, selection, line, reason)
 			switch {
 			case errors.Is(err, loot.ErrAlreadyRecorded):
 				// Another staff member imported the line after the pre-read.
@@ -366,7 +395,7 @@ type ImportFailure struct {
 
 func (e *ImportFailure) Error() string { return "addon loot import failed" }
 
-func (s *Service) importLine(ctx context.Context, rd *raid.Raid, actorID int64, selection LootSelection, line LootLine) (*loot.Award, error) {
+func (s *Service) importLine(ctx context.Context, rd *raid.Raid, actorID int64, selection LootSelection, line LootLine, reason string) (*loot.Award, error) {
 	if strings.TrimSpace(selection.CatalogBossID) == "" {
 		return nil, lootcatalog.ErrInvalid
 	}
@@ -404,7 +433,7 @@ func (s *Service) importLine(ctx context.Context, rd *raid.Raid, actorID int64, 
 		CreatedAt:            now,
 		UpdatedAt:            now,
 	}
-	if err := s.corrections.SaveLoot(ctx, award, actorID, ""); err != nil {
+	if err := s.corrections.SaveLoot(ctx, award, actorID, reason); err != nil {
 		return nil, err
 	}
 	return award, nil
@@ -412,7 +441,7 @@ func (s *Service) importLine(ctx context.Context, rd *raid.Raid, actorID int64, 
 
 // importUnclaimed records a disenchanted or banked line as loot that went to
 // nobody (ADR 089). The boss is optional; the holder is who has the item.
-func (s *Service) importUnclaimed(ctx context.Context, rd *raid.Raid, actorID int64, selection LootSelection, line LootLine, result *LootImportResult) {
+func (s *Service) importUnclaimed(ctx context.Context, rd *raid.Raid, actorID int64, selection LootSelection, line LootLine, reason string, result *LootImportResult) {
 	known, err := s.unclaimed.AddonLineKeys(ctx, rd.ID)
 	if err != nil {
 		result.Status, result.Code, result.Message = ResultFailed, "save_failed", "Beute konnte nicht geprüft werden"
@@ -421,7 +450,7 @@ func (s *Service) importUnclaimed(ctx context.Context, rd *raid.Raid, actorID in
 	if _, exists := known[selection.LineKey]; !exists {
 		bossID := selection.CatalogBossID
 		award := &loot.Award{RaidID: rd.ID, CatalogBossID: &bossID, ItemID: line.ItemID, AwardedByPlayerID: actorID, Difficulty: selection.Difficulty}
-		if err := loot.EnsureBossKill(ctx, s.loot, award, ""); err != nil {
+		if err := loot.EnsureBossKill(ctx, s.loot, award, reason); err != nil {
 			result.Status = ResultFailed
 			result.Code, result.Message = importErrorMessage(err)
 			return
@@ -432,7 +461,7 @@ func (s *Service) importUnclaimed(ctx context.Context, rd *raid.Raid, actorID in
 		outcome = unclaimedloot.Bank
 	}
 	entry, created, err := s.unclaimed.CreateFromAddon(ctx, actorID, rd.ID, selection.LineKey, unclaimedloot.Input{
-		CatalogBossID: selection.CatalogBossID, ItemID: line.ItemID, Outcome: outcome, HolderName: line.RecipientName, Notes: importNote})
+		CatalogBossID: selection.CatalogBossID, ItemID: line.ItemID, Outcome: outcome, HolderName: line.RecipientName, Notes: importNote, Reason: reason})
 	switch {
 	case errors.Is(err, unclaimedloot.ErrBoss):
 		result.Status, result.Code, result.Message = ResultFailed, "catalog_item_invalid", "Boss passt nicht zur Raidinstanz"
@@ -499,11 +528,18 @@ func (s *Service) openRaid(ctx context.Context, raidID int64) (*raid.Raid, error
 	return rd, nil
 }
 
-// importableRaid is an open raid with the catalog context loot validation needs.
+// importableRaid is a raid that accepts the loot import, with the catalog
+// context loot validation needs: planned or open and not archived, or
+// completed, archived or not, like a manual loot correction (FR-13.11).
 func (s *Service) importableRaid(ctx context.Context, raidID int64) (*raid.Raid, error) {
-	rd, err := s.openRaid(ctx, raidID)
+	rd, err := s.getRaid(ctx, raidID)
 	if err != nil {
 		return nil, err
+	}
+	if rd.Status != validation.RaidStatusCompleted {
+		if rd, err = s.openRaid(ctx, raidID); err != nil {
+			return nil, err
+		}
 	}
 	if rd.CatalogInstanceID == nil || rd.RaidSize == nil {
 		return nil, loot.ErrCatalogContextRequired

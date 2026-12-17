@@ -1198,7 +1198,7 @@ function RaidDetail({ raidID, initialView }: Props) {
             </li>)}
           </ul>
         </section>}
-        {canLoot && isActiveRaid && associated && <AddonLootImport raidID={raidID} onImported={async () => { await load(); setUnclaimedVersion((value) => value + 1) }} />}
+        {canLoot && (isActiveRaid || raid.status === 'COMPLETED') && associated && <AddonLootImport raidID={raidID} isArchived={!!raid.archived_at} isCompleted={raid.status === 'COMPLETED'} onImported={async () => { await load(); setUnclaimedVersion((value) => value + 1) }} />}
       </section>
     </div>
   )

@@ -1,8 +1,16 @@
-export const appVersion = '1.0.104'
+export const appVersion = '1.0.105'
 
 export const changelog = [
   {
     version: appVersion,
+    title: 'Addon-Lootimport auch für archivierte Raids',
+    changes: [
+      'Der Loot-Export aus RaidLedger lässt sich jetzt auch in einen abgeschlossenen oder schon archivierten Raid importieren. Bei archivierten Raids ist eine Begründung nötig.',
+      'Wer dabei Main-Spec-Loot bekommt, verliert die EP des Raidabschlusses wieder; die Korrektur wird automatisch gebucht. Reichen die EP nicht, zeigt die Seite vorher eine Warnung.',
+    ],
+  },
+  {
+    version: '1.0.104',
     title: 'Berechtigungen zentral und einzeln verwalten',
     changes: [
       'Unter Administration → Berechtigungen vergleichen und bearbeiten Admins die Kontorechte des Raidteams. „Nach Raid“ zeigt die wirksamen Rechte und Vertretungen für einen Termin.',

@@ -58,6 +58,19 @@ func WithEPShortfallConfirmed(ctx context.Context) context.Context {
 	return context.WithValue(ctx, confirmKey{}, true)
 }
 
+type collectorKey struct{}
+
+// ShortfallCollector gathers the limited deductions of several corrections in
+// one transaction, so a caller such as the addon loot import can warn once for
+// all of them and roll the whole write back until staff confirm (FR-16.8).
+type ShortfallCollector struct{ Shortfalls []Shortfall }
+
+// WithShortfallCollector lets every correction in ctx save its limited
+// deductions and record them in collector instead of failing on the first one.
+func WithShortfallCollector(ctx context.Context, collector *ShortfallCollector) context.Context {
+	return context.WithValue(ctx, collectorKey{}, collector)
+}
+
 // Service applies history changes with audit and append-only compensation.
 type Service struct {
 	repo     *Repo
@@ -671,6 +684,10 @@ func (s *Service) reconcilePoints(ctx context.Context, r *Repo, raidID, actor in
 				return err
 			}
 		}
+	}
+	if collector, ok := ctx.Value(collectorKey{}).(*ShortfallCollector); ok && collector != nil {
+		collector.Shortfalls = append(collector.Shortfalls, shortfalls...)
+		return nil
 	}
 	if len(shortfalls) > 0 && !confirmed {
 		return &ShortfallError{Shortfalls: shortfalls}

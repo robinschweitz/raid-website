@@ -1,8 +1,15 @@
-export const appVersion = '1.0.104'
+export const appVersion = '1.0.105'
 
 export const changelog = [
   {
     version: appVersion,
+    title: 'Charakterliste im Spielerprofil zuerst',
+    changes: [
+      'Im Profil-Reiter „Charaktere“ steht jetzt zuerst die Liste. Hinzufügen und Beanspruchen sind darunter einklappbar, die Dublettenbereinigung für Admins liegt unter „Verwaltung“.',
+    ],
+  },
+  {
+    version: '1.0.104',
     title: 'Berechtigungen zentral und einzeln verwalten',
     changes: [
       'Unter Administration → Berechtigungen vergleichen und bearbeiten Admins die Kontorechte des Raidteams. „Nach Raid“ zeigt die wirksamen Rechte und Vertretungen für einen Termin.',

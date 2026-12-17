@@ -41,7 +41,9 @@ var (
 	ErrProfileMissing   = errors.New("character has no rising-gods profile")
 	// ErrProfileReloadTooSoon rejects an owner's reload within OwnProfileReloadInterval.
 	ErrProfileReloadTooSoon = errors.New("profile was reloaded within the last 7 days")
-	ErrRequestExists        = errors.New("registration request already exists for profile")
+	// ErrInvalidGearScoreChoice rejects a reload choice other than keep or profile.
+	ErrInvalidGearScoreChoice = errors.New("invalid gear score choice")
+	ErrRequestExists          = errors.New("registration request already exists for profile")
 
 	ErrMatchChoiceRequired = errors.New("name match needs an admin choice")
 	ErrMatchChoiceInvalid  = errors.New("name match choice invalid")
@@ -223,7 +225,37 @@ func (s *Service) RetryCharacterLink(ctx context.Context, actorID, characterID i
 	return linked, err
 }
 
-func (s *Service) ReloadLinkedCharacter(ctx context.Context, actorID, characterID int64) (*character.Character, error) {
+// GearScoreChoiceError reports a hand-set gear score that differs from the
+// profile; the caller repeats the reload with GearScoreKeep or GearScoreProfile (FR-6.17).
+type GearScoreChoiceError struct {
+	Current int
+	Profile int
+}
+
+func (e *GearScoreChoiceError) Error() string {
+	return fmt.Sprintf("gear score choice required: stored %d, profile %d", e.Current, e.Profile)
+}
+
+// Choices for a reload that meets a hand-set gear score.
+const (
+	GearScoreKeep    = "keep"
+	GearScoreProfile = "profile"
+)
+
+func gearScoreValue(v *int) int {
+	if v == nil {
+		return 0
+	}
+	return *v
+}
+
+// ReloadLinkedCharacter reloads the Rising-Gods profile of a character. With a
+// hand-set gear score that differs from the profile, gearScoreChoice must be
+// "keep" or "profile", otherwise nothing changes and a GearScoreChoiceError is returned.
+func (s *Service) ReloadLinkedCharacter(ctx context.Context, actorID, characterID int64, gearScoreChoice string) (*character.Character, error) {
+	if gearScoreChoice != "" && gearScoreChoice != GearScoreKeep && gearScoreChoice != GearScoreProfile {
+		return nil, ErrInvalidGearScoreChoice
+	}
 	var updated *character.Character
 	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		players := s.players.WithTx(tx)
@@ -258,6 +290,13 @@ func (s *Service) ReloadLinkedCharacter(ctx context.Context, actorID, characterI
 		if err != nil {
 			return err
 		}
+		keepGearScore := false
+		if c.GearScoreChosenAt != nil && gearScoreValue(c.GearScore) != gearScoreValue(profile.GearScore) {
+			if gearScoreChoice == "" {
+				return &GearScoreChoiceError{Current: gearScoreValue(c.GearScore), Profile: gearScoreValue(profile.GearScore)}
+			}
+			keepGearScore = gearScoreChoice == GearScoreKeep
+		}
 		before := mustJSON(c)
 		oldName := c.Name
 		if c.Name != profile.Name {
@@ -268,7 +307,12 @@ func (s *Service) ReloadLinkedCharacter(ctx context.Context, actorID, characterI
 			c.MainSpec = profile.MainSpec
 			c.SecondSpec = profile.SecondSpec
 		}
-		c.GearScore = profile.GearScore
+		if !keepGearScore {
+			c.GearScore = profile.GearScore
+			if c.GearScoreChosenAt != nil && gearScoreChoice == GearScoreProfile {
+				c.GearScoreChosenAt = nil
+			}
+		}
 		c.ProfileReloadedAt = &now
 		c.ExternalProfileURL = profile.ProfileURL
 		c.ExternalProfileJSON = raw

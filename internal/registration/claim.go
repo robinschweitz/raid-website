@@ -135,7 +135,9 @@ func (s *Service) applyFreeClaim(ctx context.Context, tx bun.Tx, actorID int64, 
 		target.MainSpec = profile.MainSpec
 		target.SecondSpec = profile.SecondSpec
 	}
-	target.GearScore = profile.GearScore
+	if target.GearScoreChosenAt == nil {
+		target.GearScore = profile.GearScore
+	}
 	target.Active = true
 	target.ExternalSource = ExternalSourceRisingGods
 	target.ExternalProfileID = profile.ProfileID

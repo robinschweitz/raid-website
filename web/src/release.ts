@@ -1,8 +1,16 @@
-export const appVersion = '1.0.105'
+export const appVersion = '1.0.106'
 
 export const changelog = [
   {
     version: appVersion,
+    title: 'Eigenen GearScore setzen',
+    changes: [
+      'Im Charakterprofil kannst du neben den Specs jetzt auch den GearScore deines eigenen Charakters eintragen.',
+      'Lädst du danach das Rising-Gods-Profil neu und der Wert weicht ab, fragt die Seite, ob dein Wert bleiben oder der Profilwert gelten soll. Bis du wählst, ändert sich nichts.',
+    ],
+  },
+  {
+    version: '1.0.105',
     title: 'Charakterliste im Spielerprofil zuerst',
     changes: [
       'Im Profil-Reiter „Charaktere“ steht jetzt zuerst die Liste. Hinzufügen und Beanspruchen sind darunter einklappbar, die Dublettenbereinigung für Admins liegt unter „Verwaltung“.',

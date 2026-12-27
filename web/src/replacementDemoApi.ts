@@ -56,8 +56,8 @@ const initialRoster: Attendance[] = [
   makeAttendance(5, 31, 114, 'Selene', 'Priester', 'Heilig', 'HEAL'),
   makeAttendance(6, 32, 115, 'Liora', 'Druide', 'Wiederherstellung (Baum)', 'HEAL'),
   makeAttendance(7, 33, 116, 'Brannor', 'Schamane', 'Wiederherstellung', 'HEAL'),
-  // MDD (8)
-  makeAttendance(8, 15, 105, 'Veyra', 'Magier', 'Feuer', 'DD'), // switched to RDD below; kept early ID for fixtures
+  // DD attendance is grouped by the shared class/spec classifier below, not by array order.
+  makeAttendance(8, 15, 105, 'Veyra', 'Magier', 'Feuer', 'DD')
   makeAttendance(9, 16, 106, 'Rokhan', 'Schamane', 'Verstärkung', 'DD'),
   makeAttendance(10, 17, 107, 'Elowen', 'Druide', 'Gleichgewicht (Eule)', 'DD'),
   makeAttendance(11, 34, 117, 'Drax', 'Schurke', 'Kampf', 'DD'),
@@ -65,16 +65,15 @@ const initialRoster: Attendance[] = [
   makeAttendance(13, 38, 121, 'Torven', 'Todesritter', 'Unheilig', 'DD'),
   makeAttendance(14, 39, 122, 'Fenrir', 'Krieger', 'Waffen', 'DD'),
   makeAttendance(15, 41, 124, 'Zarek', 'Schurke', 'Meucheln', 'DD'),
-  // RDD (10)
   makeAttendance(16, 36, 119, 'Kael', 'Hexer', 'Zerstörung', 'DD'),
   makeAttendance(17, 37, 120, 'Nym', 'Jäger', 'Treffsicherheit', 'DD'),
   makeAttendance(18, 40, 123, 'Ilyra', 'Magier', 'Frost', 'DD'),
   makeAttendance(19, 42, 125, 'Brynja', 'Schamane', 'Elementar', 'DD'),
   makeAttendance(20, 43, 126, 'Malrik', 'Hexer', 'Gebrechen', 'DD'),
   makeAttendance(21, 44, 127, 'Elandra', 'Jäger', 'Überleben', 'DD'),
-  makeAttendance(22, 45, 128, 'Gromm', 'Krieger', 'Furor', 'DD'), // MDD; see reassignment below
+  makeAttendance(22, 45, 128, 'Gromm', 'Krieger', 'Furor', 'DD')
   makeAttendance(23, 46, 129, 'Seris', 'Priester', 'Schatten', 'DD'),
-  makeAttendance(24, 47, 130, 'Valen', 'Paladin', 'Vergeltung', 'DD'), // MDD
+  makeAttendance(24, 47, 130, 'Valen', 'Paladin', 'Vergeltung', 'DD')
   makeAttendance(25, 48, 131, 'Orin', 'Schamane', 'Elementar', 'DD'),
   // Ersatzbank (5)
   makeAttendance(26, 14, 104, 'Saphira', 'Schamane', 'Wiederherstellung', 'HEAL', true),

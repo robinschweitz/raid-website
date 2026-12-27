@@ -168,7 +168,7 @@ export function ReplacementDemoPage() {
   }, [persona, candidateID])
 
   const openPlayerWindow = () => {
-    const url = window.location.origin + window.location.pathname + '?demoView=player&player_id=' + candidateID + '#/ersatzgrill-demo'
+    const url = window.location.origin + window.location.pathname + '?view=player&player_id=' + candidateID + '#/ersatzgrill-demo'
     window.open(url, 'ersatzgrill-spielerfenster', 'popup,width=1100,height=900')
   }
 

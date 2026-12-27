@@ -208,7 +208,7 @@ export function ReplacementSearchPanel({ raidID, attendance, classSpecs, playerN
     <details className="replacement-search">
       <summary>
         <span><strong>Intelligente Ersatzsuche</strong><small>Passende Spieler, Aufstellung und Ersatzanfragen</small></span>
-        <span className="badge">5-Minuten-Anfrage</span>
+        <span className="badge">15-Minuten-Anfrage</span>
       </summary>
       <div className="replacement-search-body">
         <p className="muted">Die Suche bewertet Rolle, Klasse und Spec, Ergänzungen bei Buffs und Debuffs sowie Einsätze in den letzten zehn vergleichbaren Raids. Vorschläge bleiben unverbindlich, bis ein Spieler die Anfrage annimmt.</p>
@@ -266,7 +266,7 @@ export function ReplacementSearchPanel({ raidID, attendance, classSpecs, playerN
         </form>
         {error && <ErrorMessage>{error}</ErrorMessage>}
         {message && <p className="success-message" role="status">{message}</p>}
-        {resolvingRequestID != null && <p className="replacement-search-note">Wähle unten den nächsten Kandidaten für Anfrage #{resolvingRequestID}. Mit dessen Auswahl wird die nächste Fünf-Minuten-Frist gestartet.</p>}
+        {resolvingRequestID != null && <p className="replacement-search-note">Wähle unten den nächsten Kandidaten für Anfrage #{resolvingRequestID}. Mit dessen Auswahl wird die nächste 15-Minuten-Frist gestartet.</p>}
         {searched && !error && candidates.length === 0 && <p className="replacement-search-empty" role="status">Keine passenden Kandidaten gefunden. Prüfe Rolle, Klasse oder die manuelle Suche.</p>}
         {candidates.length > 0 && (
           <div className="replacement-candidate-list" aria-live="polite">

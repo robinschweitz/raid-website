@@ -20,6 +20,7 @@ import { PointsPage } from './pages/Points'
 import { GuildCrest } from './components/GuildCrest'
 import { NavIcon } from './components/NavIcon'
 import { ReplacementRequestInbox } from './components/ReplacementRequestInbox'
+import { ReplacementDemoPage } from './pages/ReplacementDemo'
 import { LootCatalogPage } from './pages/LootCatalog'
 import { RegistrationRequestsPage } from './pages/RegistrationRequests'
 import { ChangelogPage } from './pages/Changelog'
@@ -50,6 +51,7 @@ function Routes() {
   if (parts.length === 0) {
     return <DashboardPage />
   }
+  if (parts[0] === 'ersatzgrill-demo') return <ReplacementDemoPage />
   if (parts[0] === 'login') return <RedirectHome />
   if (parts[0] === 'wishlist') return <WishlistPage />
   if (parts[0] === 'gear-manager' && player) return <GearManagerPage key={`${player.id}:${path}`} initialID={Number(parts[1])} />
@@ -200,7 +202,7 @@ function Gate() {
   }
   // The guide, the addons pages and the account-security page must be readable before an
   // account exists (ADR 083, ADR 085, ADR 092); so must the statistics and the EP standing (FR-1.4).
-  if (!player && path !== '/' && path !== '/anleitung' && path !== '/kontosicherheit' && path !== '/addons' && !path.startsWith('/addons/') && path !== '/statistics' && path !== '/punkte' && path !== '/passwort-zuruecksetzen' && path !== '/datenschutz') {
+  if (!player && path !== '/' && path !== '/ersatzgrill-demo' && path !== '/anleitung' && path !== '/kontosicherheit' && path !== '/addons' && !path.startsWith('/addons/') && path !== '/statistics' && path !== '/punkte' && path !== '/passwort-zuruecksetzen' && path !== '/datenschutz') {
     return <LoginPage />
   }
   return <Layout />

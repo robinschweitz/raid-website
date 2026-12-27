@@ -4125,7 +4125,7 @@ test('a push shows only a fixed German text for its kind (FR-32, SC-053)', async
     'Es gibt Neuigkeiten in RAID.',
     'Es gibt Neuigkeiten in RAID.',
   ])
-  assert.ok(sw.shown.every((n) => n.title === 'RAID' && !JSON.stringify(n).includes('Geheim') && !JSON.stringify(n).includes('<b>')))
+  assert.ok(sw.shown.every((n) => n.title === 'RAID' && !JSON.stringify(n).includes('Geheim') && !JSON.stringify(n).includes('<b>') && !JSON.stringify(n).includes('private')))
   await sw.fire('notificationclick', { notification: { close: () => {}, data: sw.shown[0].options.data } })
   assert.deepEqual(sw.opened, ['https://raid.example/#/polls'])
 })

@@ -32,9 +32,8 @@ func effectsForSpec(className, spec string) effectSet {
 		addD("attack_speed_slow", "Angriffstempo des Gegners reduziert")
 		if spec == "Blut (Tank)" || spec == "Blut (DD)" {
 			addB("ap_percent", "Angriffskraft prozentual")
-			addD("attack_power_reduction", "Gegnerische Angriffskraft reduziert")
 		}
-		if spec == "Blut (Tank)" || spec == "Blut (DD)" || spec == "Frost" {
+		if spec == "Frost" {
 			addB("melee_haste", "Nahkampftempo")
 		}
 		if spec == "Unheilig" {

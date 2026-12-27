@@ -124,7 +124,7 @@ function actionLabel(entry: AuditLogEntry, before: AuditSnapshot): string {
     create_linked_character: 'Charakter angelegt', link_rising_gods_profile: 'Rising-Gods-Profil verknüpft',
     merge_duplicate_source: 'Duplikat zusammengeführt', merge_duplicate_target: 'Duplikat übernommen',
     reload_rising_gods_profile: 'Rising-Gods-Profil aktualisiert', rename: 'Umbenannt', transfer_owner: 'Spielerzuordnung geändert', character_owner_transfer: 'Spielerzuordnung geändert', remove: 'Aus dem Raid entfernt', save: 'Gespeichert',
-    request_created: 'Ersatz angefragt', candidate_accepted: 'Ersatz angenommen', candidate_declined: 'Ersatz abgelehnt', response_timeout: 'Antwortfrist abgelaufen',
+    replacement_withdraw: 'Alte Ersatzanmeldung zurückgezogen (historisch)', request_created: 'Ersatz angefragt', candidate_accepted: 'Ersatz angenommen', candidate_declined: 'Ersatz abgelehnt', response_timeout: 'Antwortfrist abgelaufen',
     lead_cancelled: 'Ersatzanfrage beendet', next_candidate_selected: 'Nächsten Ersatz ausgewählt', next_candidate_requested: 'Nächsten Ersatz angefragt',
     lead_manual_assignment: 'Manuelle Ersatzübernahme vorbereitet', replacement_assigned: 'Ersatzplatz übernommen', replacement_manual_assigned: 'Ersatz manuell übernommen', replacement_bench_removed: 'Ersatzbankplatz entfernt',
     submit: 'Angemeldet', update: 'Aktualisiert', update_progress: 'Splitterstand geändert', complete: 'Schattengram abgeschlossen', move: 'Reihenfolge geändert', withdraw: 'Zurückgezogen', restore: 'Rücknahme rückgängig gemacht', claim_character: 'Charakter übernommen',

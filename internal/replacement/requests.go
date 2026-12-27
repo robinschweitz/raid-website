@@ -43,7 +43,7 @@ const (
 	// RequestAssigned means the candidate was moved into the target attendance row.
 	RequestAssigned RequestStatus = "ASSIGNED"
 	RequestDeclined RequestStatus = "DECLINED"
-	// RequestLeadDecision marks a request whose five-minute response window expired.
+	// RequestLeadDecision marks a request whose 15-minute response window expired.
 	RequestLeadDecision RequestStatus = "LEAD_DECISION"
 	RequestCancelled    RequestStatus = "CANCELLED"
 	RequestSuperseded   RequestStatus = "SUPERSEDED"
@@ -104,7 +104,7 @@ func (s *RequestService) WithClock(now func() time.Time) *RequestService {
 	if now == nil {
 		return s
 	}
-	return &RequestService{db: s.db, now: now}
+	return &RequestService{db: s.db, now: now, push: s.push}
 }
 
 func activeRaid(rd *raid.Raid) bool {
@@ -228,7 +228,7 @@ func targetHasUnwithdrawnLoot(ctx context.Context, db bun.IDB, raidID, playerID,
 	return false, nil
 }
 
-// Create records a five-minute invitation. It deliberately leaves the roster
+// Create records a 15-minute invitation. It deliberately leaves the roster
 // untouched until Respond accepts the invitation.
 func (s *RequestService) Create(ctx context.Context, actorID, raidID, targetAttendanceID, candidatePlayerID, candidateCharacterID int64, spec string) (*Request, error) {
 	var created *Request
@@ -323,7 +323,7 @@ func (s *RequestService) ListMine(ctx context.Context, playerID int64) ([]Reques
 	return listMyReplacementRequests(ctx, s.db, playerID, s.now())
 }
 
-// removeCandidateBenchRows removes the invited replacement// removeCandidateBenchRows removes the invited replacement's old bench rows before
+// removeCandidateBenchRows removes the invited replacement's old bench rows before
 // CorrectAttendance runs its duplicate-roster validation. The caller's transaction
 // keeps the bench cleanup and the final seat transfer atomic.
 func removeCandidateBenchRows(ctx context.Context, tx bun.IDB, rows []attendance.Attendance, targetAttendanceID, actorID int64, reason string) error {
@@ -494,7 +494,7 @@ func (s *RequestService) canDecide(ctx context.Context, db bun.IDB, actorID, rai
 }
 
 // Decide is the post-timeout raidlead action: cancel the invitation or supersede
-// it with a new candidate and a fresh five-minute response window.
+// it with a new candidate and a fresh 15-minute response window.
 func (s *RequestService) Decide(ctx context.Context, actorID, raidID, requestID int64, action string, candidatePlayerID, candidateCharacterID int64, spec string) (*Request, error) {
 	if action != "CANCEL" && action != "NEXT" {
 		return nil, ErrRequestInvalid
@@ -515,7 +515,7 @@ func (s *RequestService) Decide(ctx context.Context, actorID, raidID, requestID 
 			if err := updateReplacementRequest(ctx, tx, req, "status", "updated_at"); err != nil {
 				return err
 			}
-			if err := requestAudit(ctx, tx, 0, "response_timeout", &before, req, "Fünf-Minuten-Antwortfrist abgelaufen"); err != nil {
+			if err := requestAudit(ctx, tx, 0, "response_timeout", &before, req, "15-Minuten-Antwortfrist abgelaufen"); err != nil {
 				return err
 			}
 		}
@@ -656,7 +656,7 @@ func (s *RequestService) AssignManual(ctx context.Context, actorID, raidID, targ
 				if err := updateReplacementRequest(ctx, tx, request, "status", "updated_at"); err != nil {
 					return err
 				}
-				if err := requestAudit(ctx, tx, 0, "response_timeout", &beforeExpiry, request, "Fünf-Minuten-Antwortfrist abgelaufen"); err != nil {
+				if err := requestAudit(ctx, tx, 0, "response_timeout", &beforeExpiry, request, "15-Minuten-Antwortfrist abgelaufen"); err != nil {
 					return err
 				}
 			}

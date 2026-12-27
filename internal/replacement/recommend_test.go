@@ -56,8 +56,8 @@ func TestRecommendExpandsFromExactMatchToRoleCompatibleAlternative(t *testing.T)
 		},
 	}
 	got := Recommend(input)
-	if len(got) != 3 {
-		t.Fatalf("got %d candidates, want 3: %#v", len(got), got)
+	if len(got) != 2 {
+		t.Fatalf("got %d candidates, want 2 after strict GearScore filtering: %#v", len(got), got)
 	}
 	if got[0].CharacterName != "Diszi" || got[0].Stage != 1 || got[0].Score != 100 {
 		t.Fatalf("first candidate is not the exact match: %#v", got[0])
@@ -65,8 +65,8 @@ func TestRecommendExpandsFromExactMatchToRoleCompatibleAlternative(t *testing.T)
 	if got[1].CharacterName != "BaumHeil" || got[1].Source != "BENCH" || got[1].Stage != 3 {
 		t.Fatalf("bench alternative missing or incorrectly sorted: %#v", got[1])
 	}
-	if len(got[2].Warnings) == 0 || got[2].CharacterName != "Holy" {
-		t.Fatalf("low gearscore warning missing: %#v", got[2])
+	if got[1].CharacterName != "BaumHeil" || got[1].Source != "BENCH" {
+		t.Fatalf("bench alternative missing after GearScore filtering: %#v", got[1])
 	}
 }
 
@@ -102,5 +102,18 @@ func TestRecommendMarksTentativeAndDoesNotMutateInput(t *testing.T) {
 	}
 	if input.Signups[0].IsWithdrawn {
 		t.Fatal("recommendation mutated the signup")
+	}
+}
+
+func TestRecommendExcludesOutgoingPlayerOnlyForSelectedSeat(t *testing.T) {
+	got := Recommend(Input{
+		Vacancy: Vacancy{Role: validation.RoleHeal, ExcludedPlayerID: 1},
+		Signups: []raidsignup.Entry{
+			{PlayerID: 1, CharacterID: 10, CharacterName: "Outgoing", Class: "Priester", Spec: "Heilig", Specs: []string{"Heilig"}},
+			{PlayerID: 2, CharacterID: 20, CharacterName: "Other", Class: "Priester", Spec: "Heilig", Specs: []string{"Heilig"}},
+		},
+	})
+	if len(got) != 1 || got[0].PlayerID != 2 {
+		t.Fatalf("outgoing player was suggested for their own seat: %#v", got)
 	}
 }

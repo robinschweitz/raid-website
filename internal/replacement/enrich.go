@@ -152,7 +152,7 @@ func (s *RequestService) EnrichCandidates(
 		if h.Appearances == 0 {
 			candidate.Reasons = append(candidate.Reasons, "In den letzten zehn vergleichbaren Raids nicht eingesetzt")
 		} else {
-			candidate.Reasons = append(candidate.Reasons, "Einsätze in vergleichbaren Raids: "+intString(h.Appearances))
+			candidate.Reasons = append(candidate.Reasons, "Einsätze in vergleichbaren Raids: "+strconv.Itoa(h.Appearances))
 		}
 	}
 
@@ -287,25 +287,6 @@ func contains(values []string, value string) bool {
 	return false
 }
 
-func intString(value int) string {
-	return fmtInt(value)
-}
-
-func fmtInt(value int) string {
-	if value == 0 {
-		return "0"
-	}
-	const digits = "0123456789"
-	var b [20]byte
-	i := len(b)
-	for value > 0 {
-		i--
-		b[i] = digits[value%10]
-		value /= 10
-	}
-	return string(b[i:])
-}
-
 func addedString(count int) string {
-	return intString(count) + " zusätzliche, bisher ungedeckte Raid-Effekte"
+	return strconv.Itoa(count) + " zusätzliche, bisher ungedeckte Raid-Effekte"
 }

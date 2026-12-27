@@ -155,16 +155,7 @@ func Recommend(in Input) []Candidate {
 		added[key] = true
 
 		className = validation.NormalizeClassName(className)
-		stage, score := 3, 60
-		reasons := []string{"Rolle passt zur gesuchten Position"}
-		if in.Vacancy.Class != "" && className == in.Vacancy.Class {
-			stage, score = 2, 80
-			reasons = append(reasons, "Klasse passt zur gewünschten Klasse")
-		}
-		if in.Vacancy.Spec != "" && className == in.Vacancy.Class && spec == in.Vacancy.Spec {
-			stage, score = 1, 100
-			reasons = append(reasons, "Spezialisierung passt exakt")
-		}
+		stage, score, reasons := candidateStage(in.Vacancy, className, spec)
 
 		candidate := Candidate{
 			PlayerID: playerID, CharacterID: characterID, CharacterName: name,

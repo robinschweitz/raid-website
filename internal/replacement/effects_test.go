@@ -90,3 +90,16 @@ func TestWotLKEffectLabelsAreStableAndSorted(t *testing.T) {
 		t.Fatalf("effect labels are not sorted: %#v", got)
 	}
 }
+
+func TestBloodDeathKnightDoesNotClaimFrostOnlyEffects(t *testing.T) {
+	effects := effectsForSpec("Todesritter", "Blut (Tank)")
+	if _, ok := effects.buffs["melee_haste"]; ok {
+		t.Fatal("Blood DK must not provide Improved Icy Talons melee haste")
+	}
+	if _, ok := effects.debuffs["attack_power_reduction"]; ok {
+		t.Fatal("Blood DK must not claim the attack-power-reduction effect")
+	}
+	if _, ok := effects.buffs["ap_percent"]; !ok {
+		t.Fatal("Blood DK should retain its attack-power percentage buff")
+	}
+}

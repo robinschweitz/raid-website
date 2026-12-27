@@ -139,7 +139,7 @@ func (a *API) getReplacementCandidates(w http.ResponseWriter, r *http.Request) {
 	if a.ReplacementRequests != nil {
 		candidates, err = a.ReplacementRequests.EnrichCandidates(
 			r.Context(), rd,
-			replacement.Vacancy{Role: role, Class: className, Spec: spec, MinGearScore: minimum},
+			replacement.Vacancy{Role: role, Class: className, Spec: spec, MinGearScore: minimum, ExcludedPlayerID: excludedPlayerID},
 			attendanceRows, signups.Absences, candidates, targetAttendanceID,
 			includeDirectory, directoryQuery,
 		)

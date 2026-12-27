@@ -236,7 +236,17 @@ func writeReplacementError(w http.ResponseWriter, err error) {
 	case errors.Is(err, replacement.ErrRequestConflict):
 		WriteError(w, http.StatusConflict, "replacement_conflict", "Der Raidplatz oder die Ersatzanfrage wurde inzwischen geändert.")
 	case errors.Is(err, replacement.ErrRequestHasLoot), errors.Is(err, raidcorrection.ErrHasLoot):
-		WriteError(w, http.StatusConflict, "attendance_has_loot", "Der bisherige Spieler hat in diesem Raid noch nicht zurückgenommenen Loot. Ziehe den Loot zuerst zurück.")
+		WriteError(w, http.StatusConflict, "attendance_has_loot", "Ein beteiligter Charakter in diesem Raid hat noch nicht zurückgenommenen Loot. Ziehe den Loot zuerst zurück.")
+	case errors.Is(err, raidcorrection.ErrNotFound):
+		WriteError(w, http.StatusNotFound, "not_found", "Der ausgewählte Raidplatz oder eine benötigte Referenz wurde nicht gefunden.")
+	case errors.Is(err, raidcorrection.ErrRaidState):
+		WriteError(w, http.StatusConflict, "raid_state", "Der Raid ist nicht mehr bearbeitbar.")
+	case errors.Is(err, raidcorrection.ErrConflict):
+		WriteError(w, http.StatusConflict, "attendance_conflict", "Der Ersatzspieler steht bereits in dieser Aufstellung.")
+	case errors.Is(err, raidcorrection.ErrInvalid), errors.Is(err, raidcorrection.ErrOwnership), errors.Is(err, raidcorrection.ErrReason):
+		WriteError(w, http.StatusBadRequest, "replacement_invalid", "Die Angaben zur Ersatzübernahme sind ungültig.")
+	case errors.Is(err, raidcorrection.ErrEPShortfall):
+		WriteError(w, http.StatusConflict, "ep_shortfall", "Die Änderung würde mehr EP abziehen, als verfügbar sind.")
 	case errors.Is(err, replacement.ErrRequestRaidState):
 		WriteError(w, http.StatusConflict, "raid_state", "Der Raid ist nicht mehr aktiv.")
 	case errors.Is(err, replacement.ErrRequestInvalid):

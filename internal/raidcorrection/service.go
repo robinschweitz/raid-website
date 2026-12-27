@@ -345,7 +345,7 @@ func (s *Service) RemoveAttendance(ctx context.Context, raidID, id, actor int64)
 // RemoveAttendanceForReplacement removes a candidate's bench row through the
 // owning raid-correction service. Unwithdrawn loot blocks the transfer; quick-add
 // receipts are repointed to the final seat so their idempotency keys remain valid.
-func (s *Service) RemoveAttendanceForReplacement(ctx context.Context, raidID, benchID, targetAttendanceID, actor int64) error {
+func (s *Service) RemoveAttendanceForReplacement(ctx context.Context, raidID, benchID, targetAttendanceID, actor int64, reason string) error {
 	return s.repo.InTransaction(ctx, func(r *Repo) error {
 		if actor <= 0 {
 			return ErrReason
@@ -393,7 +393,7 @@ func (s *Service) RemoveAttendanceForReplacement(ctx context.Context, raidID, be
 			return err
 		}
 		return s.logAction(ctx, r, "attendance", "replacement_bench_removed", bench.ID, actor,
-			"Ersatzbankeintrag bei Platzübernahme entfernt", bench, nil)
+			reason, bench, nil)
 	})
 }
 

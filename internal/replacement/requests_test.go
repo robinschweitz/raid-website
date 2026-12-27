@@ -11,6 +11,7 @@ import (
 	"raid-website/internal/character"
 	"raid-website/internal/db"
 	"raid-website/internal/migrations"
+	"raid-website/internal/loot"
 	"raid-website/internal/player"
 	"raid-website/internal/raid"
 	"raid-website/internal/validation"
@@ -184,6 +185,26 @@ func TestReplacementRequestAcceptanceMovesSeatAndRemovesBenchAtomically(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Preserve the quick-add receipt when its bench row is consumed by replacement.
+	rowsBefore, err := attendance.NewRepo(f.database.DB).ListByRaid(ctx, f.raid.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var candidateBenchID int64
+	for _, row := range rowsBefore {
+		if row.PlayerID == candidate.ID && row.IsBench {
+			candidateBenchID = row.ID
+		}
+	}
+	if candidateBenchID == 0 {
+		t.Fatal("candidate bench row not found")
+	}
+	if _, err := f.database.DB.ExecContext(ctx,
+		"INSERT INTO raid_quick_add_requests (raid_id, actor_id, request_id, payload, attendance_id) VALUES (?, ?, ?, ?, ?)",
+		f.raid.ID, f.leader.ID, "replacement-quick-add", "{}", candidateBenchID,
+	); err != nil {
+		t.Fatal(err)
+	}
 	// Both list endpoints must scan their display-only joined columns into scan-only model fields.
 	raidRequests, err := f.service.ListForRaid(ctx, f.raid.ID)
 	if err != nil {
@@ -236,6 +257,16 @@ func TestReplacementRequestAcceptanceMovesSeatAndRemovesBenchAtomically(t *testi
 	if benchCount != 0 {
 		t.Fatalf("candidate bench row remained after assignment: %d bench rows", benchCount)
 	}
+	var receiptAttendanceID int64
+	if err := f.database.DB.QueryRowContext(ctx,
+		"SELECT attendance_id FROM raid_quick_add_requests WHERE raid_id = ? AND actor_id = ? AND request_id = ?",
+		f.raid.ID, f.leader.ID, "replacement-quick-add",
+	).Scan(&receiptAttendanceID); err != nil {
+		t.Fatal(err)
+	}
+	if receiptAttendanceID != targetRow.ID {
+		t.Fatalf("quick-add receipt points at %d, want final seat %d", receiptAttendanceID, targetRow.ID)
+	}
 
 	var withdrawn bool
 	if err := f.database.DB.QueryRowContext(ctx,
@@ -244,8 +275,8 @@ func TestReplacementRequestAcceptanceMovesSeatAndRemovesBenchAtomically(t *testi
 	).Scan(&withdrawn); err != nil {
 		t.Fatal(err)
 	}
-	if !withdrawn {
-		t.Fatal("the replaced player's signup remained an open candidate")
+	if withdrawn {
+		t.Fatal("the replaced player's signup must remain open after replacement")
 	}
 
 	stored, err := f.service.ListForRaid(ctx, f.raid.ID)
@@ -365,7 +396,7 @@ func TestReplacementRequestTimeoutRequiresRaidleadDecision(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	expiredService := f.service.WithClock(func() time.Time { return f.now.Add(6 * time.Minute) })
+	expiredService := f.service.WithClock(func() time.Time { return f.now.Add(16 * time.Minute) })
 	if _, err := expiredService.Respond(ctx, first.ID, request.ID, true); !errors.Is(err, ErrRequestExpired) {
 		t.Fatalf("late response error: got %v want ErrRequestExpired", err)
 	}
@@ -384,11 +415,11 @@ func TestReplacementRequestTimeoutRequiresRaidleadDecision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if next.Status != RequestPending || !next.ExpiresAt.Equal(f.now.Add(11*time.Minute)) {
+	if next.Status != RequestPending || !next.ExpiresAt.Equal(f.now.Add(31*time.Minute)) {
 		t.Fatalf("next request did not receive a new five-minute window: %+v", next)
 	}
 
-	cancelService := f.service.WithClock(func() time.Time { return f.now.Add(12 * time.Minute) })
+	cancelService := f.service.WithClock(func() time.Time { return f.now.Add(32 * time.Minute) })
 	if _, err := cancelService.Decide(ctx, f.leader.ID, f.raid.ID, next.ID, "CANCEL", 0, 0, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -435,7 +466,7 @@ func TestManualAssignmentIsRaidleadOnlyAndWaitsForRequestExpiry(t *testing.T) {
 		t.Fatalf("manual assignment must not bypass a live response window: %v", err)
 	}
 
-	expiredService := f.service.WithClock(func() time.Time { return f.now.Add(6 * time.Minute) })
+	expiredService := f.service.WithClock(func() time.Time { return f.now.Add(16 * time.Minute) })
 	if _, err := expiredService.AssignManual(
 		ctx, f.leader.ID, f.raid.ID, f.targetAttendanceID,
 		manualCandidate.ID, manualCharacter.ID, manualCharacter.MainSpec,
@@ -455,5 +486,95 @@ func TestManualAssignmentIsRaidleadOnlyAndWaitsForRequestExpiry(t *testing.T) {
 	}
 	if len(rows) != 1 || rows[0].PlayerID != manualCandidate.ID || rows[0].CharacterID != manualCharacter.ID {
 		t.Fatalf("manual candidate did not receive the selected seat: %+v", rows)
+	}
+}
+
+func TestReplacementRejectsCandidateBenchRemovalWhenBenchCharacterHasUnwithdrawnLoot(t *testing.T) {
+	f := setupRequestFixture(t)
+	ctx := context.Background()
+	candidate, benchCharacter := f.addCandidate(t, "BenchWithLoot", true)
+	otherCharacter := &character.Character{
+		PlayerID: candidate.ID, Name: "OtherHeal", Class: "Priester",
+		MainSpec: "Heilig", SecondSpec: "Disziplin", Active: true,
+		CreatedAt: f.now, UpdatedAt: f.now,
+	}
+	if err := character.NewRepo(f.database.DB).Create(ctx, otherCharacter); err != nil {
+		t.Fatal(err)
+	}
+	lootAward := &loot.Award{
+		RaidID: f.raid.ID, Boss: "Boss", ItemID: "123", ItemName: "Loot",
+		AwardedToPlayerID: candidate.ID, AwardedToCharacterID: &benchCharacter.ID,
+		AwardedToCharacterName: benchCharacter.Name, AwardedByPlayerID: f.leader.ID,
+		Source: "manual", AwardMethod: loot.Main, AwardedAt: f.now,
+		CreatedAt: f.now, UpdatedAt: f.now,
+	}
+	if err := loot.NewRepo(f.database.DB).CreateAward(ctx, lootAward); err != nil {
+		t.Fatal(err)
+	}
+	request, err := f.service.Create(ctx, f.leader.ID, f.raid.ID, f.targetAttendanceID, candidate.ID, otherCharacter.ID, otherCharacter.MainSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.Respond(ctx, candidate.ID, request.ID, true); !errors.Is(err, ErrRequestHasLoot) {
+		t.Fatalf("candidate bench loot should block replacement with HTTP 409 mapping: %v", err)
+	}
+	target, err := attendance.NewRepo(f.database.DB).Get(ctx, f.targetAttendanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if target.PlayerID != f.target.ID || target.CharacterID != f.targetCharacter.ID {
+		t.Fatalf("target seat changed despite bench loot: %+v", target)
+	}
+	rows, err := attendance.NewRepo(f.database.DB).ListByRaid(ctx, f.raid.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	benchStillThere := false
+	for _, row := range rows {
+		if row.PlayerID == candidate.ID && row.IsBench && row.CharacterID == benchCharacter.ID {
+			benchStillThere = true
+		}
+	}
+	if !benchStillThere {
+		t.Fatal("bench row holding unwithdrawn loot was removed")
+	}
+	stored, err := loadReplacementRequest(ctx, f.database.DB, request.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.Status != RequestPending {
+		t.Fatalf("request should remain pending after rolled-back transfer, got %s", stored.Status)
+	}
+}
+
+func TestReplacementListReadsDoNotPersistExpiryAndHideExpiredInboxEntries(t *testing.T) {
+	f := setupRequestFixture(t)
+	ctx := context.Background()
+	candidate, candidateCharacter := f.addCandidate(t, "ReadOnlyExpiry", false)
+	request, err := f.service.Create(ctx, f.leader.ID, f.raid.ID, f.targetAttendanceID, candidate.ID, candidateCharacter.ID, candidateCharacter.MainSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expired := f.service.WithClock(func() time.Time { return f.now.Add(16 * time.Minute) })
+	staffRows, err := expired.ListForRaid(ctx, f.raid.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(staffRows) != 1 || staffRows[0].Status != RequestLeadDecision {
+		t.Fatalf("staff read should project expired state: %+v", staffRows)
+	}
+	inbox, err := expired.ListMine(ctx, candidate.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inbox) != 0 {
+		t.Fatalf("expired request appeared in player inbox: %+v", inbox)
+	}
+	stored, err := loadReplacementRequest(ctx, f.database.DB, request.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.Status != RequestPending {
+		t.Fatalf("read endpoint persisted expiry status %s", stored.Status)
 	}
 }

@@ -126,6 +126,7 @@ func (s *RequestService) EnrichCandidates(
 		candidate.CharacterName = p.CharacterName
 		candidate.Class = validation.NormalizeClassName(p.Class)
 		candidate.GearScore = p.GearScore
+		candidate.TargetPlayerDeclined = vacancy.ExcludedPlayerID > 0 && declined[vacancy.ExcludedPlayerID]
 		candidate.IsGuest = p.PlayerRole == validation.RoleGuest
 		candidate.CanRequest = p.PlayerActive && p.Username != nil && strings.TrimSpace(*p.Username) != ""
 		candidate.Tentative = tentative[p.PlayerID]
@@ -156,11 +157,11 @@ func (s *RequestService) EnrichCandidates(
 	}
 
 	for _, candidate := range candidates {
-		if declined[candidate.PlayerID] || rostered[candidate.PlayerID] {
+		if declined[candidate.PlayerID] || rostered[candidate.PlayerID] || candidate.PlayerID == vacancy.ExcludedPlayerID {
 			continue
 		}
 		p, ok := byCharacter[candidate.CharacterID]
-		if !ok || p.PlayerID != candidate.PlayerID {
+		if !ok || p.PlayerID != candidate.PlayerID || (vacancy.MinGearScore != nil && (p.GearScore == nil || *p.GearScore < *vacancy.MinGearScore)) {
 			continue
 		}
 		key := strconv.FormatInt(candidate.CharacterID, 10) + ":" + candidate.Spec
@@ -175,7 +176,7 @@ func (s *RequestService) EnrichCandidates(
 	if includeDirectory {
 		queryLower := strings.ToLower(strings.TrimSpace(query))
 		for _, p := range profiles {
-			if declined[p.PlayerID] || rostered[p.PlayerID] {
+			if declined[p.PlayerID] || rostered[p.PlayerID] || p.PlayerID == vacancy.ExcludedPlayerID {
 				continue
 			}
 			if !strings.Contains(strings.ToLower(p.CharacterName), queryLower) &&
@@ -187,6 +188,9 @@ func (s *RequestService) EnrichCandidates(
 				specs = append(specs, p.SecondSpec)
 			}
 			for _, spec := range specs {
+				if vacancy.MinGearScore != nil && (p.GearScore == nil || *p.GearScore < *vacancy.MinGearScore) {
+					continue
+				}
 				role, ok := RoleForSpec(p.Class, spec)
 				if !ok || role != vacancy.Role {
 					continue

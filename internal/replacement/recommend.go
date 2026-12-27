@@ -14,10 +14,11 @@ import (
 )
 
 type Vacancy struct {
-	Role         validation.AttendanceRole
-	Class        string
-	Spec         string
-	MinGearScore *int
+	Role             validation.AttendanceRole
+	Class            string
+	Spec             string
+	MinGearScore     *int
+	ExcludedPlayerID int64
 }
 
 type Input struct {
@@ -51,6 +52,7 @@ type Candidate struct {
 	NewDebuffs            []string                  `json:"new_debuffs"`
 	Reasons               []string                  `json:"reasons"`
 	Warnings              []string                  `json:"warnings"`
+	TargetPlayerDeclined  bool                      `json:"target_player_declined"`
 }
 
 // RoleForSpec maps the German class/spec names stored by the WotLK 3.3.5a
@@ -139,7 +141,7 @@ func Recommend(in Input) []Candidate {
 	added := map[string]bool{}
 	result := []Candidate{}
 	add := func(playerID, characterID int64, name, className, spec, source string) {
-		if declined[playerID] || name == "" || className == "" || spec == "" {
+		if declined[playerID] || playerID == in.Vacancy.ExcludedPlayerID || name == "" || className == "" || spec == "" {
 			return
 		}
 		role, ok := RoleForSpec(className, spec)
@@ -172,6 +174,9 @@ func Recommend(in Input) []Candidate {
 		}
 		if c, exists := characters[characterID]; exists {
 			candidate.GearScore = c.GearScore
+		}
+		if in.Vacancy.MinGearScore != nil && (candidate.GearScore == nil || *candidate.GearScore < *in.Vacancy.MinGearScore) {
+			return
 		}
 		if candidate.Tentative {
 			candidate.Warnings = append(candidate.Warnings, "Spieler ist als unsicher gemeldet")

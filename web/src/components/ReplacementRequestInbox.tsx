@@ -46,10 +46,13 @@ export function ReplacementRequestInbox() {
   useEffect(() => {
     void refresh()
     const poll = window.setInterval(() => {
-      setNow(Date.now())
       void refresh()
     }, 15000)
-    return () => window.clearInterval(poll)
+    const clock = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => {
+      window.clearInterval(poll)
+      window.clearInterval(clock)
+    }
   }, [refresh])
 
   const respond = async (request: InboxRequest, action: 'ACCEPT' | 'DECLINE') => {

@@ -71,6 +71,7 @@ func (a *API) getReplacementCandidates(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	targetAttendanceID := int64(0)
+	excludedPlayerID := int64(0)
 	if raw := r.URL.Query().Get("target_attendance_id"); raw != "" {
 		value, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || value <= 0 {
@@ -103,6 +104,7 @@ func (a *API) getReplacementCandidates(w http.ResponseWriter, r *http.Request) {
 		for _, row := range attendanceRows {
 			if row.ID == targetAttendanceID && !row.IsBench {
 				found = true
+				excludedPlayerID = row.PlayerID
 				if row.Role != role {
 					BadRequest(w, "selected raid seat has a different role")
 					return
@@ -131,7 +133,7 @@ func (a *API) getReplacementCandidates(w http.ResponseWriter, r *http.Request) {
 		Absences:   signups.Absences,
 		Characters: characters,
 		Vacancy: replacement.Vacancy{
-			Role: role, Class: className, Spec: spec, MinGearScore: minimum,
+			Role: role, Class: className, Spec: spec, MinGearScore: minimum, ExcludedPlayerID: excludedPlayerID,
 		},
 	})
 	if a.ReplacementRequests != nil {

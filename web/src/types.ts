@@ -236,6 +236,7 @@ export interface ReplacementCandidate {
   coverage_score: number
   reasons: string[]
   warnings: string[]
+  target_player_declined: boolean
 }
 
 export interface Attendance {

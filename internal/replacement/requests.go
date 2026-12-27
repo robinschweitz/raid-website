@@ -14,6 +14,7 @@ import (
 	"raid-website/internal/character"
 	"raid-website/internal/loot"
 	"raid-website/internal/player"
+	"raid-website/internal/push"
 	"raid-website/internal/raid"
 	"raid-website/internal/raidcorrection"
 	"raid-website/internal/raidpermission"
@@ -30,7 +31,7 @@ var (
 	ErrRequestHasLoot   = errors.New("target seat has unwithdrawn loot")
 )
 
-const RequestResponseWindow = 5 * time.Minute
+const RequestResponseWindow = 15 * time.Minute
 
 // RequestStatus is the persisted state of a single candidate invitation.
 // A pending request never reserves a raid seat; only an accepted request does.
@@ -82,8 +83,9 @@ type Request struct {
 // RequestService coordinates replacement state, roster corrections and audit writes.
 // All operations that can change request or attendance state use one database transaction.
 type RequestService struct {
-	db  bun.IDB
-	now func() time.Time
+	db   bun.IDB
+	now  func() time.Time
+	push *push.Service
 }
 
 func NewRequestService(db bun.IDB) *RequestService {
@@ -92,6 +94,12 @@ func NewRequestService(db bun.IDB) *RequestService {
 
 // WithClock returns a copy using a supplied clock. Tests use this to exercise
 // the expiry boundary without sleeping or depending on wall-clock timing.
+// WithPush attaches the opt-in push service. Delivery is best-effort and happens
+// only after a successful request transaction commits.
+func (s *RequestService) WithPush(sender *push.Service) *RequestService {
+	return &RequestService{db: s.db, now: s.now, push: sender}
+}
+
 func (s *RequestService) WithClock(now func() time.Time) *RequestService {
 	if now == nil {
 		return s
@@ -269,12 +277,14 @@ func (s *RequestService) Create(ctx context.Context, actorID, raidID, targetAtte
 		}
 		return requestAudit(ctx, tx, actorID, "request_created", nil, created, "")
 	})
+	if err == nil && created != nil && s.push != nil {
+		s.push.NotifyPlayers(ctx, push.KindReplacement, actorID, []int64{candidatePlayerID})
+	}
 	return created, err
 }
 
-// expire promotes overdue requests to LEAD_DECISION and writes a system audit
-// event. It is called by list endpoints as well as by response/decision paths, so
-// the server—not a browser countdown—is authoritative for the deadline.
+// expire promotes overdue requests to LEAD_DECISION as part of a write operation.
+// Read endpoints project expired requests without opening a SQLite writer transaction.
 func (s *RequestService) expire(ctx context.Context, raidID *int64) error {
 	return s.transaction(ctx, func(ctx context.Context, tx bun.Tx) error {
 		rows, err := expiredReplacementRequests(ctx, tx, s.now(), raidID)
@@ -288,7 +298,7 @@ func (s *RequestService) expire(ctx context.Context, raidID *int64) error {
 			if err := updateReplacementRequest(ctx, tx, &rows[i], "status", "updated_at"); err != nil {
 				return err
 			}
-			if err := requestAudit(ctx, tx, 0, "response_timeout", &before, &rows[i], "Fünf-Minuten-Antwortfrist abgelaufen"); err != nil {
+			if err := requestAudit(ctx, tx, 0, "response_timeout", &before, &rows[i], "15-Minuten-Antwortfrist abgelaufen"); err != nil {
 				return err
 			}
 		}
@@ -297,27 +307,36 @@ func (s *RequestService) expire(ctx context.Context, raidID *int64) error {
 }
 
 func (s *RequestService) ListForRaid(ctx context.Context, raidID int64) ([]Request, error) {
-	if err := s.expire(ctx, &raidID); err != nil {
+	rows, err := listReplacementRequestsForRaid(ctx, s.db, raidID)
+	if err != nil {
 		return nil, err
 	}
-	return listReplacementRequestsForRaid(ctx, s.db, raidID)
-}
-func (s *RequestService) ListMine(ctx context.Context, playerID int64) ([]Request, error) {
-	if err := s.expire(ctx, nil); err != nil {
-		return nil, err
+	for i := range rows {
+		if rows[i].Status == RequestPending && !s.now().Before(rows[i].ExpiresAt) {
+			rows[i].Status = RequestLeadDecision
+		}
 	}
-	return listMyReplacementRequests(ctx, s.db, playerID)
+	return rows, nil
 }
 
-// removeCandidateBenchRows removes the invited replacement's old bench rows before
+func (s *RequestService) ListMine(ctx context.Context, playerID int64) ([]Request, error) {
+	return listMyReplacementRequests(ctx, s.db, playerID, s.now())
+}
+
+// removeCandidateBenchRows removes the invited replacement// removeCandidateBenchRows removes the invited replacement's old bench rows before
 // CorrectAttendance runs its duplicate-roster validation. The caller's transaction
 // keeps the bench cleanup and the final seat transfer atomic.
-func removeCandidateBenchRows(ctx context.Context, tx bun.IDB, rows []attendance.Attendance, actorID int64, reason string) error {
+func removeCandidateBenchRows(ctx context.Context, tx bun.IDB, rows []attendance.Attendance, targetAttendanceID, actorID int64, reason string) error {
+	correction := raidcorrection.NewService(raidcorrection.NewRepo(tx))
 	for i := range rows {
-		if err := deleteReplacementBenchAttendance(ctx, tx, rows[i].ID); err != nil {
+		err := correction.RemoveAttendanceForReplacement(ctx, rows[i].RaidID, rows[i].ID, targetAttendanceID, actorID)
+		if errors.Is(err, raidcorrection.ErrHasLoot) {
+			return ErrRequestHasLoot
+		}
+		if err != nil {
 			return err
 		}
-		if err := audit.NewRepo(tx).Record(ctx, actorID, "raid_attendance", rows[i].ID, "replacement_bench_removed", &rows[i], nil, reason); err != nil {
+		if err := audit.NewRepo(tx).Record(ctx, actorID, "attendance", rows[i].ID, "replacement_bench_removed", &rows[i], nil, reason); err != nil {
 			return err
 		}
 	}
@@ -398,26 +417,11 @@ func (s *RequestService) Respond(ctx context.Context, playerID, requestID int64,
 		}
 		targetBefore := *target
 		// Remove matching bench rows before CorrectAttendance checks for duplicate players.
-		if err := removeCandidateBenchRows(ctx, tx, bench, playerID, "Ersatzbankeintrag bei Platzübernahme entfernt"); err != nil {
+		if err := removeCandidateBenchRows(ctx, tx, bench, target.ID, playerID, "Ersatzbankeintrag bei Platzübernahme entfernt"); err != nil {
 			return err
 		}
-		// The replaced player's old signup must not become an eligible open candidate
-		// after their attendance row is transferred to the accepted replacement.
-		oldSignup, signupErr := activeReplacementSignup(ctx, tx, req.RaidID, req.TargetPlayerID, req.TargetCharacterID)
-		if signupErr != nil {
-			return signupErr
-		}
-		if oldSignup != nil {
-			beforeSignup := *oldSignup
-			if err := withdrawReplacementSignup(ctx, tx, oldSignup.ID, now); err != nil {
-				return err
-			}
-			oldSignup.IsWithdrawn = true
-			if err := audit.NewRepo(tx).Record(ctx, playerID, "raid_signup", oldSignup.ID, "replacement_withdraw", beforeSignup, oldSignup, "Spieler wurde im Raid durch einen Ersatz ersetzt"); err != nil {
-				return err
-			}
-		}
-
+		// The replaced player's signup deliberately stays open (FR-12.8).
+		// Candidate search excludes them only for this selected seat.
 		characterName := candidateChar.Name
 		className := candidateChar.Class
 		specName := req.CandidateSpec
@@ -567,6 +571,9 @@ func (s *RequestService) Decide(ctx context.Context, actorID, raidID, requestID 
 		result = next
 		return requestAudit(ctx, tx, actorID, "next_candidate_requested", nil, next, "")
 	})
+	if err == nil && result != nil && action == "NEXT" && s.push != nil {
+		s.push.NotifyPlayers(ctx, push.KindReplacement, actorID, []int64{candidatePlayerID})
+	}
 	return result, err
 }
 
@@ -672,24 +679,10 @@ func (s *RequestService) AssignManual(ctx context.Context, actorID, raidID, targ
 		}
 		targetBefore := *target
 		// Clear the bench row before roster duplicate validation in CorrectAttendance.
-		if err := removeCandidateBenchRows(ctx, tx, bench, actorID, "Ersatzbankeintrag bei manueller Platzübernahme entfernt"); err != nil {
+		if err := removeCandidateBenchRows(ctx, tx, bench, target.ID, actorID, "Ersatzbankeintrag bei manueller Platzübernahme entfernt"); err != nil {
 			return err
 		}
-		oldSignup, signupErr := activeReplacementSignup(ctx, tx, raidID, target.PlayerID, target.CharacterID)
-		if signupErr != nil {
-			return signupErr
-		}
-		if oldSignup != nil {
-			beforeSignup := *oldSignup
-			if err := withdrawReplacementSignup(ctx, tx, oldSignup.ID, s.now()); err != nil {
-				return err
-			}
-			oldSignup.IsWithdrawn = true
-			if err := audit.NewRepo(tx).Record(ctx, actorID, "raid_signup", oldSignup.ID, "replacement_withdraw", beforeSignup, oldSignup, "Spieler wurde manuell durch die Raidleitung ersetzt"); err != nil {
-				return err
-			}
-		}
-
+		// The outgoing player's signup remains open, matching normal roster removal.
 		characterName := candidateCharacter.Name
 		className := candidateCharacter.Class
 		specName := spec

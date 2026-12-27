@@ -36,13 +36,6 @@ type historyRow struct {
 	LastPlayedAt *time.Time `bun:"last_played_at"`
 }
 
-type activeSignup struct {
-	ID          int64 `bun:"id"`
-	PlayerID    int64 `bun:"player_id"`
-	CharacterID int64 `bun:"character_id"`
-	IsWithdrawn bool  `bun:"is_withdrawn"`
-}
-
 func reserveReplacementWriter(ctx context.Context, tx bun.Tx) error {
 	_, err := tx.ExecContext(ctx, "UPDATE players SET id = id WHERE id = -1")
 	return err
@@ -160,7 +153,7 @@ func listReplacementRequestsForRaid(ctx context.Context, db bun.IDB, raidID int6
 	return rows, err
 }
 
-func listMyReplacementRequests(ctx context.Context, db bun.IDB, playerID int64) ([]Request, error) {
+func listMyReplacementRequests(ctx context.Context, db bun.IDB, playerID int64, now time.Time) ([]Request, error) {
 	rows := make([]Request, 0)
 	err := db.NewSelect().Model(&rows).
 		ColumnExpr("replacement_request.*").
@@ -176,16 +169,9 @@ func listMyReplacementRequests(ctx context.Context, db bun.IDB, playerID int64) 
 		Join("JOIN raids AS raid ON raid.id = replacement_request.raid_id").
 		Where("replacement_request.candidate_player_id = ?", playerID).
 		Where("replacement_request.status = ?", RequestPending).
+		Where("replacement_request.expires_at > ?", now).
 		OrderExpr("replacement_request.expires_at ASC, replacement_request.id ASC").Scan(ctx)
 	return rows, err
-}
-
-func deleteReplacementBenchAttendance(ctx context.Context, tx bun.IDB, id int64) error {
-	if _, err := tx.ExecContext(ctx, "DELETE FROM raid_quick_add_requests WHERE attendance_id = ?", id); err != nil {
-		return err
-	}
-	_, err := tx.NewDelete().Model((*attendance.Attendance)(nil)).Where("id = ?", id).Exec(ctx)
-	return err
 }
 
 func replacementBenchRows(ctx context.Context, db bun.IDB, raidID, playerID int64) ([]attendance.Attendance, error) {
@@ -193,24 +179,6 @@ func replacementBenchRows(ctx context.Context, db bun.IDB, raidID, playerID int6
 	err := db.NewSelect().Model(&rows).Where("raid_id = ?", raidID).
 		Where("player_id = ?", playerID).Where("is_bench = TRUE").Order("id ASC").Scan(ctx)
 	return rows, err
-}
-
-func activeReplacementSignup(ctx context.Context, db bun.IDB, raidID, playerID, characterID int64) (*activeSignup, error) {
-	row := new(activeSignup)
-	err := db.NewSelect().TableExpr("raid_signups").Column("id", "player_id", "character_id", "is_withdrawn").
-		Where("raid_id = ?", raidID).Where("player_id = ?", playerID).
-		Where("character_id = ?", characterID).Where("is_withdrawn = FALSE").
-		Limit(1).Scan(ctx, row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	return row, err
-}
-
-func withdrawReplacementSignup(ctx context.Context, db bun.IDB, id int64, now time.Time) error {
-	_, err := db.NewUpdate().Table("raid_signups").Set("is_withdrawn = TRUE").
-		Set("updated_at = ?", now).Where("id = ?", id).Exec(ctx)
-	return err
 }
 
 func activeReplacementRequestsForSeat(ctx context.Context, db bun.IDB, attendanceID int64) ([]Request, error) {

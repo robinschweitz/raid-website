@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"raid-website/internal/raidcorrection"
 	"raid-website/internal/raidpermission"
 	"raid-website/internal/replacement"
 	"raid-website/internal/validation"
@@ -234,7 +235,7 @@ func writeReplacementError(w http.ResponseWriter, err error) {
 		WriteError(w, http.StatusConflict, "request_expired", "Die Antwortfrist ist abgelaufen. Die Raidleitung muss entscheiden.")
 	case errors.Is(err, replacement.ErrRequestConflict):
 		WriteError(w, http.StatusConflict, "replacement_conflict", "Der Raidplatz oder die Ersatzanfrage wurde inzwischen geändert.")
-	case errors.Is(err, replacement.ErrRequestHasLoot):
+	case errors.Is(err, replacement.ErrRequestHasLoot), errors.Is(err, raidcorrection.ErrHasLoot):
 		WriteError(w, http.StatusConflict, "attendance_has_loot", "Der bisherige Spieler hat in diesem Raid noch nicht zurückgenommenen Loot. Ziehe den Loot zuerst zurück.")
 	case errors.Is(err, replacement.ErrRequestRaidState):
 		WriteError(w, http.StatusConflict, "raid_state", "Der Raid ist nicht mehr aktiv.")

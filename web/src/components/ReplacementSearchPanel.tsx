@@ -148,7 +148,7 @@ export function ReplacementSearchPanel({ raidID, attendance, classSpecs, playerN
         candidate_character_id: candidate.character_id,
         spec: candidate.spec,
       })
-      setMessage('Ersatzanfrage an ' + candidate.character_name + ' gesendet. Die Antwortfrist beträgt fünf Minuten.')
+      setMessage('Ersatzanfrage an ' + candidate.character_name + ' gesendet. Die Antwortfrist beträgt 15 Minuten.')
       await refreshRequests()
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Ersatzanfrage konnte nicht gesendet werden.')
@@ -159,7 +159,7 @@ export function ReplacementSearchPanel({ raidID, attendance, classSpecs, playerN
 
   const manualAssign = async (candidate: ReplacementCandidate) => {
     if (!selectedSeat || !canDecide || loading) return
-    const confirmed = window.confirm('Diesen Kandidaten ohne Website-Login direkt auf den ausgewählten Raidplatz setzen? Die bisherige Anmeldung wird zurückgezogen und die Änderung protokolliert.')
+    const confirmed = window.confirm('Diesen Kandidaten ohne Website-Login direkt auf den ausgewählten Raidplatz setzen? Die Anmeldung des bisherigen Spielers bleibt offen; der Raidplatz wird protokolliert.')
     if (!confirmed) return
     setLoading(true)
     setError('')
@@ -288,6 +288,7 @@ export function ReplacementSearchPanel({ raidID, attendance, classSpecs, playerN
                   <span className="replacement-candidate-meta">{roleLabel(candidate.role)} · {candidate.gear_score == null ? 'GS unbekannt' : 'GS ' + candidate.gear_score}</span>
                   <span className="replacement-candidate-meta">Einsätze in den letzten zehn vergleichbaren Raids: {candidate.recent_attendance_count} · {candidate.last_played_at ? 'Zuletzt ' + new Date(candidate.last_played_at).toLocaleDateString('de-DE') : 'Historisch noch nicht eingesetzt'}</span>
                   <p className="replacement-candidate-reasons">{candidate.reasons.join(' · ')}</p>
+                  {!candidate.target_player_declined && <p className="field-hint">Der bisherige Spieler hat nicht abgesagt. Seine Anmeldung bleibt offen.</p>}
                   <div className="replacement-effect-groups">
                     <span><strong>Buffs:</strong> {candidate.buffs.length ? candidate.buffs.join(' · ') : 'keine erfasst'}</span>
                     <span><strong>Debuffs:</strong> {candidate.debuffs.length ? candidate.debuffs.join(' · ') : 'keine erfasst'}</span>
@@ -349,7 +350,7 @@ export function ReplacementSearchPanel({ raidID, attendance, classSpecs, playerN
             </article>
           ))}
         </section>
-        <p className="replacement-search-footnote">Die Antwort muss innerhalb von fünf Minuten erfolgen. Läuft die Frist ab, entscheidet die Raidleitung über den nächsten Kandidaten oder beendet die Anfrage. Ein angenommener Ersatz übernimmt den gewählten Platz atomar; die Historie bleibt im Änderungsprotokoll nachvollziehbar.</p>
+        <p className="replacement-search-footnote">Die Antwort muss innerhalb von 15 Minuten erfolgen. Läuft die Frist ab, entscheidet die Raidleitung über den nächsten Kandidaten oder beendet die Anfrage. Ein angenommener Ersatz übernimmt den gewählten Platz atomar; die Historie bleibt im Änderungsprotokoll nachvollziehbar.</p>
       </div>
     </details>
   )

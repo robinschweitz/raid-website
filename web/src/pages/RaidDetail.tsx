@@ -12,6 +12,7 @@ import { RaidSignups } from '../components/RaidSignups'
 import { RaidLeadersEditor } from '../components/RaidLeadersEditor'
 import { atLeast, catalogModeLabels, catalogRaidSizes, type ArchiveResponse, type Absence, type Attendance, type AttendanceRole, type SignupOverview, type CatalogBoss, type CatalogItemDrop, type Character, type LootAward, type LootCatalog, type Player, type Raid, type RaidSeries, isDeclined } from '../types'
 import { matchesCatalogItem } from '../catalog'
+import { actionBits, has as hasPermission } from '../raidPermissionTasks'
 import { canonicalClass, useCharacterOptions } from '../characterOptions'
 import { SpecSelect } from '../components/SpecSelect'
 import { RaidQuickAdd } from '../components/RaidQuickAdd'
@@ -201,7 +202,7 @@ function RaidDetail({ raidID, initialView }: Props) {
   const editable = !!raid && (isActiveRaid || raid.status === 'COMPLETED')
   const canRoster = !!(mask & 1) && editable
   // The replacement controls use the same occurrence-scoped Roster permission.
-  const canReplace = !!(mask & (1 << 7)) && editable
+  const canReplace = hasPermission(mask, actionBits.addAttendance) && editable
   const canDecideReplacement = canReplace
   const canLoot = !!(mask & 4) && editable
   const canWrite = view === 'roster' ? canRoster : view === 'loot' ? canLoot : canRoster || canLoot

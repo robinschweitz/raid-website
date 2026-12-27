@@ -130,7 +130,7 @@ func New(db *bun.DB, opts Options) (http.Handler, error) {
 		Registration:        registrationSvc,
 		AccountMerge:        accountmerge.NewService(accountmerge.NewRepo(db)),
 		Push:                pushSvc,
-		ReplacementRequests: replacement.NewRequestService(db),
+		ReplacementRequests: replacement.NewRequestService(db).WithPush(pushSvc),
 	})
 
 	mux := http.NewServeMux()

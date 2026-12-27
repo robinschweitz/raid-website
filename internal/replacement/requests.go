@@ -329,14 +329,11 @@ func (s *RequestService) ListMine(ctx context.Context, playerID int64) ([]Reques
 func removeCandidateBenchRows(ctx context.Context, tx bun.IDB, rows []attendance.Attendance, targetAttendanceID, actorID int64, reason string) error {
 	correction := raidcorrection.NewService(raidcorrection.NewRepo(tx))
 	for i := range rows {
-		err := correction.RemoveAttendanceForReplacement(ctx, rows[i].RaidID, rows[i].ID, targetAttendanceID, actorID)
+		err := correction.RemoveAttendanceForReplacement(ctx, rows[i].RaidID, rows[i].ID, targetAttendanceID, actorID, reason)
 		if errors.Is(err, raidcorrection.ErrHasLoot) {
 			return ErrRequestHasLoot
 		}
 		if err != nil {
-			return err
-		}
-		if err := audit.NewRepo(tx).Record(ctx, actorID, "attendance", rows[i].ID, "replacement_bench_removed", &rows[i], nil, reason); err != nil {
 			return err
 		}
 	}

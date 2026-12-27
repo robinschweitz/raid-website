@@ -84,6 +84,7 @@ test('raid roster separates MDD and RDD and replacement search locks a selected 
   assert.ok(groups.includes("'Verstärkung'"))
   assert.ok(groups.includes("'Elementar'"))
   assert.ok(panel.includes('damageGroupLabel(selectedSeat)'))
+  assert.ok(panel.includes('damageGroupLabel(candidate)'))
   assert.ok(panel.includes('rosterGroup'))
   assert.ok(backend.includes('DamageGroupForSpec'))
   assert.ok(backend.includes('DamageGroup string'))

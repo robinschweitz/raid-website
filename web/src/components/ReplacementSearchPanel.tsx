@@ -46,7 +46,7 @@ const statusLabels: Record<ReplacementRequest['status'], string> = {
   SUPERSEDED: 'Nächster Kandidat',
 }
 const roleLabel = (role: AttendanceRole) => role === 'TANK' ? 'Tank' : role === 'HEAL' ? 'Heiler' : 'DD'
-const damageGroupLabel = (row: Attendance) => rosterGroup(row) === 'MELEE' ? 'MDD' : rosterGroup(row) === 'RANGED' ? 'RDD' : 'DD-Spezialisierung unklar'
+const damageGroupLabel = (row: Pick<Attendance, 'role' | 'class' | 'spec'>) => rosterGroup(row) === 'MELEE' ? 'MDD' : rosterGroup(row) === 'RANGED' ? 'RDD' : 'DD-Spezialisierung unklar'
 const countdown = (value: string, now: number) => {
   const ms = Math.max(0, Date.parse(value) - now)
   return String(Math.floor(ms / 60000)) + ':' + String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')
@@ -289,7 +289,7 @@ export function ReplacementSearchPanel({ raidID, attendance, classSpecs, playerN
                     {candidate.is_guest && <span className="badge">Gast</span>}
                   </div>
                   <span className="replacement-candidate-meta">{candidate.spec} · {candidate.class} · {playerName(candidate.player_id)}</span>
-                  <span className="replacement-candidate-meta">{roleLabel(candidate.role)} · {candidate.gear_score == null ? 'GS unbekannt' : 'GS ' + candidate.gear_score}</span>
+                  <span className="replacement-candidate-meta">{roleLabel(candidate.role)}{candidate.role === 'DD' ? ' · ' + damageGroupLabel(candidate) : ''} · {candidate.gear_score == null ? 'GS unbekannt' : 'GS ' + candidate.gear_score}</span>
                   <span className="replacement-candidate-meta">Einsätze in den letzten zehn vergleichbaren Raids: {candidate.recent_attendance_count} · {candidate.last_played_at ? 'Zuletzt ' + new Date(candidate.last_played_at).toLocaleDateString('de-DE') : 'Historisch noch nicht eingesetzt'}</span>
                   <p className="replacement-candidate-reasons">{candidate.reasons.join(' · ')}</p>
                   {!candidate.target_player_declined && <p className="field-hint">Der bisherige Spieler hat nicht abgesagt. Seine Anmeldung bleibt offen.</p>}

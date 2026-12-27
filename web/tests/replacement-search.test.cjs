@@ -55,3 +55,18 @@ test('replacement search uses the responsive icy roster design and release note'
   assert.ok(release.includes('Intelligente Ersatzsuche und Ersatzanfragen'))
   assert.ok(!release.includes('Discord'))
 })
+
+test('Ersatzgrill demo is a route inside the real raid website and uses the real search UI', () => {
+  const app = read('App.tsx')
+  const demo = read('pages/ReplacementDemo.tsx')
+  const api = read('api.ts')
+  const auth = read('auth.tsx')
+  assert.ok(app.includes("parts[0] === 'ersatzgrill-demo'"))
+  assert.ok(app.includes("path !== '/ersatzgrill-demo'"))
+  assert.ok(demo.includes('<RaidBanner'))
+  assert.ok(demo.includes('<RaidRosterBoard'))
+  assert.ok(demo.includes('<ReplacementSearchPanel'))
+  assert.ok(api.includes('handleReplacementDemoRequest'))
+  assert.ok(auth.includes('if (isReplacementDemoPath())'))
+  assert.ok(demo.includes('Nur Beispieldaten'))
+})

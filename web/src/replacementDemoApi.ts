@@ -200,7 +200,11 @@ export function handleReplacementDemoRequest<T>(method: string, path: string, bo
   if (method === 'POST' && /^\/api\/v1\/raids\/\d+\/attendance\/replacement-manual$/.test(path)) {
     const target = roster.find((row) => row.id === Number(input.target_attendance_id))
     const candidate = candidateFor(Number(input.candidate_player_id), Number(input.candidate_character_id))
+    const liveRequest = visibleRequests().find((request) => request.target_attendance_id === target?.id && request.status === 'PENDING')
     if (!target || !candidate || candidate.can_request) throw new Error('Für diese manuelle Demo-Übernahme ist ein Kandidat ohne Login erforderlich.')
+    if (liveRequest) throw new Error('Eine laufende 15-Minuten-Anfrage darf nicht durch eine manuelle Übernahme umgangen werden.')
+    const expiredRequest = requests.find((request) => request.target_attendance_id === target.id && request.status === 'PENDING' && Date.parse(request.expires_at) <= Date.now())
+    if (expiredRequest) expiredRequest.status = 'CANCELLED'
     assignCandidate({ ...makeRequest(target, candidate) }, candidate)
     return { ...target } as T
   }

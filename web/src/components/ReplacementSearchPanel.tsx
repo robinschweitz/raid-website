@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api, ApiError } from '../api'
+import { isReplacementDemoPath } from '../replacementDemoApi'
 import { ClassEmblem } from './ClassEmblem'
 import { ErrorMessage } from './ErrorMessage'
 import type { Attendance, AttendanceRole, ReplacementCandidate } from '../types'
@@ -176,7 +177,7 @@ export function ReplacementSearchPanel({ raidID, attendance, classSpecs, playerN
       setSearched(false)
       setResolvingRequestID(null)
       await refreshRequests()
-      window.location.reload()
+      if (!isReplacementDemoPath()) window.location.reload()
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Manuelle Übernahme fehlgeschlagen.')
     } finally {

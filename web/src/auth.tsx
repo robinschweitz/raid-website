@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError } from './api'
 import { supportSession } from './supportSession'
+import { isReplacementDemoPath } from './replacementDemoApi'
 import { browserHasPushAPI, checkInPush, disablePushOnLogout } from './pushNotifications'
 import type { Player } from './types'
 import { getWebAuthnCredential, type WebAuthnBeginResponse } from './webauthn'
@@ -32,6 +33,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     const requestVersion = ++version.current
+    if (isReplacementDemoPath()) {
+      setPlayer(null)
+      setError('')
+      setLoading(false)
+      return
+    }
     setLoading(true)
     setError('')
     try {

@@ -5,7 +5,7 @@ import { RaidBanner } from '../components/RaidBanner'
 import { RaidRosterBoard } from '../components/RaidRosterBoard'
 import { ReplacementSearchPanel } from '../components/ReplacementSearchPanel'
 import { ErrorMessage } from '../components/ErrorMessage'
-import type { Attendance, AttendanceRole } from '../types'
+import type { Attendance } from '../types'
 import {
   getReplacementDemoRoster,
   resetReplacementDemo,
@@ -113,7 +113,7 @@ function CandidateInbox({ actorID, onRosterChanged }: { actorID: number; onRoste
 export function ReplacementDemoPage() {
   const [attendance, setAttendance] = useState<Attendance[]>([])
   const [persona, setPersona] = useState<'staff' | 'candidate'>('staff')
-  const [candidateID, setCandidateID] = useState(14)
+  const [candidateID, setCandidateID] = useState(21)
   const [lootBlock, setLootBlock] = useState(false)
 
   const refreshRoster = useCallback(() => setAttendance(getReplacementDemoRoster()), [])
@@ -137,8 +137,6 @@ export function ReplacementDemoPage() {
   }
 
   const playerName = (id: number) => players[id] ?? 'Spieler #' + id
-  const roleLabel = (role: AttendanceRole) => role === 'TANK' ? 'Tank' : role === 'HEAL' ? 'Heiler' : 'DD'
-
   return (
     <div className="raid-detail replacement-demo-page">
       <div className="page-heading">

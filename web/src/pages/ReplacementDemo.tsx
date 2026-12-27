@@ -7,29 +7,39 @@ import { ReplacementSearchPanel } from '../components/ReplacementSearchPanel'
 import { ErrorMessage } from '../components/ErrorMessage'
 import type { Attendance } from '../types'
 import {
+  demoCompositions,
+  getReplacementDemoComposition,
   getReplacementDemoRoster,
   resetReplacementDemo,
+  getReplacementDemoFocusedPlayerID,
   setReplacementDemoActor,
+  setReplacementDemoComposition,
   setReplacementDemoLootBlock,
+  type DemoComposition,
   type DemoReplacementRequest,
 } from '../replacementDemoApi'
 
 const classSpecs: Record<string, string[]> = {
-  'Todesritter': ['Blut', 'Frost', 'Unheilig'],
-  'Druide': ['Gleichgewicht', 'Wilder Kampf', 'Wiederherstellung'],
+  'Todesritter': ['Blut (Tank)', 'Blut (DD)', 'Frost', 'Unheilig'],
+  'Druide': ['Gleichgewicht (Eule)', 'Wilder Kampf (Cat)', 'Wiederherstellung (Baum)', 'Wächter (Tank / Bär)'],
   'Jäger': ['Tierherrschaft', 'Treffsicherheit', 'Überleben'],
   'Magier': ['Arkan', 'Feuer', 'Frost'],
-  'Paladin': ['Heilig', 'Schutz', 'Vergeltung'],
+  'Paladin': ['Heilig', 'Schutz (Tank)', 'Vergeltung'],
   'Priester': ['Disziplin', 'Heilig', 'Schatten'],
   'Schamane': ['Elementar', 'Verstärkung', 'Wiederherstellung'],
   'Schurke': ['Meucheln', 'Kampf', 'Täuschung'],
   'Hexer': ['Gebrechen', 'Dämonologie', 'Zerstörung'],
-  'Krieger': ['Waffen', 'Furor', 'Schutz'],
+  'Krieger': ['Waffen', 'Furor', 'Schutz (Tank)'],
 }
 
 const players: Record<number, string> = {
-  10: 'Mira', 14: 'Saphira', 20: 'Arathi', 21: 'Kallista', 22: 'Bromm',
-  23: 'Mordred', 18: 'Thalia', 19: 'Nerissa',
+  10: 'Mira', 11: 'Thorgar', 12: 'Kharon', 13: 'Aurelia', 14: 'Saphira',
+  15: 'Veyra', 16: 'Rokhan', 17: 'Elowen', 18: 'Thalia', 19: 'Nerissa',
+  20: 'Arathi', 21: 'Kallista', 22: 'Bromm', 23: 'Mordred',
+  31: 'Selene', 32: 'Liora', 33: 'Brannor', 34: 'Drax', 35: 'Grimjaw',
+  36: 'Kael', 37: 'Nym', 38: 'Torven', 39: 'Fenrir', 40: 'Ilyra',
+  41: 'Zarek', 42: 'Brynja', 43: 'Malrik', 44: 'Elandra', 45: 'Gromm',
+  46: 'Seris', 47: 'Valen', 48: 'Orin',
 }
 
 function CandidateInbox({ actorID, onRosterChanged }: { actorID: number; onRosterChanged: () => void }) {
@@ -86,7 +96,7 @@ function CandidateInbox({ actorID, onRosterChanged }: { actorID: number; onRoste
   return (
     <aside className="replacement-inbox" aria-label="Demo-Ersatzanfragen">
       <div className="replacement-inbox-heading">
-        <strong>Du wirst am Grill gebraucht</strong>
+        <strong>Du wirst am Grill gebraucht!</strong>
         <span className="muted">{loading ? 'Aktualisiere…' : requests.length + ' offene Anfrage(n)'}</span>
       </div>
       {error && <ErrorMessage>{error}</ErrorMessage>}
@@ -94,8 +104,9 @@ function CandidateInbox({ actorID, onRosterChanged }: { actorID: number; onRoste
       {requests.map((request) => (
         <article className="replacement-inbox-request" key={request.id}>
           <div>
-            <strong>Icecrown Citadel · 25 Spieler</strong>
-            <p>Du wirst für den Platz von {request.target_player_name} angefragt.</p>
+            <strong>Du wirst am Grill gebraucht!</strong>
+            <p>Du wurdest für den Platz von {request.target_player_name} ausgewählt.</p>
+            <span className="muted">Icecrown Citadel · 25 Spieler</span>
             <span className="muted">{request.target_character_name} · {request.candidate_spec} · {request.candidate_role === 'HEAL' ? 'Heiler' : request.candidate_role === 'TANK' ? 'Tank' : 'DD'}</span>
             <span className="replacement-request-countdown">Antwortfrist: {remaining(request)}</span>
           </div>
@@ -112,14 +123,17 @@ function CandidateInbox({ actorID, onRosterChanged }: { actorID: number; onRoste
 
 export function ReplacementDemoPage() {
   const [attendance, setAttendance] = useState<Attendance[]>([])
-  const [persona, setPersona] = useState<'staff' | 'candidate'>('staff')
-  const [candidateID, setCandidateID] = useState(21)
+  const initialQuery = new URLSearchParams(window.location.search)
+  const [persona, setPersona] = useState<'staff' | 'candidate'>(initialQuery.get('view') === 'player' ? 'candidate' : 'staff')
+  const [candidateID, setCandidateID] = useState(Number(initialQuery.get('player_id')) || 21)
+  const [composition, setComposition] = useState<DemoComposition>('standard')
   const [lootBlock, setLootBlock] = useState(false)
 
   const refreshRoster = useCallback(() => setAttendance(getReplacementDemoRoster()), [])
 
   useEffect(() => {
     resetReplacementDemo()
+    setComposition(getReplacementDemoComposition())
     refreshRoster()
     const poll = window.setInterval(refreshRoster, 1500)
     return () => window.clearInterval(poll)
@@ -129,11 +143,41 @@ export function ReplacementDemoPage() {
     await api.post('/api/v1/demo/expire', {})
   }
 
+  const changeComposition = (value: DemoComposition) => {
+    setComposition(value)
+    setReplacementDemoComposition(value)
+    setLootBlock(false)
+    setReplacementDemoLootBlock(false)
+    refreshRoster()
+  }
+
   const toggleLootBlock = async () => {
     const next = !lootBlock
     setLootBlock(next)
     setReplacementDemoLootBlock(next)
     await api.post('/api/v1/demo/loot-block', { blocked: next })
+  }
+
+  useEffect(() => {
+    if (persona !== 'candidate') return
+    const pollFocusedCandidate = window.setInterval(() => {
+      const focused = getReplacementDemoFocusedPlayerID()
+      if (focused && focused !== candidateID) setCandidateID(focused)
+    }, 1000)
+    return () => window.clearInterval(pollFocusedCandidate)
+  }, [persona, candidateID])
+
+  const openPlayerWindow = () => {
+    const url = window.location.origin + window.location.pathname + '?demoView=player&player_id=' + candidateID + '#/ersatzgrill-demo'
+    window.open(url, 'ersatzgrill-spielerfenster', 'popup,width=1100,height=900')
+  }
+
+  const resetDemo = () => {
+    resetReplacementDemo(true)
+    setComposition('standard')
+    setLootBlock(false)
+    setCandidateID(21)
+    refreshRoster()
   }
 
   const playerName = (id: number) => players[id] ?? 'Spieler #' + id
@@ -153,7 +197,7 @@ export function ReplacementDemoPage() {
         <p className="setup-date">Sonntag, 27. Dezember 2026 · 19:30</p>
         <div className="actions setup-meta">
           <span className="badge info">Offen</span>
-          <span className="badge">25 Spieler</span>
+          <span className="badge">25 Spieler · {demoCompositions.find((item) => item.value === composition)?.summary}</span>
           <span className="badge">Raidleitung: Mira</span>
           <span className="badge">Demo-Raid · {attendance.filter((row) => !row.is_bench).length} im Raid</span>
         </div>
@@ -175,8 +219,15 @@ export function ReplacementDemoPage() {
           </section>
           <section className="card" style={{ marginTop: 16 }}>
             <div className="section-heading"><h2>Demo-Steuerung</h2><span className="badge">Keine echten Daten</span></div>
-            <p className="muted">Nutze die Steuerung, um Fristablauf und Loot-Schutz zu testen. Diese Schalter existieren nur in der Demo.</p>
+            <label>ICC25-Aufstellung
+              <select value={composition} onChange={(event) => changeComposition(event.target.value as DemoComposition)}>
+                {demoCompositions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+              </select>
+            </label>
+            <p className="muted">Die Aufstellung bleibt immer bei 25 aktiven Spielern und fünf Ersatzbankplätzen. MDD- und RDD-Vorschläge bleiben getrennt. Beide Browserfenster teilen sich denselben lokalen Demo-Zustand, damit die Nachricht ohne Neuladen im Spielerfenster ankommt.</p>
             <div className="actions">
+              <button type="button" onClick={openPlayerWindow}>Spielerfenster öffnen</button>
+              <button type="button" onClick={resetDemo}>Demo zurücksetzen</button>
               <button type="button" onClick={() => void simulateExpiry()}>Antwortfrist ablaufen lassen</button>
               <button type="button" className={lootBlock ? 'danger-action' : ''} onClick={() => void toggleLootBlock()}>{lootBlock ? 'Loot-Sperre ausschalten' : 'Loot-Sperre simulieren'}</button>
               <span className="muted">{lootBlock ? 'Ein Bank-Charakter hält jetzt offenen Loot.' : 'Keine simulierte Loot-Sperre aktiv.'}</span>
@@ -189,7 +240,7 @@ export function ReplacementDemoPage() {
           <section className="card">
             <div className="section-heading"><h2>Demo-Spieler auswählen</h2><span className="muted">Wechsle die Perspektive des angefragten Kandidaten.</span></div>
             <div className="actions">
-              {[{ id: 14, name: 'Saphira' }, { id: 20, name: 'Arathi' }, { id: 21, name: 'Kallista (Gast)' }].map((player) => (
+              {[{ id: 14, name: 'Saphira' }, { id: 20, name: 'Arathi' }, { id: 21, name: 'Kallista (Gast)' }, { id: 22, name: 'Bromm' }, { id: 23, name: 'Mordred' }].map((player) => (
                 <button key={player.id} type="button" className={candidateID === player.id ? 'primary-action' : ''} aria-pressed={candidateID === player.id} onClick={() => setCandidateID(player.id)}>{player.name}</button>
               ))}
             </div>

@@ -82,7 +82,7 @@ export function ReplacementRequestInbox() {
   return (
     <aside className="replacement-inbox" aria-label="Ersatzanfragen">
       <div className="replacement-inbox-heading">
-        <strong>Du wirst am Grill gebraucht</strong>
+        <strong>Du wirst am Grill gebraucht!</strong>
         <span className="muted">{loading ? 'Aktualisiere…' : requests.length + ' offene Anfrage(n)'}</span>
       </div>
       {error && <ErrorMessage>{error}</ErrorMessage>}
@@ -91,7 +91,7 @@ export function ReplacementRequestInbox() {
         <article className="replacement-inbox-request" key={request.id}>
           <div>
             <strong>{request.raid_name || 'Raid #' + request.raid_id}</strong>
-            <p>Du wirst für den Platz von {request.target_player_name || 'einem Spieler'} angefragt.</p>
+            <p>Du wurdest für den Platz von {request.target_player_name || 'einem Spieler'} ausgewählt.</p>
             <span className="muted">{request.target_character_name || 'Raidplatz'} · {request.candidate_spec} · {roleName(request.candidate_role)}</span>
             <span className="replacement-request-countdown">Antwortfrist: {remaining(request)}</span>
           </div>

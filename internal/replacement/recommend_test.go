@@ -117,3 +117,46 @@ func TestRecommendExcludesOutgoingPlayerOnlyForSelectedSeat(t *testing.T) {
 		t.Fatalf("outgoing player was suggested for their own seat: %#v", got)
 	}
 }
+
+func TestDamageGroupForSpec(t *testing.T) {
+	tests := []struct {
+		class, spec, want string
+		ok                bool
+	}{
+		{"Krieger", "Furor", "MDD", true},
+		{"Schurke", "Kampf", "MDD", true},
+		{"Druide", "Wilder Kampf (Cat)", "MDD", true},
+		{"Schamane", "Verstärkung", "MDD", true},
+		{"Magier", "Feuer", "RDD", true},
+		{"Jäger", "Treffsicherheit", "RDD", true},
+		{"Druide", "Gleichgewicht (Eule)", "RDD", true},
+		{"Schamane", "Elementar", "RDD", true},
+		{"Paladin", "Heilig", "", false},
+		{"Druide", "Wiederherstellung (Baum)", "", false},
+	}
+	for _, test := range tests {
+		got, ok := DamageGroupForSpec(test.class, test.spec)
+		if got != test.want || ok != test.ok {
+			t.Errorf("%s / %s: got %q, %v; want %q, %v", test.class, test.spec, got, ok, test.want, test.ok)
+		}
+	}
+}
+
+func TestRecommendKeepsMDDAndRDDCandidatesInTheirOwnGroups(t *testing.T) {
+	input := Input{
+		Vacancy: Vacancy{Role: validation.RoleDD, DamageGroup: "MDD"},
+		Signups: []raidsignup.Entry{
+			{PlayerID: 1, CharacterID: 10, CharacterName: "Nahkampf", Class: "Krieger", Spec: "Furor", Specs: []string{"Furor"}},
+			{PlayerID: 2, CharacterID: 20, CharacterName: "Fernkampf", Class: "Magier", Spec: "Feuer", Specs: []string{"Feuer"}},
+		},
+	}
+	got := Recommend(input)
+	if len(got) != 1 || got[0].CharacterName != "Nahkampf" {
+		t.Fatalf("MDD vacancy returned mixed damage groups: %#v", got)
+	}
+	input.Vacancy.DamageGroup = "RDD"
+	got = Recommend(input)
+	if len(got) != 1 || got[0].CharacterName != "Fernkampf" {
+		t.Fatalf("RDD vacancy returned mixed damage groups: %#v", got)
+	}
+}

@@ -474,3 +474,12 @@ done and was removed. IDs are not reused.
 - **FR-NEWS-1** Visitors and players MUST be able to read published raid news; drafts MUST NOT be exposed to non-staff.
 - **FR-NEWS-2** RAIDASSISTENT and higher MUST be able to create, edit, publish and unpublish raid news.
 - **FR-NEWS-3** Important news MUST display as a modal for signed-in players until individually acknowledged. Confirmed news MUST remain in the list.
+
+
+### ICC-25 raid roster and replacement subgroups (Owner 2026-12-27; ADR 131)
+
+- **FR-33.1** The raid board MUST show separate Tanks, Heiler, MDD (Nahkampf) and RDD (Fernkampf) groups. A damage specialization that cannot be classified from its stored class/spec MUST appear in an explicit unknown group, never be guessed.
+- **FR-33.2** MDD/RDD classification MUST use the WotLK 3.3.5a class/spec mapping in ADR 131. Druids and Shamans MUST be classified by specialization, not class alone.
+- **FR-33.3** For a selected DD raid seat, candidate search MUST return only candidates from the same MDD/RDD subgroup, regardless of whether the candidate comes from the replacement bench, open signups or manual character-directory search.
+- **FR-33.4** The server MUST revalidate the selected subgroup when creating a request, accepting a request, selecting the next candidate and manually assigning a candidate. Client-side filtering alone is insufficient.
+- **FR-33.5** The website MUST display the raid according to actual attendance and MUST NOT enforce a single fixed MDD/RDD split. The demo MUST offer the three 25-player presets: 2/5/8/10, 2/4/9/10 and 2/4/8/11 (Tanks/Heiler/MDD/RDD).

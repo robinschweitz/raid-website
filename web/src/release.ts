@@ -9,6 +9,8 @@ export const changelog = [
       'Raidassistenten mit dem Recht „Aufstellung ergänzen“ für den jeweiligen Raid können Ersatzanfragen starten. Der Kandidat hat 15 Minuten zum Annehmen oder Ablehnen; nach Ablauf entscheidet berechtigtes Raidpersonal über den nächsten Kandidaten.',
       'Spieler sehen offene Ersatzanfragen in der globalen Website-Inbox und können sie dort annehmen oder ablehnen.',
       'Die manuelle Spielersuche berücksichtigt aktive Charaktere und registrierte Gäste. Die Anmeldung des ersetzten Spielers bleibt offen; Push-Anfragen mit dem festen Text „Du wirst als Ersatz angefragt.“ gehen nur an aktive Mitglieder mit Login. Spieler ohne Website-Login können nach Ablauf einer laufenden Anfrage nur durch berechtigtes Raidpersonal manuell übernommen werden.',
+      'Die Raidaufstellung trennt MDD und RDD anhand der WotLK-Spezialisierung. Bei einer DD-Ersatzsuche werden nur Kandidaten derselben Gruppe vorgeschlagen und serverseitig geprüft.',
+      'Die 25er-Aufstellung bleibt flexibel: 2 Tanks, 5 Heiler, 8 MDD, 10 RDD oder die Varianten 2/4/9/10 und 2/4/8/11.',
       'Buff-/Debuff-Gruppen beschreiben mögliche Klassen-/Spec-Effekte und keine live geprüften Auren, Talente oder Begleiter.',
     ],
   },

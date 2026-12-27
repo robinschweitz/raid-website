@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api, ApiError } from '../api'
 import { isReplacementDemoPath } from '../replacementDemoApi'
+import { rosterGroup } from '../raidRoster'
 import { ClassEmblem } from './ClassEmblem'
 import { ErrorMessage } from './ErrorMessage'
 import type { Attendance, AttendanceRole, ReplacementCandidate } from '../types'
@@ -45,6 +46,7 @@ const statusLabels: Record<ReplacementRequest['status'], string> = {
   SUPERSEDED: 'Nächster Kandidat',
 }
 const roleLabel = (role: AttendanceRole) => role === 'TANK' ? 'Tank' : role === 'HEAL' ? 'Heiler' : 'DD'
+const damageGroupLabel = (row: Attendance) => rosterGroup(row) === 'MELEE' ? 'MDD' : rosterGroup(row) === 'RANGED' ? 'RDD' : 'DD-Spezialisierung unklar'
 const countdown = (value: string, now: number) => {
   const ms = Math.max(0, Date.parse(value) - now)
   return String(Math.floor(ms / 60000)) + ':' + String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')
@@ -229,7 +231,7 @@ export function ReplacementSearchPanel({ raidID, attendance, classSpecs, playerN
               }
             }}>
               <option value="">Raidplatz wählen</option>
-              {seats.map((row) => <option key={row.id} value={row.id}>{row.character_name || '#' + row.character_id} · {roleLabel(row.role)} · {playerName(row.player_id)}</option>)}
+              {seats.map((row) => <option key={row.id} value={row.id}>{row.character_name || '#' + row.character_id} · {roleLabel(row.role)}{row.role === 'DD' ? ' · ' + damageGroupLabel(row) : ''} · {playerName(row.player_id)}</option>)}
             </select>
           </label>
           <label>Gesuchte Rolle
@@ -239,6 +241,7 @@ export function ReplacementSearchPanel({ raidID, attendance, classSpecs, playerN
               <option value="DD">DD</option>
             </select>
           </label>
+          {selectedSeat?.role === 'DD' && <p className="field-hint">Dieser Platz ist {damageGroupLabel(selectedSeat)}. Es werden nur Kandidaten derselben DD-Gruppe vorgeschlagen.</p>}
           <label>Wunschklasse
             <select value={className} onChange={(event) => { setClassName(event.target.value); setSpec('') }}>
               <option value="">Alle passenden Klassen</option>

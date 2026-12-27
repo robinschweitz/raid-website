@@ -26,59 +26,195 @@ const raidID = 9001
 const nowISO = () => new Date().toISOString()
 const expiry = () => new Date(Date.now() + 15 * 60_000).toISOString()
 
-const initialRoster: Attendance[] = [
-  { id: 1, raid_id: raidID, player_id: 10, character_id: 100, character_name: 'Mira', class: 'Priester', spec: 'Disziplin', role: 'HEAL', is_substitute: false, is_bench: false, late_join: false, early_leave: false, notes: '', created_at: nowISO(), updated_at: nowISO() },
-  { id: 2, raid_id: raidID, player_id: 11, character_id: 101, character_name: 'Thorgar', class: 'Krieger', spec: 'Schutz', role: 'TANK', is_substitute: false, is_bench: false, late_join: false, early_leave: false, notes: '', created_at: nowISO(), updated_at: nowISO() },
-  { id: 3, raid_id: raidID, player_id: 12, character_id: 102, character_name: 'Kharon', class: 'Todesritter', spec: 'Blut', role: 'TANK', is_substitute: false, is_bench: false, late_join: false, early_leave: false, notes: '', created_at: nowISO(), updated_at: nowISO() },
-  { id: 4, raid_id: raidID, player_id: 13, character_id: 103, character_name: 'Aurelia', class: 'Paladin', spec: 'Heilig', role: 'HEAL', is_substitute: false, is_bench: false, late_join: false, early_leave: false, notes: '', created_at: nowISO(), updated_at: nowISO() },
-  { id: 5, raid_id: raidID, player_id: 14, character_id: 104, character_name: 'Saphira', class: 'Schamane', spec: 'Wiederherstellung', role: 'HEAL', is_substitute: false, is_bench: true, late_join: false, early_leave: false, notes: 'Kann bei Bedarf einspringen', created_at: nowISO(), updated_at: nowISO() },
-  { id: 6, raid_id: raidID, player_id: 15, character_id: 105, character_name: 'Veyra', class: 'Magier', spec: 'Feuer', role: 'DD', is_substitute: false, is_bench: false, late_join: false, early_leave: false, notes: '', created_at: nowISO(), updated_at: nowISO() },
-  { id: 7, raid_id: raidID, player_id: 16, character_id: 106, character_name: 'Rokhan', class: 'Schamane', spec: 'Verstärkung', role: 'DD', is_substitute: false, is_bench: false, late_join: false, early_leave: false, notes: '', created_at: nowISO(), updated_at: nowISO() },
-  { id: 8, raid_id: raidID, player_id: 17, character_id: 107, character_name: 'Elowen', class: 'Druide', spec: 'Gleichgewicht', role: 'DD', is_substitute: false, is_bench: false, late_join: false, early_leave: false, notes: '', created_at: nowISO(), updated_at: nowISO() },
+export type DemoComposition = 'standard' | 'fourHealMelee' | 'fourHealRanged'
+export const demoCompositions: { value: DemoComposition; label: string; summary: string }[] = [
+  { value: 'standard', label: 'Standard · 2 Tanks / 5 Heiler / 8 MDD / 10 RDD', summary: '2 Tanks · 5 Heiler · 8 MDD · 10 RDD' },
+  { value: 'fourHealMelee', label: '4 Heiler / 9 MDD / 10 RDD', summary: '2 Tanks · 4 Heiler · 9 MDD · 10 RDD' },
+  { value: 'fourHealRanged', label: '4 Heiler / 8 MDD / 11 RDD', summary: '2 Tanks · 4 Heiler · 8 MDD · 11 RDD' },
 ]
 
+const makeAttendance = (
+  id: number, player_id: number, character_id: number, character_name: string,
+  characterClass: string, spec: string, role: AttendanceRole, is_bench = false,
+): Attendance => {
+  const stamp = nowISO()
+  return {
+    id, raid_id: raidID, player_id, character_id, character_name,
+    class: characterClass, spec, role, is_substitute: false, is_bench,
+    late_join: false, early_leave: false, notes: is_bench ? 'Kann bei Bedarf einspringen' : '',
+    created_at: stamp, updated_at: stamp,
+  }
+}
+
+const initialRoster: Attendance[] = [
+  // Tanks (2)
+  makeAttendance(1, 10, 100, 'Mira', 'Priester', 'Disziplin', 'HEAL'),
+  makeAttendance(2, 11, 101, 'Thorgar', 'Krieger', 'Schutz (Tank)', 'TANK'),
+  makeAttendance(3, 12, 102, 'Kharon', 'Todesritter', 'Blut (Tank)', 'TANK'),
+  // Heiler (5)
+  makeAttendance(4, 13, 103, 'Aurelia', 'Paladin', 'Heilig', 'HEAL'),
+  makeAttendance(5, 31, 114, 'Selene', 'Priester', 'Heilig', 'HEAL'),
+  makeAttendance(6, 32, 115, 'Liora', 'Druide', 'Wiederherstellung (Baum)', 'HEAL'),
+  makeAttendance(7, 33, 116, 'Brannor', 'Schamane', 'Wiederherstellung', 'HEAL'),
+  // MDD (8)
+  makeAttendance(8, 15, 105, 'Veyra', 'Magier', 'Feuer', 'DD'), // switched to RDD below; kept early ID for fixtures
+  makeAttendance(9, 16, 106, 'Rokhan', 'Schamane', 'Verstärkung', 'DD'),
+  makeAttendance(10, 17, 107, 'Elowen', 'Druide', 'Gleichgewicht (Eule)', 'DD'),
+  makeAttendance(11, 34, 117, 'Drax', 'Schurke', 'Kampf', 'DD'),
+  makeAttendance(12, 35, 118, 'Grimjaw', 'Krieger', 'Furor', 'DD'),
+  makeAttendance(13, 38, 121, 'Torven', 'Todesritter', 'Unheilig', 'DD'),
+  makeAttendance(14, 39, 122, 'Fenrir', 'Krieger', 'Waffen', 'DD'),
+  makeAttendance(15, 41, 124, 'Zarek', 'Schurke', 'Meucheln', 'DD'),
+  // RDD (10)
+  makeAttendance(16, 36, 119, 'Kael', 'Hexer', 'Zerstörung', 'DD'),
+  makeAttendance(17, 37, 120, 'Nym', 'Jäger', 'Treffsicherheit', 'DD'),
+  makeAttendance(18, 40, 123, 'Ilyra', 'Magier', 'Frost', 'DD'),
+  makeAttendance(19, 42, 125, 'Brynja', 'Schamane', 'Elementar', 'DD'),
+  makeAttendance(20, 43, 126, 'Malrik', 'Hexer', 'Gebrechen', 'DD'),
+  makeAttendance(21, 44, 127, 'Elandra', 'Jäger', 'Überleben', 'DD'),
+  makeAttendance(22, 45, 128, 'Gromm', 'Krieger', 'Furor', 'DD'), // MDD; see reassignment below
+  makeAttendance(23, 46, 129, 'Seris', 'Priester', 'Schatten', 'DD'),
+  makeAttendance(24, 47, 130, 'Valen', 'Paladin', 'Vergeltung', 'DD'), // MDD
+  makeAttendance(25, 48, 131, 'Orin', 'Schamane', 'Elementar', 'DD'),
+  // Ersatzbank (5)
+  makeAttendance(26, 14, 104, 'Saphira', 'Schamane', 'Wiederherstellung', 'HEAL', true),
+  makeAttendance(27, 22, 112, 'Bromm', 'Todesritter', 'Blut (Tank)', 'TANK', true),
+  makeAttendance(28, 23, 113, 'Mordred', 'Krieger', 'Furor', 'DD', true),
+  makeAttendance(29, 20, 110, 'Arathi', 'Druide', 'Wiederherstellung (Baum)', 'HEAL', true),
+  makeAttendance(30, 21, 111, 'Kallista', 'Magier', 'Feuer', 'DD', true),
+]
+
+function damageGroup(characterClass: string, spec: string): 'MDD' | 'RDD' | null {
+  const cls = characterClass.trim().toLocaleLowerCase('de')
+  const value = spec.trim().toLocaleLowerCase('de')
+  if (['todesritter', 'krieger', 'paladin', 'schurke'].includes(cls)) return 'MDD'
+  if (['jäger', 'magier', 'hexer', 'priester'].includes(cls)) return 'RDD'
+  if (cls === 'druide') return value.startsWith('wilder kampf') ? 'MDD' : value.startsWith('gleichgewicht') ? 'RDD' : null
+  if (cls === 'schamane') return value === 'verstärkung' ? 'MDD' : value === 'elementar' ? 'RDD' : null
+  return null
+}
+
+function rosterForComposition(composition: DemoComposition): Attendance[] {
+  const rows = initialRoster.map((row) => ({ ...row }))
+  if (composition === 'fourHealMelee') {
+    const healer = rows.find((row) => row.player_id === 33)
+    const melee = rows.find((row) => row.player_id === 23)
+    if (healer) healer.is_bench = true
+    if (melee) melee.is_bench = false
+  } else if (composition === 'fourHealRanged') {
+    const healer = rows.find((row) => row.player_id === 33)
+    const ranged = rows.find((row) => row.player_id === 21)
+    if (healer) healer.is_bench = true
+    if (ranged) ranged.is_bench = false
+  }
+  return rows
+}
+
 const directoryCandidates: ReplacementCandidate[] = [
-  { player_id: 18, character_id: 108, character_name: 'Thalia', class: 'Druide', spec: 'Wiederherstellung', role: 'HEAL', source: 'DIRECTORY', stage: 2, score: 88, gear_score: 6050, tentative: false, is_guest: false, can_request: false, recent_attendance_count: 7, last_played_at: '2026-11-28T19:00:00Z', buffs: ['Mal der Wildnis', 'Rüstung des Rudels'], debuffs: ['Feenfeuer'], new_buffs: ['Mal der Wildnis'], new_debuffs: [], coverage_score: 72, reasons: ['Klasse und Rolle passen', 'Manuelle Übernahme ohne Website-Login'], warnings: [], target_player_declined: false },
-  { player_id: 19, character_id: 109, character_name: 'Nerissa', class: 'Priester', spec: 'Heilig', role: 'HEAL', source: 'DIRECTORY', stage: 1, score: 96, gear_score: null, tentative: false, is_guest: true, can_request: false, recent_attendance_count: 4, last_played_at: '2026-10-12T19:00:00Z', buffs: ['Göttlicher Willen'], debuffs: ['Elend'], new_buffs: [], new_debuffs: ['Elend'], coverage_score: 62, reasons: ['Spezialisierung passt exakt', 'Kein Gearscore hinterlegt'], warnings: ['Kein aktiver Website-Login'], target_player_declined: false },
+  { player_id: 18, character_id: 108, character_name: 'Thalia', class: 'Druide', spec: 'Wiederherstellung (Baum)', role: 'HEAL', source: 'DIRECTORY', stage: 2, score: 88, gear_score: 6050, tentative: false, is_guest: false, can_request: false, recent_attendance_count: 7, last_played_at: '2026-11-28T19:00:00Z', buffs: ['Mal der Wildnis', 'Rüstung des Rudels'], debuffs: ['Feenfeuer'], new_buffs: ['Mal der Wildnis'], new_debuffs: [], coverage_score: 72, reasons: ['Klasse und Rolle passen', 'Manuelle Übernahme ohne Website-Login'], warnings: [], target_player_declined: false },
+  { player_id: 19, character_id: 109, character_name: 'Nerissa', class: 'Priester', spec: 'Heilig', role: 'HEAL', source: 'DIRECTORY', stage: 1, score: 96, gear_score: null, tentative: false, is_guest: true, can_request: false, recent_attendance_count: 4, last_played_at: '2026-10-12T19:00:00Z', buffs: ['Göttlicher Wille'], debuffs: ['Elend'], new_buffs: [], new_debuffs: ['Elend'], coverage_score: 62, reasons: ['Spezialisierung passt exakt', 'Kein Gearscore hinterlegt'], warnings: ['Kein aktiver Website-Login'], target_player_declined: false },
+  { player_id: 49, character_id: 132, character_name: 'Riona', class: 'Jäger', spec: 'Treffsicherheit', role: 'DD', source: 'DIRECTORY', stage: 3, score: 60, gear_score: 6020, tentative: false, is_guest: false, can_request: false, recent_attendance_count: 2, last_played_at: '2026-11-07T19:00:00Z', buffs: ['Aura des Volltreffers'], debuffs: ['Jägermal'], new_buffs: ['Aura des Volltreffers'], new_debuffs: ['Jägermal'], coverage_score: 45, reasons: ['Rollenpassende Alternative'], warnings: ['Kein aktiver Website-Login'], target_player_declined: false },
+  { player_id: 50, character_id: 133, character_name: 'Kargan', class: 'Krieger', spec: 'Furor', role: 'DD', source: 'DIRECTORY', stage: 3, score: 60, gear_score: 5990, tentative: false, is_guest: false, can_request: false, recent_attendance_count: 1, last_played_at: '2026-10-31T19:00:00Z', buffs: ['Schlachtruf'], debuffs: ['Rüstung zerreißen'], new_buffs: [], new_debuffs: [], coverage_score: 30, reasons: ['Rollenpassende Alternative'], warnings: ['Kein aktiver Website-Login'], target_player_declined: false },
 ]
 
 const candidates: ReplacementCandidate[] = [
   { player_id: 14, character_id: 104, character_name: 'Saphira', class: 'Schamane', spec: 'Wiederherstellung', role: 'HEAL', source: 'BENCH', stage: 2, score: 92, gear_score: 6250, tentative: false, is_guest: false, can_request: true, recent_attendance_count: 8, last_played_at: '2026-12-13T19:00:00Z', buffs: ['Totem des Ingrimms', 'Kampfrausch', 'Manaquelle'], debuffs: ['Fluch der Erschöpfung'], new_buffs: ['Kampfrausch'], new_debuffs: [], coverage_score: 94, reasons: ['Rolle passt', 'Bereits auf der Ersatzbank', '8 Einsätze in vergleichbaren Raids'], warnings: [], target_player_declined: false },
-  { player_id: 20, character_id: 110, character_name: 'Arathi', class: 'Druide', spec: 'Wiederherstellung', role: 'HEAL', source: 'SIGNUP', stage: 2, score: 91, gear_score: 6120, tentative: false, is_guest: false, can_request: true, recent_attendance_count: 6, last_played_at: '2026-12-06T19:00:00Z', buffs: ['Mal der Wildnis', 'Rüstung des Rudels'], debuffs: ['Feenfeuer'], new_buffs: ['Mal der Wildnis'], new_debuffs: ['Feenfeuer'], coverage_score: 80, reasons: ['Rolle passt', '6 Einsätze in vergleichbaren Raids'], warnings: [], target_player_declined: false },
-  { player_id: 21, character_id: 111, character_name: 'Kallista', class: 'Priester', spec: 'Disziplin', role: 'HEAL', source: 'SIGNUP', stage: 1, score: 100, gear_score: 5980, tentative: false, is_guest: true, can_request: true, recent_attendance_count: 5, last_played_at: '2026-12-06T19:00:00Z', buffs: ['Göttlicher Willen'], debuffs: ['Elend'], new_buffs: [], new_debuffs: ['Elend'], coverage_score: 67, reasons: ['Spezialisierung passt exakt', 'Gast mit aktivem Website-Login kann online antworten'], warnings: [], target_player_declined: false },
-  { player_id: 22, character_id: 112, character_name: 'Bromm', class: 'Todesritter', spec: 'Blut', role: 'TANK', source: 'BENCH', stage: 1, score: 100, gear_score: 6400, tentative: false, is_guest: false, can_request: true, recent_attendance_count: 9, last_played_at: '2026-12-13T19:00:00Z', buffs: ['Horn des Winters'], debuffs: ['Frostfieber'], new_buffs: [], new_debuffs: [], coverage_score: 76, reasons: ['Todesritter-Tank passt zur Position'], warnings: [], target_player_declined: false },
-  { player_id: 23, character_id: 113, character_name: 'Mordred', class: 'Krieger', spec: 'Furor', role: 'DD', source: 'SIGNUP', stage: 3, score: 75, gear_score: 5850, tentative: true, is_guest: false, can_request: true, recent_attendance_count: 3, last_played_at: '2026-11-30T19:00:00Z', buffs: ['Schlachtruf'], debuffs: ['Rüstung zerreißen'], new_buffs: [], new_debuffs: [], coverage_score: 48, reasons: ['Rollenpassende Alternative', 'Noch unsicher gemeldet'], warnings: ['Spieler ist als unsicher gemeldet'], target_player_declined: false },
+  { player_id: 20, character_id: 110, character_name: 'Arathi', class: 'Druide', spec: 'Wiederherstellung (Baum)', role: 'HEAL', source: 'BENCH', stage: 2, score: 91, gear_score: 6120, tentative: false, is_guest: false, can_request: true, recent_attendance_count: 6, last_played_at: '2026-12-06T19:00:00Z', buffs: ['Mal der Wildnis', 'Rüstung des Rudels'], debuffs: ['Feenfeuer'], new_buffs: ['Mal der Wildnis'], new_debuffs: ['Feenfeuer'], coverage_score: 80, reasons: ['Rolle passt', '6 Einsätze in vergleichbaren Raids'], warnings: [], target_player_declined: false },
+  { player_id: 21, character_id: 111, character_name: 'Kallista', class: 'Magier', spec: 'Feuer', role: 'DD', source: 'BENCH', stage: 1, score: 100, gear_score: 5980, tentative: false, is_guest: true, can_request: true, recent_attendance_count: 5, last_played_at: '2026-12-06T19:00:00Z', buffs: ['Arkane Brillanz'], debuffs: [], new_buffs: ['Arkane Brillanz'], new_debuffs: [], coverage_score: 67, reasons: ['Spezialisierung passt exakt', 'Gast mit aktivem Website-Login kann online antworten'], warnings: [], target_player_declined: false },
+  { player_id: 22, character_id: 112, character_name: 'Bromm', class: 'Todesritter', spec: 'Blut (Tank)', role: 'TANK', source: 'BENCH', stage: 1, score: 100, gear_score: 6400, tentative: false, is_guest: false, can_request: true, recent_attendance_count: 9, last_played_at: '2026-12-13T19:00:00Z', buffs: ['Horn des Winters'], debuffs: ['Frostfieber'], new_buffs: [], new_debuffs: [], coverage_score: 76, reasons: ['Todesritter-Tank passt zur Position'], warnings: [], target_player_declined: false },
+  { player_id: 23, character_id: 113, character_name: 'Mordred', class: 'Krieger', spec: 'Furor', role: 'DD', source: 'BENCH', stage: 3, score: 75, gear_score: 5850, tentative: true, is_guest: false, can_request: true, recent_attendance_count: 3, last_played_at: '2026-11-30T19:00:00Z', buffs: ['Schlachtruf'], debuffs: ['Rüstung zerreißen'], new_buffs: [], new_debuffs: [], coverage_score: 48, reasons: ['Rollenpassende Alternative', 'Noch unsicher gemeldet'], warnings: ['Spieler ist als unsicher gemeldet'], target_player_declined: false },
   ...directoryCandidates,
 ]
 
 let roster: Attendance[] = []
 let requests: DemoReplacementRequest[] = []
 let nextRequestID = 1
-let actorPlayerID = 14
+let actorPlayerID = 21
 let simulateBenchLoot = false
+let currentComposition: DemoComposition = 'standard'
+let focusedCandidatePlayerID = 21
+const DEMO_STORAGE_KEY = 'ersatzgrill-demo-shared-v1'
+
+interface StoredDemoState {
+  version: 1
+  roster: Attendance[]
+  requests: DemoReplacementRequest[]
+  nextRequestID: number
+  simulateBenchLoot: boolean
+  currentComposition: DemoComposition
+  focusedCandidatePlayerID: number
+}
+function loadSharedState(): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    const raw = window.localStorage.getItem(DEMO_STORAGE_KEY)
+    if (!raw) return false
+    const saved = JSON.parse(raw) as StoredDemoState
+    if (saved.version !== 1 || !Array.isArray(saved.roster) || !Array.isArray(saved.requests)) return false
+    roster = saved.roster
+    requests = saved.requests
+    nextRequestID = Math.max(1, Number(saved.nextRequestID) || 1)
+    simulateBenchLoot = saved.simulateBenchLoot === true
+    currentComposition = demoCompositions.some((item) => item.value === saved.currentComposition) ? saved.currentComposition : 'standard'
+    focusedCandidatePlayerID = Number(saved.focusedCandidatePlayerID) || 21
+    return true
+  } catch { return false }
+}
+function persistSharedState(): void {
+  if (typeof window === 'undefined') return
+  const saved: StoredDemoState = { version: 1, roster, requests, nextRequestID, simulateBenchLoot, currentComposition, focusedCandidatePlayerID }
+  try { window.localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(saved)) } catch { /* Keep this tab usable when storage is disabled. */ }
+}
+function syncSharedState(): void { loadSharedState() }
 
 export function isReplacementDemoPath(): boolean {
   return typeof window !== 'undefined' && window.location.hash.startsWith('#/ersatzgrill-demo')
 }
 
-export function resetReplacementDemo(): void {
-  roster = initialRoster.map((row) => ({ ...row }))
+export function resetReplacementDemo(force = false): void {
+  if (!force && loadSharedState()) return
+  currentComposition = 'standard'
+  roster = rosterForComposition(currentComposition)
   requests = []
   nextRequestID = 1
-  actorPlayerID = 14
+  actorPlayerID = 21
+  focusedCandidatePlayerID = 21
   simulateBenchLoot = false
+  persistSharedState()
 }
 
 export function setReplacementDemoActor(playerID: number): void {
   actorPlayerID = playerID
 }
 
+export function getReplacementDemoComposition(): DemoComposition {
+  syncSharedState()
+  return currentComposition
+}
+export function getReplacementDemoFocusedPlayerID(): number {
+  syncSharedState()
+  return focusedCandidatePlayerID
+}
+
+export function setReplacementDemoComposition(value: DemoComposition): void {
+  syncSharedState()
+  if (!demoCompositions.some((item) => item.value === value)) throw new Error('Unbekannte ICC25-Aufstellung.')
+  currentComposition = value
+  roster = rosterForComposition(value)
+  requests = []
+  nextRequestID = 1
+  persistSharedState()
+}
+
 export function getReplacementDemoRoster(): Attendance[] {
+  syncSharedState()
   return roster.map((row) => ({ ...row }))
 }
 
 export function setReplacementDemoLootBlock(blocked: boolean): void {
+  syncSharedState()
   simulateBenchLoot = blocked
+  persistSharedState()
 }
 
 function visibleRequests(): DemoReplacementRequest[] {
@@ -99,6 +235,12 @@ function requestByID(id: number): DemoReplacementRequest | undefined {
 function assignCandidate(request: DemoReplacementRequest, candidate: ReplacementCandidate): void {
   const target = roster.find((row) => row.id === request.target_attendance_id)
   if (!target) throw new Error('Der ausgewählte Raidplatz existiert nicht mehr.')
+  if (candidate.role !== target.role || (target.role === 'DD' && damageGroup(candidate.class, candidate.spec) !== damageGroup(target.class ?? '', target.spec ?? ''))) {
+    throw new Error('Der Ersatz muss dieselbe Rolle und bei DDs dieselbe MDD-/RDD-Gruppe haben.')
+  }
+  if (roster.some((row) => !row.is_bench && row.player_id === candidate.player_id)) {
+    throw new Error('Der ausgewählte Kandidat belegt bereits einen anderen Raidplatz.')
+  }
   if (simulateBenchLoot && candidate.source === 'BENCH') {
     throw new Error('Ersatzbank kann nicht entfernt werden: Der Charakter hat noch nicht zurückgenommenen Loot.')
   }
@@ -134,6 +276,7 @@ function makeRequest(target: Attendance, candidate: ReplacementCandidate): DemoR
 }
 
 export function handleReplacementDemoRequest<T>(method: string, path: string, body?: unknown): T {
+  syncSharedState()
   const input = (body ?? {}) as Record<string, unknown>
   const candidatePath = path.match(/^\/api\/v1\/raids\/(\d+)\/attendance\/replacement-candidates(?:\?(.*))?$/)
   if (method === 'GET' && candidatePath) {
@@ -150,6 +293,8 @@ export function handleReplacementDemoRequest<T>(method: string, path: string, bo
     const sourceRows = includeDirectory ? candidates : candidates.filter((row) => row.source !== 'DIRECTORY')
     const result = sourceRows.filter((candidate) => {
       if (candidate.role !== role || candidate.player_id === target?.player_id || declined.has(candidate.player_id)) return false
+      if (roster.some((row) => !row.is_bench && row.player_id === candidate.player_id)) return false
+      if (target?.role === 'DD' && damageGroup(candidate.class, candidate.spec) !== damageGroup(target.class ?? '', target.spec ?? '')) return false
       if (className && candidate.class !== className) return false
       if (spec && candidate.spec !== spec) return false
       if (minGearScore != null && (candidate.gear_score == null || candidate.gear_score < minGearScore)) return false
@@ -167,11 +312,15 @@ export function handleReplacementDemoRequest<T>(method: string, path: string, bo
     const target = roster.find((row) => row.id === Number(input.target_attendance_id))
     const candidate = candidateFor(Number(input.candidate_player_id), Number(input.candidate_character_id))
     if (!target || !candidate || !candidate.can_request) throw new Error('Diese Demo-Anfrage ist nicht möglich.')
+    if (candidate.role !== target.role || (target.role === 'DD' && damageGroup(candidate.class, candidate.spec) !== damageGroup(target.class ?? '', target.spec ?? ''))) throw new Error('Der Kandidat muss zur Rolle und MDD/RDD-Gruppe des ausgewählten Platzes passen.')
+    if (roster.some((row) => !row.is_bench && row.player_id === candidate.player_id)) throw new Error('Dieser Spieler belegt bereits einen anderen Raidplatz.')
     if (visibleRequests().some((row) => row.target_attendance_id === target.id && ['PENDING', 'LEAD_DECISION'].includes(row.status))) {
       throw new Error('Für diesen Platz gibt es bereits eine offene Anfrage.')
     }
     const created = makeRequest(target, candidate)
     requests.push(created)
+    focusedCandidatePlayerID = candidate.player_id
+    persistSharedState()
     return { ...created } as T
   }
 
@@ -184,15 +333,20 @@ export function handleReplacementDemoRequest<T>(method: string, path: string, bo
       existing.status = 'CANCELLED'
       existing.decision_by_player_id = 10
       existing.decision_note = 'Durch Demo-Raidleitung beendet'
+      persistSharedState()
       return { ...existing } as T
     }
     if (action === 'NEXT') {
       const candidate = candidateFor(Number(input.candidate_player_id), Number(input.candidate_character_id))
       const target = roster.find((row) => row.id === existing.target_attendance_id)
       if (!candidate || !target || !candidate.can_request) throw new Error('Dieser Demo-Kandidat kann nicht angefragt werden.')
+      if (candidate.role !== target.role || (target.role === 'DD' && damageGroup(candidate.class, candidate.spec) !== damageGroup(target.class ?? '', target.spec ?? ''))) throw new Error('Der nächste Kandidat muss zur Rolle und MDD/RDD-Gruppe passen.')
+      if (roster.some((row) => !row.is_bench && row.player_id === candidate.player_id)) throw new Error('Dieser Spieler belegt bereits einen anderen Raidplatz.')
       existing.status = 'SUPERSEDED'
       const created = makeRequest(target, candidate)
       requests.push(created)
+      focusedCandidatePlayerID = candidate.player_id
+      persistSharedState()
       return { ...created } as T
     }
   }
@@ -202,10 +356,12 @@ export function handleReplacementDemoRequest<T>(method: string, path: string, bo
     const candidate = candidateFor(Number(input.candidate_player_id), Number(input.candidate_character_id))
     const liveRequest = visibleRequests().find((request) => request.target_attendance_id === target?.id && request.status === 'PENDING')
     if (!target || !candidate || candidate.can_request) throw new Error('Für diese manuelle Demo-Übernahme ist ein Kandidat ohne Login erforderlich.')
+    if (candidate.role !== target.role || (target.role === 'DD' && damageGroup(candidate.class, candidate.spec) !== damageGroup(target.class ?? '', target.spec ?? ''))) throw new Error('Der manuelle Kandidat muss zur Rolle und MDD/RDD-Gruppe passen.')
     if (liveRequest) throw new Error('Eine laufende 15-Minuten-Anfrage darf nicht durch eine manuelle Übernahme umgangen werden.')
     const expiredRequest = requests.find((request) => request.target_attendance_id === target.id && request.status === 'PENDING' && Date.parse(request.expires_at) <= Date.now())
     if (expiredRequest) expiredRequest.status = 'CANCELLED'
     assignCandidate({ ...makeRequest(target, candidate) }, candidate)
+    persistSharedState()
     return { ...target } as T
   }
 
@@ -225,16 +381,19 @@ export function handleReplacementDemoRequest<T>(method: string, path: string, bo
       existing.status = 'DECLINED'
     }
     existing.responded_at = nowISO()
+    persistSharedState()
     return { ...existing } as T
   }
 
   if (method === 'POST' && path === '/api/v1/demo/expire') {
     const pending = requests.find((row) => row.status === 'PENDING')
     if (pending) pending.expires_at = new Date(Date.now() - 1000).toISOString()
+    persistSharedState()
     return { ok: true } as T
   }
   if (method === 'POST' && path === '/api/v1/demo/loot-block') {
     simulateBenchLoot = input.blocked === true
+    persistSharedState()
     return { ok: true } as T
   }
   throw new Error('Dieser Aufruf ist in der Ersatzgrill-Demo nicht verfügbar.')

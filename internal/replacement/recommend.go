@@ -19,6 +19,8 @@ type Vacancy struct {
 	Spec             string
 	MinGearScore     *int
 	ExcludedPlayerID int64
+	// DamageGroup is MDD or RDD for a selected DD seat; empty keeps generic role-only searches.
+	DamageGroup string
 }
 
 type Input struct {
@@ -119,6 +121,39 @@ func RoleForSpec(className, spec string) (validation.AttendanceRole, bool) {
 	return "", false
 }
 
+// DamageGroupForSpec classifies WotLK 3.3.5a damage specializations into the
+// melee/ranged groups used by the raid roster. It returns false for non-DD or
+// unknown specializations rather than guessing.
+func DamageGroupForSpec(className, spec string) (string, bool) {
+	role, ok := RoleForSpec(className, spec)
+	if !ok || role != validation.RoleDD {
+		return "", false
+	}
+	className = validation.NormalizeClassName(className)
+	spec = strings.TrimSpace(spec)
+	switch className {
+	case "Todesritter", "Krieger", "Paladin", "Schurke":
+		return "MDD", true
+	case "Jäger", "Magier", "Hexer", "Priester":
+		return "RDD", true
+	case "Druide":
+		switch {
+		case strings.HasPrefix(spec, "Wilder Kampf"):
+			return "MDD", true
+		case strings.HasPrefix(spec, "Gleichgewicht"):
+			return "RDD", true
+		}
+	case "Schamane":
+		switch spec {
+		case "Verstärkung":
+			return "MDD", true
+		case "Elementar":
+			return "RDD", true
+		}
+	}
+	return "", false
+}
+
 // Recommend returns read-only candidates from this raid's Ersatzbank and its
 // currently open signups. It never mutates signup or attendance data.
 func Recommend(in Input) []Candidate {
@@ -147,6 +182,12 @@ func Recommend(in Input) []Candidate {
 		role, ok := RoleForSpec(className, spec)
 		if !ok || role != in.Vacancy.Role {
 			return
+		}
+		if in.Vacancy.DamageGroup != "" {
+			group, known := DamageGroupForSpec(className, spec)
+			if !known || group != in.Vacancy.DamageGroup {
+				return
+			}
 		}
 		key := strconv.FormatInt(characterID, 10) + ":" + spec
 		if added[key] {

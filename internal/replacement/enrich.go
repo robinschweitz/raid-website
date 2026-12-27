@@ -164,6 +164,12 @@ func (s *RequestService) EnrichCandidates(
 		if !ok || p.PlayerID != candidate.PlayerID || (vacancy.MinGearScore != nil && (p.GearScore == nil || *p.GearScore < *vacancy.MinGearScore)) {
 			continue
 		}
+		if vacancy.DamageGroup != "" {
+			group, known := DamageGroupForSpec(candidate.Class, candidate.Spec)
+			if !known || group != vacancy.DamageGroup {
+				continue
+			}
+		}
 		key := strconv.FormatInt(candidate.CharacterID, 10) + ":" + candidate.Spec
 		if seen[key] {
 			continue
@@ -194,6 +200,12 @@ func (s *RequestService) EnrichCandidates(
 				role, ok := RoleForSpec(p.Class, spec)
 				if !ok || role != vacancy.Role {
 					continue
+				}
+				if vacancy.DamageGroup != "" {
+					group, known := DamageGroupForSpec(p.Class, spec)
+					if !known || group != vacancy.DamageGroup {
+						continue
+					}
 				}
 				key := strconv.FormatInt(p.CharacterID, 10) + ":" + spec
 				if seen[key] {

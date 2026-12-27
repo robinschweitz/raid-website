@@ -366,3 +366,8 @@ Addon loot imports (#96) reserve the SQLite writer before a fresh preview/kill r
 - The `raidpermission` package owns `raid_permission_policies` (account ceiling and scope), `raid_substitutes` (one-occurrence delegation) and `series_permission_rules` (per-series allow and deny masks). All three store a bit mask of individual actions (`raidpermission.Actions`); migration 093 widened the columns and expanded the former four groups.
 - `RequireRole(RAIDASSISTENT)` calls `checkRaidAction` for non-Admins: the registered route pattern selects one action from `raidOperations`, and `Repo.Effective` resolves account policy, scope, series rule and substitution for the raid. Unmapped staff routes are denied.
 - Admin endpoints: `GET /api/v1/raid-permissions`, `GET`/`PUT /api/v1/players/{id}/raid-permissions`, `GET /api/v1/players/{id}/raid-permissions/overview`, `GET /api/v1/raid-series/{id}/permissions`, `PUT /api/v1/raid-series/{id}/permissions/{playerID}`; raid staff read `GET /api/v1/raids/{id}/permissions`, assigned leaders write `PUT /api/v1/raids/{id}/substitutes/{playerID}`.
+
+
+## ICC-25 raid subgrouping (ADR 131)
+
+The raid roster renders Tanks, Heiler, MDD and RDD independently. The display is based on actual attendance and specialization, not a hard-coded composition limit. Replacement search derives the damage subgroup from the selected DD seat and enforces the same subgroup in search and every server-side assignment path. The isolated demo exposes the owner-defined ICC25 compositions 2/5/8/10, 2/4/9/10 and 2/4/8/11.

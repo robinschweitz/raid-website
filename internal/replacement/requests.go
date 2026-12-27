@@ -155,7 +155,7 @@ func loadRaid(ctx context.Context, db bun.IDB, raidID int64) (*raid.Raid, error)
 
 // validateCandidate re-checks mutable candidate facts at the moment an invitation
 // is created or accepted. Search results are advisory and are never trusted here.
-func validateCandidate(ctx context.Context, db bun.IDB, raidID, targetAttendanceID, candidatePlayerID, candidateCharacterID int64, spec string, requiredRole validation.AttendanceRole) (*player.Player, *character.Character, error) {
+func validateCandidate(ctx context.Context, db bun.IDB, raidID, targetAttendanceID, candidatePlayerID, candidateCharacterID int64, spec string, requiredRole validation.AttendanceRole, requiredDamageGroup string) (*player.Player, *character.Character, error) {
 	if candidatePlayerID <= 0 || candidateCharacterID <= 0 || strings.TrimSpace(spec) == "" {
 		return nil, nil, ErrRequestInvalid
 	}
@@ -189,6 +189,12 @@ func validateCandidate(ctx context.Context, db bun.IDB, raidID, targetAttendance
 	role, ok := RoleForSpec(c.Class, spec)
 	if !ok || role != requiredRole {
 		return nil, nil, ErrRequestInvalid
+	}
+	if requiredDamageGroup != "" {
+		group, known := DamageGroupForSpec(c.Class, spec)
+		if !known || group != requiredDamageGroup {
+			return nil, nil, ErrRequestInvalid
+		}
 	}
 	alreadyInRaid, err := replacementCandidateAlreadyRostered(ctx, db, raidID, targetAttendanceID, candidatePlayerID)
 	if err != nil {
@@ -243,6 +249,14 @@ func (s *RequestService) Create(ctx context.Context, actorID, raidID, targetAtte
 		if target.PlayerID == candidatePlayerID {
 			return ErrRequestInvalid
 		}
+		targetDamageGroup := ""
+		if target.Role == validation.RoleDD {
+			var known bool
+			targetDamageGroup, known = DamageGroupForSpec(target.Class, target.Spec)
+			if !known {
+				return ErrRequestInvalid
+			}
+		}
 		hasLoot, err := targetHasUnwithdrawnLoot(ctx, tx, raidID, target.PlayerID, target.CharacterID)
 		if err != nil {
 			return err
@@ -253,7 +267,7 @@ func (s *RequestService) Create(ctx context.Context, actorID, raidID, targetAtte
 		if _, err := player.NewRepo(tx).Get(ctx, actorID); err != nil {
 			return ErrRequestForbidden
 		}
-		if _, _, err := validateCandidate(ctx, tx, raidID, targetAttendanceID, candidatePlayerID, candidateCharacterID, spec, target.Role); err != nil {
+		if _, _, err := validateCandidate(ctx, tx, raidID, targetAttendanceID, candidatePlayerID, candidateCharacterID, spec, target.Role, targetDamageGroup); err != nil {
 			return err
 		}
 		activeCount, err := replacementActiveRequestCount(ctx, tx, targetAttendanceID)
@@ -396,7 +410,15 @@ func (s *RequestService) Respond(ctx context.Context, playerID, requestID int64,
 			target.Role != req.CandidateRole {
 			return ErrRequestConflict
 		}
-		candidatePlayer, candidateChar, err := validateCandidate(ctx, tx, req.RaidID, req.TargetAttendanceID, req.CandidatePlayerID, req.CandidateCharacterID, req.CandidateSpec, target.Role)
+		targetDamageGroup := ""
+		if target.Role == validation.RoleDD {
+			var known bool
+			targetDamageGroup, known = DamageGroupForSpec(target.Class, target.Spec)
+			if !known {
+				return ErrRequestConflict
+			}
+		}
+		candidatePlayer, candidateChar, err := validateCandidate(ctx, tx, req.RaidID, req.TargetAttendanceID, req.CandidatePlayerID, req.CandidateCharacterID, req.CandidateSpec, target.Role, targetDamageGroup)
 		if err != nil {
 			return err
 		}
@@ -541,7 +563,15 @@ func (s *RequestService) Decide(ctx context.Context, actorID, raidID, requestID 
 			target.Role != req.CandidateRole {
 			return ErrRequestConflict
 		}
-		if _, _, err := validateCandidate(ctx, tx, raidID, req.TargetAttendanceID, candidatePlayerID, candidateCharacterID, spec, target.Role); err != nil {
+		targetDamageGroup := ""
+		if target.Role == validation.RoleDD {
+			var known bool
+			targetDamageGroup, known = DamageGroupForSpec(target.Class, target.Spec)
+			if !known {
+				return ErrRequestConflict
+			}
+		}
+		if _, _, err := validateCandidate(ctx, tx, raidID, req.TargetAttendanceID, candidatePlayerID, candidateCharacterID, spec, target.Role, targetDamageGroup); err != nil {
 			return err
 		}
 		req.Status = RequestSuperseded
@@ -613,6 +643,13 @@ func (s *RequestService) AssignManual(ctx context.Context, actorID, raidID, targ
 		role, ok := RoleForSpec(candidateCharacter.Class, spec)
 		if !ok || role != target.Role {
 			return ErrRequestInvalid
+		}
+		if target.Role == validation.RoleDD {
+			targetGroup, targetKnown := DamageGroupForSpec(target.Class, target.Spec)
+			candidateGroup, candidateKnown := DamageGroupForSpec(candidateCharacter.Class, spec)
+			if !targetKnown || !candidateKnown || targetGroup != candidateGroup {
+				return ErrRequestInvalid
+			}
 		}
 		alreadyInRaid, err := replacementCandidateAlreadyRostered(ctx, tx, raidID, targetAttendanceID, candidatePlayerID)
 		if err != nil {

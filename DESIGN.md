@@ -532,3 +532,11 @@ None open. The owner resolved DQ-1 to DQ-5 on 2026-10-22; the answers are in the
 - Dashboard news use existing cards and German labels. Important unread messages display a labelled dialog with “Verstanden”.
 - News rendered as plain text respecting line breaks. Staff editing behind a disclosure.
 - The dashboard shows the three newest posts; older posts sit in a collapsed "Ältere Raid-News (n)" disclosure below them, so they stay in the list (FR-NEWS-3) without pushing the page down.
+
+
+## ICC-25 Raidaufstellung und Ersatzgruppen (ADR 131)
+
+- Die Aufstellung zeigt Tanks, Heiler, MDD und RDD als getrennte Bereiche. Unbekannte oder unvollständige DD-Spezialisierungen landen in „Schaden · unklar“.
+- Die Zuordnung wird aus Klasse und tatsächlicher WotLK-3.3.5a-Spezialisierung abgeleitet. Druiden und Schamanen brauchen deshalb ihre Spezialisierung; der Klassenname allein reicht nicht.
+- Bei einer ausgewählten MDD- oder RDD-Lücke bleibt die Untergruppe in der Kandidatensuche fest. Auch die serverseitigen Schreibpfade prüfen diese Untergruppe erneut.
+- Es gibt keine feste Kapazitätsgrenze je Schadensgruppe. Die Website zeigt die tatsächliche Besetzung. Für die Demo sind 2/5/8/10, 2/4/9/10 und 2/4/8/11 als ICC25-Vorlagen auswählbar.

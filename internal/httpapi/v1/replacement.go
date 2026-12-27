@@ -72,6 +72,7 @@ func (a *API) getReplacementCandidates(w http.ResponseWriter, r *http.Request) {
 	}
 	targetAttendanceID := int64(0)
 	excludedPlayerID := int64(0)
+	damageGroup := ""
 	if raw := r.URL.Query().Get("target_attendance_id"); raw != "" {
 		value, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || value <= 0 {
@@ -105,6 +106,14 @@ func (a *API) getReplacementCandidates(w http.ResponseWriter, r *http.Request) {
 			if row.ID == targetAttendanceID && !row.IsBench {
 				found = true
 				excludedPlayerID = row.PlayerID
+				if row.Role == validation.RoleDD {
+					var known bool
+					damageGroup, known = replacement.DamageGroupForSpec(row.Class, row.Spec)
+					if !known {
+						BadRequest(w, "selected DD seat has an unknown melee/ranged specialization")
+						return
+					}
+				}
 				if row.Role != role {
 					BadRequest(w, "selected raid seat has a different role")
 					return
@@ -133,13 +142,13 @@ func (a *API) getReplacementCandidates(w http.ResponseWriter, r *http.Request) {
 		Absences:   signups.Absences,
 		Characters: characters,
 		Vacancy: replacement.Vacancy{
-			Role: role, Class: className, Spec: spec, MinGearScore: minimum, ExcludedPlayerID: excludedPlayerID,
+			Role: role, Class: className, Spec: spec, MinGearScore: minimum, ExcludedPlayerID: excludedPlayerID, DamageGroup: damageGroup,
 		},
 	})
 	if a.ReplacementRequests != nil {
 		candidates, err = a.ReplacementRequests.EnrichCandidates(
 			r.Context(), rd,
-			replacement.Vacancy{Role: role, Class: className, Spec: spec, MinGearScore: minimum, ExcludedPlayerID: excludedPlayerID},
+			replacement.Vacancy{Role: role, Class: className, Spec: spec, MinGearScore: minimum, ExcludedPlayerID: excludedPlayerID, DamageGroup: damageGroup},
 			attendanceRows, signups.Absences, candidates, targetAttendanceID,
 			includeDirectory, directoryQuery,
 		)

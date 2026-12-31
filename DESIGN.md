@@ -435,7 +435,7 @@ All controls are native HTML elements (`button`, `input`, `select`, `textarea`, 
   and a fixed German sentence (FR-32.5).
 - **Guide chapter on notifications:** phone screenshots come from the docs tour with the control to
   tap outlined in `warning`; phone and PC system screens and the notification cards are simple
-  drawings in CSS, labelled as drawn, and use no operating-system artwork (FR-28.6).
+  drawings in CSS, named as drawn in their text alternative, and use no operating-system artwork (FR-28.6).
 - **New screens:** the boss kill list and difficulty prompt (FR-29), the privacy page and the
   anonymise action (FR-30), the EP-floor warning (FR-16.8), the forced Admin MFA setup (FR-3.10), and the password reset
   with a code (FR-5.8) are designed in their own

@@ -104,6 +104,5 @@ export function PushGuide() {
       <dt>Der Bereich fehlt ganz?</dt>
       <dd>Gäste bekommen keine Nachrichten. Bist du Mitglied und siehst ihn trotzdem nicht, melde dich bei der Raidleitung.</dd>
     </dl>
-    <p className="muted">Die Bilder der Website zeigen Beispieldaten. Teilen-Menü, Home-Bildschirm, PC-Bildschirm und Meldungen sind nachgezeichnet; je nach Gerät sieht es etwas anders aus.</p>
   </div>
 }

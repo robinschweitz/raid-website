@@ -29,7 +29,7 @@ implemented yet when it differs from the code.
 - **FR-1.1** Every permission in this file MUST be enforced by the server (SC-001). (ADR 010)
 - **FR-1.2** The system MUST let a visitor without a session read only these API resources: the raid list, the player list, the poll list, the attendance of a raid, the raid leaders of a raid, the EP balance list and the EP pool list (FR-16.9), the statistics, the privacy contact, the addon list, the addon downloads, and the Rising-Gods character search. (ADR 067, 085, 044, 110; Owner 2026-10-22, OQ-6)
 - **FR-1.3** The public player list MUST show only ID, name, guild rank, and active state. It MUST NOT show login names. (ADR 067, 084)
-- **FR-1.4** The system MUST let a visitor open the pages `/`, `/anleitung`, `/addons`, `/kontosicherheit`, `/statistics`, `/punkte`, and the privacy page `/datenschutz` without a session. (ADR 083, 085, 092; Owner 2026-10-22, OQ-6 and OQ-9)
+- **FR-1.4** The system MUST let a visitor open the pages `/`, `/anleitung` (with its chapters, FR-28.6), `/addons`, `/kontosicherheit`, `/statistics`, `/punkte`, and the privacy page `/datenschutz` without a session. (ADR 083, 085, 092; Owner 2026-10-22, OQ-6 and OQ-9)
 - **FR-1.5** The system MUST require a session for all other reads. (ADR 067)
 - **FR-1.6** The system MUST reject a request with a role that is too low with HTTP 403. It MUST reject a request without a session on a protected endpoint with HTTP 401. (ADR 010)
 - **FR-1.7** These reads MUST require RAIDASSISTENT or higher: the archive preview, the recruitment template, and the wishlist interests of a raid. (ADR 068, 069)
@@ -379,6 +379,8 @@ implemented yet when it differs from the code.
 - **FR-28.3** All user-facing text MUST be German. (owner brief)
 - **FR-28.4** The UI MUST show times in the user's local timezone. (ADR 003)
 - **FR-28.5** Users MAY install the website as a PWA where the browser supports it; using it MUST NOT require installation. The site MUST offer the browser's install prompt where one exists and the manual steps on iPhone and iPad, MUST show no hint when nothing can be offered or the site already runs installed, and the hint MAY be hidden for the browser session. Installation MUST NOT store pages or API responses on the device (SC-052). (Owner 2026-10-24, #159, ADR 101)
+
+- **FR-28.6** The guide MUST have a chapter on push notifications (FR-32) for Android, iPhone/iPad and PC, readable without a session. `/anleitung/{chapter}` MUST open the guide at that chapter. The push opt-in in the account tab and the iPhone install hint (FR-28.5) MUST link to it. (Owner 2026-12-31)
 
 ### 29. Boss kills
 

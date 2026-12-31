@@ -1,8 +1,16 @@
-export const appVersion = '1.0.105'
+export const appVersion = '1.0.106'
 
 export const changelog = [
   {
     version: appVersion,
+    title: 'Anleitung für Nachrichten auf Handy und PC',
+    changes: [
+      'Die Anleitung hat ein neues Kapitel „Nachrichten aufs Handy und am PC“ mit Bildern für Android, iPhone und PC.',
+      'Im Konto führt bei „Benachrichtigungen“ ein Link direkt dorthin, auf dem iPhone auch im Hinweis zum Startbildschirm.',
+    ],
+  },
+  {
+    version: '1.0.105',
     title: 'Ersatz suchen und anfragen',
     changes: [
       'Unter der Aufstellung findet das Raidteam mit „Ersatz suchen“ passende Spieler für einen frei werdenden Platz und fragt sie direkt an.',

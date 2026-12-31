@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { installHint, isIOSDevice, isStandaloneDisplay } from '../installHint'
+import { Link } from '../router'
 import { NavIcon } from './NavIcon'
 
 // The event Chromium browsers fire when the site can be installed.
@@ -68,7 +69,7 @@ export function PWAInstall() {
       <strong>RAID vom Startbildschirm öffnen.</strong>
       {hint === 'prompt'
         ? <span> Freiwillig und ohne App Store; die Website funktioniert auch ohne.</span>
-        : <span> In Safari auf „Teilen“ tippen und „Zum Home-Bildschirm“ wählen. Freiwillig; die Website funktioniert auch ohne.</span>}
+        : <span> In Safari auf „Teilen“ tippen und „Zum Home-Bildschirm“ wählen. Freiwillig; die Website funktioniert auch ohne. <Link to="/anleitung/nachrichten">Anleitung mit Bildern</Link></span>}
     </p>
     {hint === 'prompt' && prompt && <button type="button" onClick={() => {
       void prompt.prompt().finally(() => setPrompt(null))

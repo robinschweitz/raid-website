@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { useAuth } from '../auth'
+import { PushGuide } from '../components/PushGuide'
 import { Link } from '../router'
 import type { Role } from '../types'
 
@@ -60,6 +61,7 @@ const contents: { id: string, title: string, audience: Audience }[] = [
   { id: 'anmelden', title: 'Anmelden, absagen, unsicher', audience: 'mitglieder' },
   { id: 'wunschliste', title: 'Wunschliste und Addon-Export', audience: 'mitglieder' },
   { id: 'ep', title: 'EP, Item-Locks, Konto und Umfragen', audience: 'mitglieder' },
+  { id: 'nachrichten', title: 'Nachrichten aufs Handy und am PC', audience: 'mitglieder' },
   { id: 'schattengram', title: 'Schattengram: Questreihe und Reihenfolge', audience: 'alle' },
   { id: 'raids-anlegen', title: 'Raids anlegen und vorausplanen', audience: 'raidleitung' },
   { id: 'aufstellung', title: 'Anmeldungen, Aufstellung und Gesuchtext', audience: 'raidleitung' },
@@ -68,8 +70,12 @@ const contents: { id: string, title: string, audience: Audience }[] = [
   { id: 'fragen', title: 'Häufige Fragen', audience: 'alle' },
 ]
 
-export function GuidePage() {
+export function GuidePage({ chapter }: { chapter?: string }) {
   const { player } = useAuth()
+  // /anleitung/<chapter> opens the guide at that chapter, so other pages can link to it.
+  useEffect(() => {
+    if (chapter) document.getElementById(chapter)?.scrollIntoView({ block: 'start' })
+  }, [chapter])
   const mine = player ? roleAudience[player.role] : 'alle'
   return <div className="guide-page" id="anleitung-start">
     <div className="page-heading">
@@ -260,7 +266,7 @@ export function GuidePage() {
       <Shot name="20-item-locks" caption="Item-Locks: aktiver Lock und Formular" />
       <h3>Konto</h3>
       <p>Im Reiter <strong>Konto</strong> änderst du dein Passwort. Freiwillig kannst du eine Authenticator-App oder einen Sicherheitsschlüssel als zweiten Faktor einrichten. Warum sich das lohnt, steht unter <Link to="/kontosicherheit">Kontosicherheit</Link>.</p>
-      <p>Ebenfalls freiwillig: Unter <strong>Benachrichtigungen</strong> schaltest du für dein Gerät Meldungen bei neuen Umfragen, neuen Raids und deinem Platz in einer Aufstellung ein. Der Browser fragt erst nach, wenn du auf den Knopf drückst. Auf iPhone und iPad geht das nur mit RAID auf dem Home-Bildschirm (ab iOS 16.4). Die Meldungen bleiben auf diesem Gerät eingeschaltet, auch wenn du dich später neu anmeldest. Sie enden, wenn du dich abmeldest, wenn sich jemand anderes auf dem Gerät anmeldet und, nach einer Passwortänderung, auf deinen anderen Geräten.</p>
+      <p>Ebenfalls freiwillig: Unter <strong>Benachrichtigungen</strong> schaltest du für dein Gerät Meldungen bei neuen Umfragen, neuen Raids, deinem Platz in einer Aufstellung und Ersatzanfragen ein. Wie das auf Handy und PC geht, steht mit Bildern im Kapitel <Link to="/anleitung/nachrichten">Nachrichten aufs Handy und am PC</Link>.</p>
       <Shot name="21-konto" caption="Konto: Passwort und Zwei-Faktor" />
       <h3>Passwort vergessen</h3>
       <p>Bitte einen Admin ingame um einen Reset-Code für deinen Main-Charakter. Öffne <Link to="/passwort-zuruecksetzen">Passwort zurücksetzen</Link>, gib den Code und ein neues Passwort ein. Danach meldest du dich neu an und richtest deinen zweiten Faktor wieder ein.</p>
@@ -269,6 +275,10 @@ export function GuidePage() {
       <p>Unter <Link to="/polls">Umfragen</Link> Antwort wählen und <strong>Abstimmen</strong> klicken.</p>
       <p>Die Raidleitung kann eine Umfrage mit <strong>Bearbeiten</strong> nachträglich ändern: Titel, Beschreibung, Ende, Antworten, und eine geschlossene Umfrage wieder öffnen. Eine umbenannte Antwort behält ihre Stimmen; eine Antwort, für die schon jemand gestimmt hat, lässt sich nicht entfernen.</p>
       <Shot name="22-umfragen" caption="Eine Umfrage" />
+    </Section>
+
+    <Section id="nachrichten" audience="mitglieder" title="Nachrichten aufs Handy und am PC">
+      <PushGuide />
     </Section>
 
     <Section id="schattengram" audience="alle" title="Schattengram: Questreihe und Reihenfolge">

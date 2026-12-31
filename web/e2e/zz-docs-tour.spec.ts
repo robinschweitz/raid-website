@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page, type TestInfo } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -238,6 +238,42 @@ test('Mitglied', async ({ page, context }, testInfo) => {
   await page.goto('/#/polls')
   await page.waitForTimeout(600)
   await shot(page, testInfo, '22-umfragen')
+})
+
+// Phone pictures of the notification chapter. The control to tap is outlined in the
+// page itself, so the mark stays right when the layout changes.
+async function phoneShot(page: Page, testInfo: TestInfo, name: string, target: Locator) {
+  await target.evaluate((element: HTMLElement) => {
+    element.style.outline = '3px solid #ffd27a'
+    element.style.outlineOffset = '3px'
+    element.scrollIntoView({ block: 'center' })
+  })
+  await page.mouse.move(0, 0)
+  await shot(page, testInfo, name)
+}
+
+test('Nachrichten am Handy', async ({ browser, baseURL }, testInfo) => {
+  const phone = { baseURL, locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: { width: 390, height: 420 }, deviceScaleFactor: 2 }
+  const iPhone = await browser.newContext({ ...phone, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' })
+  const safari = await iPhone.newPage()
+  await safari.goto('/#/')
+  await phoneShot(safari, testInfo, '24-handy-iphone-hinweis', safari.locator('.install-hint'))
+  await iPhone.close()
+
+  const android = await browser.newContext(phone)
+  // Headless Chromium always reports "denied"; a real phone has not been asked yet.
+  await android.addInitScript(() => Object.defineProperty(Notification, 'permission', { get: () => 'default' }))
+  const page = await android.newPage()
+  // The test server has no VAPID key; only the opt-in card is shown, nothing is subscribed.
+  await page.route('**/api/v1/push/config', (route) => route.fulfill({ json: { data: { enabled: true, public_key: 'nur-fuer-das-bild' } } }))
+  await signInAs(page, 'Sternfall')
+  await phoneShot(page, testInfo, '25-handy-name', page.locator(`a[href="#/players/${ids.Sternfall}"]`).first())
+  await page.goto(`/#/players/${ids.Sternfall}`)
+  const account = page.getByRole('button', { name: 'Konto', exact: true })
+  await phoneShot(page, testInfo, '26-handy-konto', account)
+  await account.click()
+  await phoneShot(page, testInfo, '27-handy-benachrichtigungen', page.getByRole('button', { name: 'Benachrichtigungen aktivieren' }))
+  await android.close()
 })
 
 test('Berechtigungsmanager', async ({ page }, testInfo) => {

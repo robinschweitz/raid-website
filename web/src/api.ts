@@ -1,5 +1,4 @@
 import { supportSession } from './supportSession'
-import { handleReplacementDemoRequest, isReplacementDemoPath } from './replacementDemoApi'
 
 // The authorization guards answer in English; the UI always shows German.
 function germanGuardMessage(code: string, message?: string): string | undefined {
@@ -38,8 +37,6 @@ async function ensureCSRFToken(): Promise<string> {
 export type RequestOptions = { signal?: AbortSignal }
 
 async function request<T>(method: string, path: string, body?: unknown, envelope = false, options: RequestOptions = {}): Promise<T> {
-  // Only the isolated demo hash route uses fixtures; production calls always reach the real API.
-  if (isReplacementDemoPath()) return handleReplacementDemoRequest<T>(method, path, body)
   const headers: Record<string, string> = body !== undefined ? { 'Content-Type': 'application/json' } : {}
   const support = supportSession()
   if (support) headers['X-Player-View'] = support.id

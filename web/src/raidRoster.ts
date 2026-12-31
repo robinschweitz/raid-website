@@ -3,9 +3,9 @@ import type { Attendance } from './types'
 
 export const rosterGroups = [
   { role: 'TANK', label: 'Tanks', symbol: '◇' },
-  { role: 'HEAL', label: 'Heiler', symbol: '+' },
-  { role: 'MELEE', label: 'MDD · Nahkampf', symbol: '⚔' },
-  { role: 'RANGED', label: 'RDD · Fernkampf', symbol: '◎' },
+  { role: 'HEAL', label: 'Heilung', symbol: '+' },
+  { role: 'MELEE', label: 'Nahkampf', symbol: '⚔' },
+  { role: 'RANGED', label: 'Fernkampf', symbol: '◎' },
   { role: 'UNKNOWN', label: 'Schaden · unklar', symbol: '?' },
 ] as const
 
@@ -17,24 +17,18 @@ export function rosterGroup(row: Pick<Attendance, 'role' | 'class' | 'spec'>): R
   const spec = row.spec?.trim()
   switch (characterClass) {
     case 'class-deathknight':
-      return ['Blut (DD)', 'Frost', 'Unheilig'].includes(spec ?? '') ? 'MELEE' : 'UNKNOWN'
     case 'class-warrior':
-      return ['Waffen', 'Furor'].includes(spec ?? '') ? 'MELEE' : 'UNKNOWN'
     case 'class-paladin':
-      return spec === 'Vergeltung' ? 'MELEE' : 'UNKNOWN'
     case 'class-rogue':
-      return ['Meucheln', 'Kampf', 'Täuschung'].includes(spec ?? '') ? 'MELEE' : 'UNKNOWN'
+      return 'MELEE'
     case 'class-hunter':
-      return ['Tierherrschaft', 'Treffsicherheit', 'Überleben'].includes(spec ?? '') ? 'RANGED' : 'UNKNOWN'
     case 'class-mage':
-      return ['Arkan', 'Feuer', 'Frost'].includes(spec ?? '') ? 'RANGED' : 'UNKNOWN'
     case 'class-priest':
-      return spec === 'Schatten' ? 'RANGED' : 'UNKNOWN'
     case 'class-warlock':
-      return ['Gebrechen', 'Dämonologie', 'Zerstörung'].includes(spec ?? '') ? 'RANGED' : 'UNKNOWN'
+      return 'RANGED'
     case 'class-druid':
-      if (spec?.startsWith('Wilder Kampf')) return 'MELEE'
-      if (spec?.startsWith('Gleichgewicht')) return 'RANGED'
+      if (spec === 'Wilder Kampf (Cat)') return 'MELEE'
+      if (spec === 'Gleichgewicht (Eule)') return 'RANGED'
       return 'UNKNOWN'
     case 'class-shaman':
       if (spec === 'Verstärkung') return 'MELEE'

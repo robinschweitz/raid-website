@@ -6,6 +6,7 @@ export const changelog = [
     title: 'Ersatz suchen und anfragen',
     changes: [
       'Unter der Aufstellung findet das Raidteam mit „Ersatz suchen“ passende Spieler für einen frei werdenden Platz und fragt sie direkt an.',
+      'Hat jemand abgesagt, führt „Ersatz finden“ direkt am Spieler zur Suche für diesen Platz. Auf die Ersatzbank kommt er weiterhin über den Stift.',
       'Wer angefragt wird, sieht das oben auf der Website und hat 15 Minuten zum Annehmen oder Ablehnen. Mitglieder mit aktivierten Benachrichtigungen bekommen zusätzlich eine Nachricht.',
     ],
   },

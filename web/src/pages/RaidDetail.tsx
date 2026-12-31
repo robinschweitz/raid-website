@@ -7,7 +7,7 @@ import { Link } from '../router'
 import { RaidLootList } from '../components/RaidLootList'
 import { RaidBanner } from '../components/RaidBanner'
 import { RaidRosterBoard } from '../components/RaidRosterBoard'
-import { ReplacementSearchPanel } from '../components/ReplacementSearchPanel'
+import { ReplacementSearchPanel, type ReplacementSearchControls } from '../components/ReplacementSearchPanel'
 import { RaidSignups } from '../components/RaidSignups'
 import { RaidLeadersEditor } from '../components/RaidLeadersEditor'
 import { atLeast, catalogModeLabels, catalogRaidSizes, type ArchiveResponse, type Absence, type Attendance, type AttendanceRole, type SignupOverview, type CatalogBoss, type CatalogItemDrop, type Character, type LootAward, type LootCatalog, type Player, type Raid, type RaidSeries, isDeclined } from '../types'
@@ -192,6 +192,7 @@ function RaidDetail({ raidID, initialView }: Props) {
   const staff = !!me && atLeast(me.role, 'RAIDASSISTENT')
   const mask = staff ? (raid?.staff_actions ?? 15) : 0
   const canManage = !!(mask & 8)
+  const replacementSearch = useRef<ReplacementSearchControls>(null)
   // Members come to a raid to sign up, so their first tab is "Anmeldungen" (ADR 081).
   useEffect(() => {
     if (viewDefaulted.current || !raid) return
@@ -1052,7 +1053,7 @@ function RaidDetail({ raidID, initialView }: Props) {
 
         </div>
         {rosterFiltered && <div className="roster-filter-result"><span className="muted" role="status">{visibleAttendance.length} von {attendance.length} Teilnehmern angezeigt.</span><button type="button" onClick={() => { setRosterSearch(''); setRosterRole(''); setRosterClass(''); setRosterBench('ALL'); setRosterIncomplete(false) }}>Filter zurücksetzen</button></div>}
-        <RaidRosterBoard onBench={canWrite && isActiveRaid ? benchAttendance : undefined} absences={absenceReasons} tentative={tentativeReasons} attendance={visibleAttendance} filtered={rosterFiltered} playerName={playerName} canWrite={canWrite} pending={pending} onEdit={editAttendance} editingID={attEditing?.id} isAddOpen={quickAdd && quickAddName !== ''}>
+        <RaidRosterBoard onFindReplacement={canReplace ? (row) => replacementSearch.current?.findFor(row) : undefined} onBench={canWrite && isActiveRaid ? benchAttendance : undefined} absences={absenceReasons} tentative={tentativeReasons} attendance={visibleAttendance} filtered={rosterFiltered} playerName={playerName} canWrite={canWrite} pending={pending} onEdit={editAttendance} editingID={attEditing?.id} isAddOpen={quickAdd && quickAddName !== ''}>
         {canWrite && (
           <div>
             {optionsError && <ErrorMessage>{optionsError} <button type="button" onClick={reloadOptions}>Erneut laden</button></ErrorMessage>}
@@ -1101,7 +1102,7 @@ function RaidDetail({ raidID, initialView }: Props) {
           </div>
         )}
         </RaidRosterBoard>
-        {canReplace && <ReplacementSearchPanel raidID={raidID} attendance={attendance} declined={absenceReasons} classSpecs={classSpecs} playerName={playerName} onRosterChanged={load} />}
+        {canReplace && <ReplacementSearchPanel controls={replacementSearch} raidID={raidID} attendance={attendance} declined={absenceReasons} classSpecs={classSpecs} playerName={playerName} onRosterChanged={load} />}
         <p className="muted setup-caption">Gespeicherte Aufstellung dieses Raids. Die Ersatzbank folgt derselben EP-Regel.</p>
         {raid.status !== 'CANCELLED' && <ShadowmourneRaidCard raidID={raidID} rosterKey={attendance.map((row) => row.character_id).join(',')} />}
         {canManage && attendance.length > 0 && <AddonInviteExport raidID={raidID} rosterKey={attendance.map((row) => `${row.id}:${row.character_id}:${row.is_bench}`).join(',')} />}

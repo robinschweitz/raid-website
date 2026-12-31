@@ -329,9 +329,9 @@ export function GuidePage() {
       <Shot name="34-aufstellung" caption="Raidaufstellung nach Rollen" />
       <Shot name="35-aufstellung-bearbeiten" caption="Teilnehmer bearbeiten oder entfernen" />
       <h3>Ersatz suchen</h3>
-      <p>Springt jemand ab, klappst du unter der Aufstellung <strong>Ersatz suchen</strong> auf. Dafür brauchst du das Recht „Aufstellung ergänzen“.</p>
+      <p>Hat jemand abgesagt, klickst du in der Aufstellung bei ihm auf <strong>Ersatz finden</strong>. Für jeden anderen Platz klappst du unter der Aufstellung <strong>Ersatz suchen</strong> auf. Dafür brauchst du das Recht „Aufstellung ergänzen“.</p>
       <ol>
-        <li>Wähle den <strong>frei werdenden Platz</strong>. Klasse und Spec sind vorbelegt, du kannst sie ändern und einen Mindest-Gearscore setzen.</li>
+        <li>Prüfe oder wähle den <strong>frei werdenden Platz</strong>. Klasse und Spec sind vorbelegt, du kannst sie ändern und einen Mindest-Gearscore setzen.</li>
         <li><strong>Ersatz suchen</strong> zeigt Spieler von der Ersatzbank und aus den Anmeldungen, die besten Treffer zuerst: gleiche Klasse und Spec, neue Raid-Effekte, wenige Einsätze in letzter Zeit. Bei Schadensplätzen stehen Nahkämpfer für Nahkampf und Fernkämpfer für Fernkampf oben. Mit einem Namen durchsuchst du auch das Spielerverzeichnis.</li>
         <li>Mit <strong>Anfragen</strong> hat der Spieler 15 Minuten zum Annehmen oder Ablehnen. Nimmt er an, übernimmt er den Platz sofort.</li>
         <li>Kommt keine Antwort, suchst du jemand anderen oder beendest die Anfrage.</li>

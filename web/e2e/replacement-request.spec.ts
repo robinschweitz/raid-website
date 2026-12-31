@@ -49,4 +49,16 @@ test('Ersatz suchen, anfragen und annehmen', async ({ page, request, browser }, 
   await expect(page.locator('.setup-melee')).not.toContainText('Abgangchar')
   await expect(page.locator('.setup-ranged')).toContainText('Fernersatzchar')
   await snapshot(page, testInfo, 'ersatz-angenommen')
+
+  // One click on a declined player opens the search for that seat with its results.
+  await api.put(`/api/v1/raids/${raid.id}/absences/${rangedIDs.playerID}`, { status: 'DECLINED', reason: '' })
+  await page.reload()
+  const seat = page.locator('.setup-ranged')
+  await expect(seat.getByRole('button', { name: 'Auf die Bank setzen' })).toHaveCount(0)
+  await snapshot(page, testInfo, 'ersatz-finden-knopf', seat)
+  await seat.getByRole('button', { name: 'Ersatz finden' }).click()
+  await expect(panel.locator('select').first().locator('option:checked')).toHaveText('Fernersatzchar · Fernkampf · Fernersatz · hat abgesagt')
+  await expect(candidates.filter({ hasText: 'Nahersatzchar' })).toHaveCount(1)
+  await expect(candidates.first()).toBeInViewport()
+  await snapshot(page, testInfo, 'ersatz-finden')
 })

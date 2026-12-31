@@ -7,7 +7,7 @@ const read = (relative) => fs.readFileSync(path.resolve(__dirname, '../src', rel
 
 test('the candidate search only reads; requests and roster changes are separate writes (FR-13.18)', () => {
   const panel = read('components/ReplacementSearchPanel.tsx')
-  const search = panel.slice(panel.indexOf('const search ='), panel.indexOf('const candidateBody ='))
+  const search = panel.slice(panel.indexOf('const loadCandidates ='), panel.indexOf('const candidateBody ='))
   assert.ok(search.includes('replacement-candidates'))
   assert.doesNotMatch(search, /api\.(post|put|patch|del)\b/)
 })

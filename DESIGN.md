@@ -440,7 +440,8 @@ All controls are native HTML elements (`button`, `input`, `select`, `textarea`, 
   screenshots in the pull request (Owner 2026-10-22, DQ-4).
 
 - **Replacement search (FR-13.15–13.21):** a collapsed "Ersatz suchen" subcard directly below the
-  roster, only for staff who may use it. The search button is its one primary action; "Anfragen" and
+  roster, only for staff who may use it. A declined player's roster row has the ordinary button
+  "Ersatz finden", which scrolls to the subcard with the seat chosen and the results loaded. The search button is its one primary action; "Anfragen" and
   "Direkt übernehmen" on each candidate are ordinary buttons. The seat list marks players who
   declined; for any other seat a hint says "hat nicht abgesagt". Candidates show class emblem, class
   colour, fit and source badges, gear score, recent raids, and new raid effects; the complete list

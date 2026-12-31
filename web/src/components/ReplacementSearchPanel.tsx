@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react'
 import { api, ApiError } from '../api'
 import { characterClassName } from '../characterTheme'
 import { rosterGroup, rosterGroups } from '../raidRoster'
@@ -8,7 +8,13 @@ import { ClassEmblem } from './ClassEmblem'
 import { ErrorMessage } from './ErrorMessage'
 import { ResponseCountdown } from './ResponseCountdown'
 
+export interface ReplacementSearchControls {
+  /** Opens the panel and searches a replacement for this roster row. */
+  findFor: (row: Attendance) => void
+}
+
 interface Props {
+  controls?: Ref<ReplacementSearchControls>
   raidID: number
   attendance: Attendance[]
   /** Players who declined this raid. */
@@ -30,7 +36,7 @@ const isOpen = (request: ReplacementRequest) => request.status === 'PENDING' || 
 const effects = (list: string[]) => list.join(' · ') || 'keine'
 
 // Finds a replacement for one roster seat and tracks the requests (FR-13.15 to FR-13.21).
-export function ReplacementSearchPanel({ raidID, attendance, declined, classSpecs, playerName, onRosterChanged }: Props) {
+export function ReplacementSearchPanel({ controls, raidID, attendance, declined, classSpecs, playerName, onRosterChanged }: Props) {
   const [isExpanded, setIsExpanded] = useState(false)
   const [targetID, setTargetID] = useState('')
   const [className, setClassName] = useState('')
@@ -42,6 +48,7 @@ export function ReplacementSearchPanel({ raidID, attendance, declined, classSpec
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
+  const panel = useRef<HTMLDetailsElement>(null)
   const openRequestIDs = useRef(new Set<number>())
 
   const base = '/api/v1/raids/' + raidID + '/attendance/'
@@ -86,20 +93,38 @@ export function ReplacementSearchPanel({ raidID, attendance, declined, classSpec
     }
   }
 
-  const search = (event: FormEvent) => {
-    event.preventDefault()
-    if (!seat) return
-    void run(async () => {
-      const query = new URLSearchParams({ role: seat.role, target_attendance_id: String(seat.id) })
-      if (className) query.set('class', className)
-      if (spec) query.set('spec', spec)
-      if (minimumGearScore) query.set('min_gear_score', minimumGearScore)
-      if (directoryQuery.trim()) query.set('q', directoryQuery.trim())
+  const loadCandidates = (target: Attendance, filter: { className: string; spec: string; minimumGearScore: string; directoryQuery: string }) =>
+    run(async () => {
+      const query = new URLSearchParams({ role: target.role, target_attendance_id: String(target.id) })
+      if (filter.className) query.set('class', filter.className)
+      if (filter.spec) query.set('spec', filter.spec)
+      if (filter.minimumGearScore) query.set('min_gear_score', filter.minimumGearScore)
+      if (filter.directoryQuery.trim()) query.set('q', filter.directoryQuery.trim())
       setCandidates(null)
       setCandidates(await api.get<ReplacementCandidate[]>(base + 'replacement-candidates?' + query.toString()))
       return ''
     }, 'Die Ersatzsuche ist fehlgeschlagen.')
+
+  const search = (event: FormEvent) => {
+    event.preventDefault()
+    if (seat) void loadCandidates(seat, { className, spec, minimumGearScore, directoryQuery })
   }
+
+  // One click from the roster or an unanswered request: old filters would hide candidates.
+  const findFor = (row: Attendance) => {
+    if (pending) return
+    selectSeat(String(row.id))
+    setMinimumGearScore('')
+    setDirectoryQuery('')
+    const show = () => panel.current?.scrollIntoView({ block: 'start' })
+    if (panel.current) panel.current.open = true
+    panel.current?.querySelector('summary')?.focus({ preventScroll: true })
+    show()
+    void loadCandidates(row, { className: row.class ?? '', spec: row.spec ?? '', minimumGearScore: '', directoryQuery: '' })
+      // The results make the page longer, so only now the panel can reach the top.
+      .then(() => requestAnimationFrame(show))
+  }
+  useImperativeHandle(controls, () => ({ findFor }))
 
   const candidateBody = (candidate: ReplacementCandidate) => ({
     candidate_player_id: candidate.player_id, candidate_character_id: candidate.character_id, spec: candidate.spec,
@@ -138,7 +163,7 @@ export function ReplacementSearchPanel({ raidID, attendance, declined, classSpec
   ]
 
   return (
-    <details className="subcard replacement-search" onToggle={(event) => setIsExpanded(event.currentTarget.open)}>
+    <details ref={panel} className="subcard replacement-search" onToggle={(event) => setIsExpanded(event.currentTarget.open)}>
       <summary>Ersatz suchen</summary>
       <p className="muted">Wähle den Platz, der frei wird. Die Suche schlägt Spieler von der Ersatzbank und aus den Anmeldungen vor. Die Aufstellung ändert sich erst, wenn jemand annimmt.</p>
       <form className="replacement-filters" onSubmit={search}>
@@ -210,7 +235,7 @@ export function ReplacementSearchPanel({ raidID, attendance, declined, classSpec
                 {request.status === 'PENDING' && <ResponseCountdown expiresAt={request.expires_at} />}
               </div>
               {request.status === 'LEAD_DECISION' && <div className="replacement-actions">
-                <button type="button" disabled={pending} onClick={() => selectSeat(String(request.target_attendance_id))}>Anderen Ersatz suchen</button>
+                <button type="button" disabled={pending} onClick={() => { const row = seats.find((entry) => entry.id === request.target_attendance_id); if (row) findFor(row) }}>Anderen Ersatz suchen</button>
                 <button type="button" disabled={pending} onClick={() => cancel(request)}>Anfrage beenden</button>
               </div>}
             </li>

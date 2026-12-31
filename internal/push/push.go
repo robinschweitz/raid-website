@@ -24,8 +24,8 @@ import (
 type Kind string
 
 const (
-	KindPoll   Kind = "poll"
-	KindRaid   Kind = "raid"
+	KindPoll        Kind = "poll"
+	KindRaid        Kind = "raid"
 	KindRoster      Kind = "roster"
 	KindReplacement Kind = "replacement"
 )

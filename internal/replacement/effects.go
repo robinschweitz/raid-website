@@ -6,11 +6,9 @@ import (
 	"raid-website/internal/validation"
 )
 
-// effectSet describes potential raid effects of a class/spec in WotLK 3.3.5a.
-// It is intentionally not a live aura, talent, pet or uptime check.
 // effectSet groups potential buffs and debuffs by their shared, non-stacking
 // category. Different class/spec providers use the same key when they are
-// interchangeable for raid-coverage scoring.
+// interchangeable for raid-coverage comparison.
 type effectSet struct {
 	buffs   map[string]string
 	debuffs map[string]string
@@ -38,7 +36,6 @@ func effectsForSpec(className, spec string) effectSet {
 		}
 		if spec == "Unheilig" {
 			addD("spell_damage_taken", "Magieschaden auf dem Ziel")
-			addD("crit_taken", "Kritische Trefferchance auf dem Ziel")
 		}
 
 	case "Druide":
@@ -81,6 +78,7 @@ func effectsForSpec(className, spec string) effectSet {
 		}
 		if spec == "Frost" {
 			addB("replenishment", "Erfrischung")
+			addD("spell_crit_taken", "Zauberkritische Trefferchance auf dem Ziel")
 		}
 
 	case "Paladin":
@@ -102,7 +100,9 @@ func effectsForSpec(className, spec string) effectSet {
 	case "Priester":
 		addB("stamina", "Ausdauer")
 		addB("spirit", "Willenskraft")
-		addB("physical_damage_reduction", "Physische Schadensreduktion durch Heilproc")
+		if spec == "Disziplin" || spec == "Heilig" {
+			addB("physical_damage_reduction", "Physische Schadensreduktion durch Heilproc")
+		}
 		if spec == "Disziplin" {
 			addB("damage_reduction", "Schadensreduktion für den Raid")
 		}
@@ -139,7 +139,7 @@ func effectsForSpec(className, spec string) effectSet {
 	case "Hexer":
 		addB("intellect", "Intelligenz")
 		addB("spirit", "Willenskraft")
-		addB("stamina", "Ausdauer")
+		addB("health", "Maximale Gesundheit")
 		addD("armor_minor", "Rüstungsreduktion (gering)")
 		addD("attack_power_reduction", "Gegnerische Angriffskraft reduziert")
 		addD("spell_damage_taken", "Magieschaden auf dem Ziel")
@@ -151,7 +151,7 @@ func effectsForSpec(className, spec string) effectSet {
 
 	case "Krieger":
 		addB("ap_flat", "Angriffskraft")
-		addB("stamina", "Ausdauer")
+		addB("health", "Maximale Gesundheit")
 		addD("armor_major", "Rüstungsreduktion (stark)")
 		addD("attack_power_reduction", "Gegnerische Angriffskraft reduziert")
 		addD("attack_speed_slow", "Angriffstempo des Gegners reduziert")

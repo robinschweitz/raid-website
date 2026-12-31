@@ -44,7 +44,7 @@ func TestWotLKEffectGroupsShareEquivalentProviders(t *testing.T) {
 		{
 			name:      "generic critical chance taken",
 			leftClass: "Paladin", leftSpec: "Vergeltung",
-			rightClass: "Todesritter", rightSpec: "Unheilig",
+			rightClass: "Schurke", rightSpec: "Meucheln",
 			group: "crit_taken",
 		},
 	}

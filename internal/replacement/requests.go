@@ -14,7 +14,6 @@ import (
 	"raid-website/internal/character"
 	"raid-website/internal/loot"
 	"raid-website/internal/player"
-	"raid-website/internal/push"
 	"raid-website/internal/raid"
 	"raid-website/internal/raidcorrection"
 	"raid-website/internal/raidpermission"
@@ -28,9 +27,11 @@ var (
 	ErrRequestExpired   = errors.New("replacement request expired; raid lead must decide")
 	ErrRequestInvalid   = errors.New("invalid replacement request")
 	ErrRequestRaidState = errors.New("raid is no longer active")
-	ErrRequestHasLoot   = errors.New("target seat has unwithdrawn loot")
+	ErrRequestHasLoot   = errors.New("a participating roster row has unwithdrawn loot")
+	ErrCandidateAbsent  = errors.New("candidate declined this raid")
 )
 
+// RequestResponseWindow is how long an invited candidate can answer (FR-13.19).
 const RequestResponseWindow = 15 * time.Minute
 
 // RequestStatus is the persisted state of a single candidate invitation.
@@ -42,11 +43,14 @@ const (
 	RequestPending RequestStatus = "PENDING"
 	// RequestAssigned means the candidate was moved into the target attendance row.
 	RequestAssigned RequestStatus = "ASSIGNED"
+	// RequestDeclined means the candidate said no; the seat is unchanged.
 	RequestDeclined RequestStatus = "DECLINED"
 	// RequestLeadDecision marks a request whose 15-minute response window expired.
 	RequestLeadDecision RequestStatus = "LEAD_DECISION"
-	RequestCancelled    RequestStatus = "CANCELLED"
-	RequestSuperseded   RequestStatus = "SUPERSEDED"
+	// RequestCancelled means staff ended an unanswered request.
+	RequestCancelled RequestStatus = "CANCELLED"
+	// RequestSuperseded means staff asked the next candidate instead.
+	RequestSuperseded RequestStatus = "SUPERSEDED"
 )
 
 // Request stores both sides of the proposed change as immutable identity snapshots.
@@ -81,46 +85,27 @@ type Request struct {
 }
 
 // RequestService coordinates replacement state, roster corrections and audit writes.
-// All operations that can change request or attendance state use one database transaction.
+// Every write runs in one database transaction.
 type RequestService struct {
-	db   bun.IDB
-	now  func() time.Time
-	push *push.Service
+	db  bun.IDB
+	now func() time.Time
 }
 
+// NewRequestService returns a service on db that uses the system clock.
 func NewRequestService(db bun.IDB) *RequestService {
 	return &RequestService{db: db, now: func() time.Time { return time.Now().UTC() }}
 }
 
-// WithClock returns a copy using a supplied clock. Tests use this to exercise
-// the expiry boundary without sleeping or depending on wall-clock timing.
-// WithPush attaches the opt-in push service. Delivery is best-effort and happens
-// only after a successful request transaction commits.
-func (s *RequestService) WithPush(sender *push.Service) *RequestService {
-	return &RequestService{db: s.db, now: s.now, push: sender}
-}
-
+// WithClock returns a copy using a supplied clock, so tests reach the expiry
+// boundary without waiting.
 func (s *RequestService) WithClock(now func() time.Time) *RequestService {
-	if now == nil {
-		return s
-	}
-	return &RequestService{db: s.db, now: now, push: s.push}
-}
-
-func activeRaid(rd *raid.Raid) bool {
-	return rd != nil && rd.ArchivedAt == nil &&
-		(rd.Status == validation.RaidStatusPlanned || rd.Status == validation.RaidStatusOpen)
+	return &RequestService{db: s.db, now: now}
 }
 
 // transaction reserves SQLite's single writer before reading any state used to
-// make a seat decision. The request, signup, bench, attendance and audit changes
-// then commit together or are all rolled back.
+// make a seat decision, so request, attendance and audit commit or roll back together.
 func (s *RequestService) transaction(ctx context.Context, fn func(context.Context, bun.Tx) error) error {
 	return s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		// Reserve SQLite's writer before reading state that controls a seat change.
-		if err := reserveReplacementWriter(ctx, tx); err != nil {
-			return err
-		}
 		if err := loot.NewRepo(tx).ReserveWriter(ctx); err != nil {
 			return err
 		}
@@ -128,95 +113,147 @@ func (s *RequestService) transaction(ctx context.Context, fn func(context.Contex
 	})
 }
 
-func requestAudit(ctx context.Context, tx bun.IDB, actor int64, action string, before, after any, reason string) error {
-	return audit.NewRepo(tx).Record(ctx, actor, "replacement_request", requestID(after, before), action, before, after, reason)
+// requestAudit writes one audit entry. Snapshots keep character names but no player
+// names, so the log never shows the name of an anonymised player (FR-30.4).
+func requestAudit(ctx context.Context, tx bun.IDB, actor int64, action string, before, after *Request, reason string) error {
+	var old any
+	if before != nil {
+		old = auditView(*before)
+	}
+	return audit.NewRepo(tx).Record(ctx, actor, "replacement_request", after.ID, action, old, auditView(*after), reason)
 }
 
-func requestID(after, before any) int64 {
-	if row, ok := after.(*Request); ok && row.ID > 0 {
-		return row.ID
-	}
-	if row, ok := before.(*Request); ok && row.ID > 0 {
-		return row.ID
-	}
-	return 0
+func auditView(req Request) Request {
+	req.TargetPlayerName, req.CandidatePlayerName = "", ""
+	return req
 }
 
-func loadRaid(ctx context.Context, db bun.IDB, raidID int64) (*raid.Raid, error) {
+// changeStatus stores a new request status with its audit entry.
+func changeStatus(ctx context.Context, tx bun.IDB, req *Request, actor int64, action, reason string, change func(*Request)) error {
+	before := *req
+	change(req)
+	if err := updateReplacementRequest(ctx, tx, req, "status", "responded_at", "decision_by_player_id", "decision_note", "updated_at"); err != nil {
+		return err
+	}
+	return requestAudit(ctx, tx, actor, action, &before, req, reason)
+}
+
+// expire hands an unanswered request to staff once its response window is over.
+func (s *RequestService) expire(ctx context.Context, tx bun.IDB, req *Request) error {
+	return changeStatus(ctx, tx, req, 0, "response_timeout", "Antwortfrist abgelaufen", func(r *Request) {
+		r.Status, r.UpdatedAt = RequestLeadDecision, s.now()
+	})
+}
+
+func (s *RequestService) isOverdue(req *Request) bool {
+	return req.Status == RequestPending && !s.now().Before(req.ExpiresAt)
+}
+
+func requireActiveRaid(ctx context.Context, db bun.IDB, raidID int64) error {
 	rd, err := raid.NewRepo(db).Get(ctx, raidID)
+	if err != nil {
+		return err
+	}
+	if rd.ArchivedAt != nil || (rd.Status != validation.RaidStatusPlanned && rd.Status != validation.RaidStatusOpen) {
+		return ErrRequestRaidState
+	}
+	return nil
+}
+
+// loadSeat returns the non-bench roster row of an active raid that is to be replaced.
+func loadSeat(ctx context.Context, db bun.IDB, raidID, attendanceID int64) (*attendance.Attendance, error) {
+	if err := requireActiveRaid(ctx, db, raidID); err != nil {
+		return nil, err
+	}
+	seat, err := attendance.NewRepo(db).Get(ctx, attendanceID)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && (seat.RaidID != raidID || seat.IsBench)) {
+		return nil, ErrRequestConflict
+	}
 	if err != nil {
 		return nil, err
 	}
-	if !activeRaid(rd) {
-		return nil, ErrRequestRaidState
+	hasLoot, err := hasUnwithdrawnLoot(ctx, db, seat)
+	if err != nil {
+		return nil, err
 	}
-	return rd, nil
+	if hasLoot {
+		return nil, ErrRequestHasLoot
+	}
+	return seat, nil
 }
 
-// validateCandidate re-checks mutable candidate facts at the moment an invitation
-// is created or accepted. Search results are advisory and are never trusted here.
-func validateCandidate(ctx context.Context, db bun.IDB, raidID, targetAttendanceID, candidatePlayerID, candidateCharacterID int64, spec string, requiredRole validation.AttendanceRole, requiredDamageGroup string) (*player.Player, *character.Character, error) {
-	if candidatePlayerID <= 0 || candidateCharacterID <= 0 || strings.TrimSpace(spec) == "" {
-		return nil, nil, ErrRequestInvalid
-	}
-	p, err := player.NewRepo(db).Get(ctx, candidatePlayerID)
+// loadRequestedSeat returns the seat of a request, or a conflict when somebody
+// changed the seat since the request was made.
+func loadRequestedSeat(ctx context.Context, db bun.IDB, req *Request) (*attendance.Attendance, error) {
+	seat, err := loadSeat(ctx, db, req.RaidID, req.TargetAttendanceID)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, nil, ErrRequestInvalid
-		}
-		return nil, nil, err
+		return nil, err
 	}
-	if !p.Active || p.Username == nil || strings.TrimSpace(*p.Username) == "" {
-		return nil, nil, ErrRequestInvalid
+	if seat.PlayerID != req.TargetPlayerID || seat.CharacterID != req.TargetCharacterID || seat.Role != req.CandidateRole {
+		return nil, ErrRequestConflict
 	}
-	c, err := character.NewRepo(db).Get(ctx, candidateCharacterID)
+	return seat, nil
+}
+
+// validateCandidate re-checks the candidate at the moment of a write; search results
+// are advisory. hasLogin says whether the candidate must have a website login (an
+// online request) or must not have one (a manual assignment).
+func validateCandidate(ctx context.Context, db bun.IDB, seat *attendance.Attendance, playerID, characterID int64, spec string, hasLogin bool) (*character.Character, error) {
+	if playerID == seat.PlayerID {
+		return nil, ErrRequestInvalid
+	}
+	p, err := player.NewRepo(db).Get(ctx, playerID)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, nil, ErrRequestInvalid
-		}
-		return nil, nil, err
+		return nil, invalidIfMissing(err)
 	}
-	if !c.Active || c.PlayerID != candidatePlayerID {
-		return nil, nil, ErrRequestInvalid
+	if !p.Active || (p.Username != nil && strings.TrimSpace(*p.Username) != "") != hasLogin {
+		return nil, ErrRequestInvalid
 	}
-	eligibleSpec, err := replacementCandidateHasSpec(ctx, db, raidID, candidatePlayerID, candidateCharacterID, spec, c)
+	c, err := character.NewRepo(db).Get(ctx, characterID)
 	if err != nil {
-		return nil, nil, err
+		return nil, invalidIfMissing(err)
+	}
+	if !c.Active || c.PlayerID != playerID {
+		return nil, ErrRequestInvalid
+	}
+	if role, ok := RoleForSpec(c.Class, spec); !ok || role != seat.Role {
+		return nil, ErrRequestInvalid
+	}
+	eligibleSpec, err := replacementCandidateHasSpec(ctx, db, seat.RaidID, playerID, characterID, spec, c)
+	if err != nil {
+		return nil, err
 	}
 	if !eligibleSpec {
-		return nil, nil, ErrRequestInvalid
+		return nil, ErrRequestInvalid
 	}
-	role, ok := RoleForSpec(c.Class, spec)
-	if !ok || role != requiredRole {
-		return nil, nil, ErrRequestInvalid
-	}
-	if requiredDamageGroup != "" {
-		group, known := DamageGroupForSpec(c.Class, spec)
-		if !known || group != requiredDamageGroup {
-			return nil, nil, ErrRequestInvalid
-		}
-	}
-	alreadyInRaid, err := replacementCandidateAlreadyRostered(ctx, db, raidID, targetAttendanceID, candidatePlayerID)
+	rostered, err := replacementCandidateAlreadyRostered(ctx, db, seat.RaidID, seat.ID, playerID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	if alreadyInRaid > 0 {
-		return nil, nil, ErrRequestConflict
+	if rostered > 0 {
+		return nil, ErrRequestConflict
 	}
-	declined, err := replacementCandidateDeclined(ctx, db, raidID, candidatePlayerID)
+	declined, err := replacementCandidateDeclined(ctx, db, seat.RaidID, playerID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if declined > 0 {
-		return nil, nil, ErrRequestInvalid
+		return nil, ErrCandidateAbsent
 	}
-	return p, c, nil
+	return c, nil
 }
 
-// targetHasUnwithdrawnLoot prevents changing the owner of an attendance row while
-// loot is still attributed to the outgoing player or character.
-func targetHasUnwithdrawnLoot(ctx context.Context, db bun.IDB, raidID, playerID, characterID int64) (bool, error) {
-	awards, err := loot.NewRepo(db).ListByRaid(ctx, raidID)
+func invalidIfMissing(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrRequestInvalid
+	}
+	return err
+}
+
+// hasUnwithdrawnLoot reports whether the character of a roster row still holds loot
+// of the raid; such a row must keep its character (FR-13.8).
+func hasUnwithdrawnLoot(ctx context.Context, db bun.IDB, row *attendance.Attendance) (bool, error) {
+	awards, err := loot.NewRepo(db).ListByRaid(ctx, row.RaidID)
 	if err != nil {
 		return false, err
 	}
@@ -224,140 +261,115 @@ func targetHasUnwithdrawnLoot(ctx context.Context, db bun.IDB, raidID, playerID,
 		if award.WithdrawnAt != nil {
 			continue
 		}
-		if award.AwardedToCharacterID != nil && *award.AwardedToCharacterID == characterID {
-			return true, nil
-		}
-		if award.AwardedToCharacterID == nil && award.AwardedToPlayerID == playerID {
+		if award.AwardedToCharacterID == nil && award.AwardedToPlayerID == row.PlayerID ||
+			award.AwardedToCharacterID != nil && *award.AwardedToCharacterID == row.CharacterID {
 			return true, nil
 		}
 	}
 	return false, nil
 }
 
-// Create records a 15-minute invitation. It deliberately leaves the roster
-// untouched until Respond accepts the invitation.
-func (s *RequestService) Create(ctx context.Context, actorID, raidID, targetAttendanceID, candidatePlayerID, candidateCharacterID int64, spec string) (*Request, error) {
+// invite stores a new request for the seat. The roster stays unchanged until the
+// candidate accepts.
+func (s *RequestService) invite(ctx context.Context, tx bun.IDB, seat *attendance.Attendance, c *character.Character, spec string, actorID int64, action string) (*Request, error) {
+	now := s.now()
+	req := &Request{
+		RaidID: seat.RaidID, TargetAttendanceID: seat.ID,
+		TargetPlayerID: seat.PlayerID, TargetCharacterID: seat.CharacterID,
+		CandidatePlayerID: c.PlayerID, CandidateCharacterID: c.ID,
+		CandidateSpec: spec, CandidateRole: seat.Role,
+		Status: RequestPending, RequestedAt: now, ExpiresAt: now.Add(RequestResponseWindow),
+		CreatedByPlayerID: actorID, CreatedAt: now, UpdatedAt: now,
+		TargetCharacterName: seat.CharacterName, CandidateCharacterName: c.Name,
+	}
+	if err := insertReplacementRequest(ctx, tx, req); err != nil {
+		return nil, err
+	}
+	return req, requestAudit(ctx, tx, actorID, action, nil, req, "")
+}
+
+// Create invites one online candidate for a seat.
+func (s *RequestService) Create(ctx context.Context, actorID, raidID, attendanceID, candidatePlayerID, candidateCharacterID int64, spec string) (*Request, error) {
 	var created *Request
 	err := s.transaction(ctx, func(ctx context.Context, tx bun.Tx) error {
-		if _, err := loadRaid(ctx, tx, raidID); err != nil {
+		if err := s.requirePermission(ctx, tx, actorID, raidID); err != nil {
 			return err
 		}
-		target, err := attendance.NewRepo(tx).Get(ctx, targetAttendanceID)
-		if err != nil || target.RaidID != raidID || target.IsBench {
-			return ErrRequestInvalid
-		}
-		if target.PlayerID == candidatePlayerID {
-			return ErrRequestInvalid
-		}
-		targetDamageGroup := ""
-		if target.Role == validation.RoleDD {
-			var known bool
-			targetDamageGroup, known = DamageGroupForSpec(target.Class, target.Spec)
-			if !known {
-				return ErrRequestInvalid
-			}
-		}
-		hasLoot, err := targetHasUnwithdrawnLoot(ctx, tx, raidID, target.PlayerID, target.CharacterID)
+		seat, err := loadSeat(ctx, tx, raidID, attendanceID)
 		if err != nil {
 			return err
 		}
-		if hasLoot {
-			return ErrRequestHasLoot
-		}
-		if _, err := player.NewRepo(tx).Get(ctx, actorID); err != nil {
-			return ErrRequestForbidden
-		}
-		if _, _, err := validateCandidate(ctx, tx, raidID, targetAttendanceID, candidatePlayerID, candidateCharacterID, spec, target.Role, targetDamageGroup); err != nil {
-			return err
-		}
-		activeCount, err := replacementActiveRequestCount(ctx, tx, targetAttendanceID)
+		c, err := validateCandidate(ctx, tx, seat, candidatePlayerID, candidateCharacterID, spec, true)
 		if err != nil {
 			return err
 		}
-		if activeCount > 0 {
+		active, err := activeReplacementRequestForSeat(ctx, tx, seat.ID)
+		if err != nil {
+			return err
+		}
+		if active != nil {
 			return ErrRequestConflict
 		}
-		now := s.now()
-		created = &Request{
-			RaidID: raidID, TargetAttendanceID: targetAttendanceID,
-			TargetPlayerID: target.PlayerID, TargetCharacterID: target.CharacterID,
-			CandidatePlayerID: candidatePlayerID, CandidateCharacterID: candidateCharacterID,
-			CandidateSpec: strings.TrimSpace(spec), CandidateRole: target.Role,
-			Status: RequestPending, RequestedAt: now, ExpiresAt: now.Add(RequestResponseWindow),
-			CreatedByPlayerID: actorID, CreatedAt: now, UpdatedAt: now,
-		}
-		if err := insertReplacementRequest(ctx, tx, created); err != nil {
-			return err
-		}
-		return requestAudit(ctx, tx, actorID, "request_created", nil, created, "")
+		created, err = s.invite(ctx, tx, seat, c, spec, actorID, "request_created")
+		return err
 	})
-	if err == nil && created != nil && s.push != nil {
-		s.push.NotifyPlayers(ctx, push.KindReplacement, actorID, []int64{candidatePlayerID})
+	if err != nil {
+		return nil, err
 	}
-	return created, err
+	return created, nil
 }
 
-// expire promotes overdue requests to LEAD_DECISION as part of a write operation.
-// Read endpoints project expired requests without opening a SQLite writer transaction.
-func (s *RequestService) expire(ctx context.Context, raidID *int64) error {
-	return s.transaction(ctx, func(ctx context.Context, tx bun.Tx) error {
-		rows, err := expiredReplacementRequests(ctx, tx, s.now(), raidID)
-		if err != nil {
-			return err
-		}
-		for i := range rows {
-			before := rows[i]
-			rows[i].Status = RequestLeadDecision
-			rows[i].UpdatedAt = s.now()
-			if err := updateReplacementRequest(ctx, tx, &rows[i], "status", "updated_at"); err != nil {
-				return err
-			}
-			if err := requestAudit(ctx, tx, 0, "response_timeout", &before, &rows[i], "15-Minuten-Antwortfrist abgelaufen"); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}
-
+// ListForRaid returns all requests of a raid, newest first. It shows an overdue
+// request as waiting for staff without storing that; reads never write.
 func (s *RequestService) ListForRaid(ctx context.Context, raidID int64) ([]Request, error) {
 	rows, err := listReplacementRequestsForRaid(ctx, s.db, raidID)
 	if err != nil {
 		return nil, err
 	}
 	for i := range rows {
-		if rows[i].Status == RequestPending && !s.now().Before(rows[i].ExpiresAt) {
+		if s.isOverdue(&rows[i]) {
 			rows[i].Status = RequestLeadDecision
 		}
 	}
 	return rows, nil
 }
 
+// ListMine returns the requests the player can still answer.
 func (s *RequestService) ListMine(ctx context.Context, playerID int64) ([]Request, error) {
 	return listMyReplacementRequests(ctx, s.db, playerID, s.now())
 }
 
-// removeCandidateBenchRows removes the invited replacement's old bench rows before
-// CorrectAttendance runs its duplicate-roster validation. The caller's transaction
-// keeps the bench cleanup and the final seat transfer atomic.
-func removeCandidateBenchRows(ctx context.Context, tx bun.IDB, rows []attendance.Attendance, targetAttendanceID, actorID int64, reason string) error {
+// assignSeat gives the seat to the candidate: it removes the candidate's bench rows
+// and corrects the roster row, both through raidcorrection. The signup of the replaced
+// player stays open (FR-12.8).
+func assignSeat(ctx context.Context, tx bun.IDB, seat *attendance.Attendance, c *character.Character, spec string, actorID int64, reason string) (*attendance.Attendance, error) {
 	correction := raidcorrection.NewService(raidcorrection.NewRepo(tx))
-	for i := range rows {
-		err := correction.RemoveAttendanceForReplacement(ctx, rows[i].RaidID, rows[i].ID, targetAttendanceID, actorID, reason)
+	bench, err := replacementBenchRows(ctx, tx, seat.RaidID, c.PlayerID)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range bench {
+		err := correction.RemoveAttendanceForReplacement(ctx, seat.RaidID, row.ID, seat.ID, actorID, reason)
 		if errors.Is(err, raidcorrection.ErrHasLoot) {
-			return ErrRequestHasLoot
+			return nil, ErrRequestHasLoot
 		}
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return correction.CorrectAttendance(ctx, seat.RaidID, seat.ID, actorID, reason,
+		func(row *attendance.Attendance) {
+			row.PlayerID, row.CharacterID = c.PlayerID, c.ID
+			row.IsSubstitute = true
+			row.LateJoin, row.EarlyLeave = false, false
+			row.Notes = ""
+		},
+		raidcorrection.SnapshotPatch{CharacterName: &c.Name, Class: &c.Class, Spec: &spec},
+	)
 }
 
-// Respond allows only the invited player to answer. Acceptance revalidates the
-// seat and candidate, then uses raidcorrection inside the same transaction to
-// transfer the seat, remove the candidate's bench row and close the request.
-// Repeating the answer that closed the request is idempotent.
+// Respond stores the answer of the invited player; an acceptance also moves the seat.
+// Repeating the answer that closed the request returns it unchanged (FR-13.21).
 func (s *RequestService) Respond(ctx context.Context, playerID, requestID int64, accept bool) (*Request, error) {
 	var result *Request
 	expired := false
@@ -369,122 +381,38 @@ func (s *RequestService) Respond(ctx context.Context, playerID, requestID int64,
 		if req.CandidatePlayerID != playerID {
 			return ErrRequestForbidden
 		}
-		// Repeating the answer that already closed the request returns the stored
-		// request and writes nothing (FR-13.21). Any other answer to a closed
-		// request stays a conflict.
+		result = req
 		if (accept && req.Status == RequestAssigned) || (!accept && req.Status == RequestDeclined) {
-			result = req
 			return nil
 		}
 		if req.Status != RequestPending {
 			return ErrRequestConflict
 		}
-		now := s.now()
-		if !now.Before(req.ExpiresAt) {
-			before := *req
-			req.Status = RequestLeadDecision
-			req.UpdatedAt = now
+		if s.isOverdue(req) {
+			// The timeout must be stored, so the late answer is reported after the commit.
 			expired = true
-			if err := updateReplacementRequest(ctx, tx, req, "status", "updated_at"); err != nil {
-				return err
-			}
-			return requestAudit(ctx, tx, 0, "response_timeout", &before, req, "Antwort nach Ablauf der Frist")
+			return s.expire(ctx, tx, req)
 		}
-		before := *req
+		now := s.now()
 		if !accept {
-			req.Status = RequestDeclined
-			req.RespondedAt = &now
-			req.UpdatedAt = now
-			if err := updateReplacementRequest(ctx, tx, req, "status", "responded_at", "updated_at"); err != nil {
-				return err
-			}
-			result = req
-			return requestAudit(ctx, tx, playerID, "candidate_declined", &before, req, "")
+			return changeStatus(ctx, tx, req, playerID, "candidate_declined", "", func(r *Request) {
+				r.Status, r.RespondedAt, r.UpdatedAt = RequestDeclined, &now, now
+			})
 		}
-		if _, err := loadRaid(ctx, tx, req.RaidID); err != nil {
-			return err
-		}
-		target, err := attendance.NewRepo(tx).Get(ctx, req.TargetAttendanceID)
-		if err != nil || target.RaidID != req.RaidID || target.IsBench ||
-			target.PlayerID != req.TargetPlayerID || target.CharacterID != req.TargetCharacterID ||
-			target.Role != req.CandidateRole {
-			return ErrRequestConflict
-		}
-		targetDamageGroup := ""
-		if target.Role == validation.RoleDD {
-			var known bool
-			targetDamageGroup, known = DamageGroupForSpec(target.Class, target.Spec)
-			if !known {
-				return ErrRequestConflict
-			}
-		}
-		candidatePlayer, candidateChar, err := validateCandidate(ctx, tx, req.RaidID, req.TargetAttendanceID, req.CandidatePlayerID, req.CandidateCharacterID, req.CandidateSpec, target.Role, targetDamageGroup)
+		seat, err := loadRequestedSeat(ctx, tx, req)
 		if err != nil {
 			return err
 		}
-		hasLoot, err := targetHasUnwithdrawnLoot(ctx, tx, req.RaidID, req.TargetPlayerID, req.TargetCharacterID)
+		c, err := validateCandidate(ctx, tx, seat, req.CandidatePlayerID, req.CandidateCharacterID, req.CandidateSpec, true)
 		if err != nil {
 			return err
 		}
-		if hasLoot {
-			return ErrRequestHasLoot
-		}
-
-		bench, err := replacementBenchRows(ctx, tx, req.RaidID, req.CandidatePlayerID)
-		if err != nil {
+		if _, err := assignSeat(ctx, tx, seat, c, req.CandidateSpec, playerID, "Ersatzanfrage angenommen"); err != nil {
 			return err
 		}
-		targetBefore := *target
-		// Remove matching bench rows before CorrectAttendance checks for duplicate players.
-		if err := removeCandidateBenchRows(ctx, tx, bench, target.ID, playerID, "Ersatzbankeintrag bei Platzübernahme entfernt"); err != nil {
-			return err
-		}
-		// The replaced player's signup deliberately stays open (FR-12.8).
-		// Candidate search excludes them only for this selected seat.
-		characterName := candidateChar.Name
-		className := candidateChar.Class
-		specName := req.CandidateSpec
-		correction := raidcorrection.NewService(raidcorrection.NewRepo(tx))
-		updatedTarget, err := correction.CorrectAttendance(
-			ctx,
-			req.RaidID,
-			target.ID,
-			playerID,
-			"Ersatzplatz angenommen",
-			func(row *attendance.Attendance) {
-				row.PlayerID = candidatePlayer.ID
-				row.CharacterID = candidateChar.ID
-				row.Role = req.CandidateRole
-				row.IsSubstitute = true
-				row.IsBench = false
-				row.LateJoin = false
-				row.EarlyLeave = false
-				row.Notes = ""
-			},
-			raidcorrection.SnapshotPatch{
-				CharacterName: &characterName,
-				Class:         &className,
-				Spec:          &specName,
-			},
-		)
-		if err != nil {
-			return err
-		}
-		target = updatedTarget
-		req.Status = RequestAssigned
-		req.RespondedAt = &now
-		req.UpdatedAt = now
-		if err := updateReplacementRequest(ctx, tx, req, "status", "responded_at", "updated_at"); err != nil {
-			return err
-		}
-		if err := audit.NewRepo(tx).Record(ctx, playerID, "raid_attendance", target.ID, "replacement_assigned", &targetBefore, target, "Ersatzplatz angenommen"); err != nil {
-			return err
-		}
-		if err := requestAudit(ctx, tx, playerID, "candidate_accepted", &before, req, ""); err != nil {
-			return err
-		}
-		result = req
-		return nil
+		return changeStatus(ctx, tx, req, playerID, "candidate_accepted", "", func(r *Request) {
+			r.Status, r.RespondedAt, r.UpdatedAt = RequestAssigned, &now, now
+		})
 	})
 	if err != nil {
 		return nil, err
@@ -495,9 +423,9 @@ func (s *RequestService) Respond(ctx context.Context, playerID, requestID int64,
 	return result, nil
 }
 
-// canDecide checks effective AddAttendance permission for this exact raid. A legacy
-// raid_leaders row is not an independent authorization source.
-func (s *RequestService) canDecide(ctx context.Context, db bun.IDB, actorID, raidID int64) error {
+// requirePermission checks the effective AddAttendance permission for this raid inside
+// the write transaction. Being a raid leader grants nothing by itself (FR-10.17).
+func (s *RequestService) requirePermission(ctx context.Context, db bun.IDB, actorID, raidID int64) error {
 	p, err := player.NewRepo(db).Get(ctx, actorID)
 	if err != nil || !p.Active {
 		return ErrRequestForbidden
@@ -512,245 +440,100 @@ func (s *RequestService) canDecide(ctx context.Context, db bun.IDB, actorID, rai
 	return nil
 }
 
-// Decide is the post-timeout raidlead action: cancel the invitation or supersede
-// it with a new candidate and a fresh 15-minute response window.
+// Decide closes a request whose response window is over: CANCEL ends it, NEXT invites
+// another candidate for the same seat.
 func (s *RequestService) Decide(ctx context.Context, actorID, raidID, requestID int64, action string, candidatePlayerID, candidateCharacterID int64, spec string) (*Request, error) {
 	if action != "CANCEL" && action != "NEXT" {
 		return nil, ErrRequestInvalid
 	}
 	var result *Request
 	err := s.transaction(ctx, func(ctx context.Context, tx bun.Tx) error {
-		if err := s.canDecide(ctx, tx, actorID, raidID); err != nil {
+		if err := s.requirePermission(ctx, tx, actorID, raidID); err != nil {
 			return err
 		}
 		req, err := loadReplacementRequest(ctx, tx, requestID)
-		if err != nil || req.RaidID != raidID {
+		if err != nil {
+			return err
+		}
+		if req.RaidID != raidID {
 			return ErrRequestNotFound
 		}
-		if req.Status == RequestPending && !s.now().Before(req.ExpiresAt) {
-			before := *req
-			req.Status = RequestLeadDecision
-			req.UpdatedAt = s.now()
-			if err := updateReplacementRequest(ctx, tx, req, "status", "updated_at"); err != nil {
-				return err
-			}
-			if err := requestAudit(ctx, tx, 0, "response_timeout", &before, req, "15-Minuten-Antwortfrist abgelaufen"); err != nil {
+		if s.isOverdue(req) {
+			if err := s.expire(ctx, tx, req); err != nil {
 				return err
 			}
 		}
 		if req.Status != RequestLeadDecision {
 			return ErrRequestConflict
 		}
-		before := *req
-		now := s.now()
 		if action == "CANCEL" {
-			req.Status = RequestCancelled
-			req.DecisionByPlayerID = &actorID
-			req.DecisionNote = "Raidlead hat die Ersatzanfrage beendet"
-			req.UpdatedAt = now
-			if err := updateReplacementRequest(ctx, tx, req, "status", "decision_by_player_id", "decision_note", "updated_at"); err != nil {
-				return err
-			}
 			result = req
-			return requestAudit(ctx, tx, actorID, "lead_cancelled", &before, req, req.DecisionNote)
+			return s.closeByStaff(ctx, tx, req, RequestCancelled, actorID, "lead_cancelled", "Ersatzanfrage beendet")
 		}
-		if _, err := loadRaid(ctx, tx, raidID); err != nil {
+		seat, err := loadRequestedSeat(ctx, tx, req)
+		if err != nil {
 			return err
 		}
-		target, err := attendance.NewRepo(tx).Get(ctx, req.TargetAttendanceID)
-		if err != nil || target.IsBench || target.RaidID != raidID ||
-			target.PlayerID != req.TargetPlayerID || target.CharacterID != req.TargetCharacterID ||
-			target.Role != req.CandidateRole {
-			return ErrRequestConflict
-		}
-		targetDamageGroup := ""
-		if target.Role == validation.RoleDD {
-			var known bool
-			targetDamageGroup, known = DamageGroupForSpec(target.Class, target.Spec)
-			if !known {
-				return ErrRequestConflict
-			}
-		}
-		if _, _, err := validateCandidate(ctx, tx, raidID, req.TargetAttendanceID, candidatePlayerID, candidateCharacterID, spec, target.Role, targetDamageGroup); err != nil {
+		c, err := validateCandidate(ctx, tx, seat, candidatePlayerID, candidateCharacterID, spec, true)
+		if err != nil {
 			return err
 		}
-		req.Status = RequestSuperseded
-		req.DecisionByPlayerID = &actorID
-		req.DecisionNote = "Nächster Ersatzkandidat angefragt"
-		req.UpdatedAt = now
-		if err := updateReplacementRequest(ctx, tx, req, "status", "decision_by_player_id", "decision_note", "updated_at"); err != nil {
+		if err := s.closeByStaff(ctx, tx, req, RequestSuperseded, actorID, "next_candidate_selected", "Nächster Kandidat angefragt"); err != nil {
 			return err
 		}
-		if err := requestAudit(ctx, tx, actorID, "next_candidate_selected", &before, req, req.DecisionNote); err != nil {
-			return err
-		}
-		next := &Request{
-			RaidID: raidID, TargetAttendanceID: req.TargetAttendanceID,
-			TargetPlayerID: req.TargetPlayerID, TargetCharacterID: req.TargetCharacterID,
-			CandidatePlayerID: candidatePlayerID, CandidateCharacterID: candidateCharacterID,
-			CandidateSpec: strings.TrimSpace(spec), CandidateRole: target.Role,
-			Status: RequestPending, RequestedAt: now, ExpiresAt: now.Add(RequestResponseWindow),
-			CreatedByPlayerID: actorID, CreatedAt: now, UpdatedAt: now,
-		}
-		if err := insertReplacementRequest(ctx, tx, next); err != nil {
-			return err
-		}
-		result = next
-		return requestAudit(ctx, tx, actorID, "next_candidate_requested", nil, next, "")
+		result, err = s.invite(ctx, tx, seat, c, spec, actorID, "next_candidate_requested")
+		return err
 	})
-	if err == nil && result != nil && action == "NEXT" && s.push != nil {
-		s.push.NotifyPlayers(ctx, push.KindReplacement, actorID, []int64{candidatePlayerID})
+	if err != nil {
+		return nil, err
 	}
-	return result, err
+	return result, nil
 }
 
-// AssignManual is the fallback for directory candidates without an active website
-// login. The caller must have effective Roster permission for this raid, and the
-// operation cannot bypass a live candidate response window. The same seat, loot, signup and audit safeguards apply.
-func (s *RequestService) AssignManual(ctx context.Context, actorID, raidID, targetAttendanceID, candidatePlayerID, candidateCharacterID int64, spec string) (*attendance.Attendance, error) {
+func (s *RequestService) closeByStaff(ctx context.Context, tx bun.IDB, req *Request, status RequestStatus, actorID int64, action, note string) error {
+	return changeStatus(ctx, tx, req, actorID, action, note, func(r *Request) {
+		r.Status, r.DecisionByPlayerID, r.DecisionNote, r.UpdatedAt = status, &actorID, note, s.now()
+	})
+}
+
+// AssignManual puts a candidate without a website login on the seat. It cannot
+// overtake a candidate who can still answer (FR-13.20).
+func (s *RequestService) AssignManual(ctx context.Context, actorID, raidID, attendanceID, candidatePlayerID, candidateCharacterID int64, spec string) (*attendance.Attendance, error) {
 	var assigned *attendance.Attendance
 	err := s.transaction(ctx, func(ctx context.Context, tx bun.Tx) error {
-		if err := s.canDecide(ctx, tx, actorID, raidID); err != nil {
+		if err := s.requirePermission(ctx, tx, actorID, raidID); err != nil {
 			return err
 		}
-		if _, err := loadRaid(ctx, tx, raidID); err != nil {
-			return err
-		}
-		target, err := attendance.NewRepo(tx).Get(ctx, targetAttendanceID)
-		if err != nil || target.RaidID != raidID || target.IsBench {
-			return ErrRequestInvalid
-		}
-		if target.PlayerID == candidatePlayerID {
-			return ErrRequestInvalid
-		}
-
-		candidatePlayer, err := player.NewRepo(tx).Get(ctx, candidatePlayerID)
-		if err != nil || !candidatePlayer.Active ||
-			(candidatePlayer.Username != nil && strings.TrimSpace(*candidatePlayer.Username) != "") {
-			return ErrRequestInvalid
-		}
-		candidateCharacter, err := character.NewRepo(tx).Get(ctx, candidateCharacterID)
-		if err != nil || !candidateCharacter.Active || candidateCharacter.PlayerID != candidatePlayerID {
-			return ErrRequestInvalid
-		}
-		eligibleSpec, err := replacementCandidateHasSpec(ctx, tx, raidID, candidatePlayerID, candidateCharacterID, spec, candidateCharacter)
+		seat, err := loadSeat(ctx, tx, raidID, attendanceID)
 		if err != nil {
 			return err
 		}
-		if !eligibleSpec {
-			return ErrRequestInvalid
-		}
-		role, ok := RoleForSpec(candidateCharacter.Class, spec)
-		if !ok || role != target.Role {
-			return ErrRequestInvalid
-		}
-		if target.Role == validation.RoleDD {
-			targetGroup, targetKnown := DamageGroupForSpec(target.Class, target.Spec)
-			candidateGroup, candidateKnown := DamageGroupForSpec(candidateCharacter.Class, spec)
-			if !targetKnown || !candidateKnown || targetGroup != candidateGroup {
-				return ErrRequestInvalid
-			}
-		}
-		alreadyInRaid, err := replacementCandidateAlreadyRostered(ctx, tx, raidID, targetAttendanceID, candidatePlayerID)
+		c, err := validateCandidate(ctx, tx, seat, candidatePlayerID, candidateCharacterID, spec, false)
 		if err != nil {
 			return err
 		}
-		if alreadyInRaid > 0 {
-			return ErrRequestConflict
-		}
-		declined, err := replacementCandidateDeclined(ctx, tx, raidID, candidatePlayerID)
+		req, err := activeReplacementRequestForSeat(ctx, tx, seat.ID)
 		if err != nil {
 			return err
 		}
-		if declined > 0 {
-			return ErrRequestInvalid
-		}
-		hasLoot, err := targetHasUnwithdrawnLoot(ctx, tx, raidID, target.PlayerID, target.CharacterID)
-		if err != nil {
-			return err
-		}
-		if hasLoot {
-			return ErrRequestHasLoot
-		}
-
-		// A manual assignment cannot bypass a live candidate response window.
-		activeRequests, err := activeReplacementRequestsForSeat(ctx, tx, targetAttendanceID)
-		if err != nil {
-			return err
-		}
-		for i := range activeRequests {
-			request := &activeRequests[i]
-			if request.Status == RequestPending {
-				if s.now().Before(request.ExpiresAt) {
-					return ErrRequestConflict
-				}
-				beforeExpiry := *request
-				request.Status = RequestLeadDecision
-				request.UpdatedAt = s.now()
-				if err := updateReplacementRequest(ctx, tx, request, "status", "updated_at"); err != nil {
-					return err
-				}
-				if err := requestAudit(ctx, tx, 0, "response_timeout", &beforeExpiry, request, "15-Minuten-Antwortfrist abgelaufen"); err != nil {
+		if req != nil {
+			if s.isOverdue(req) {
+				if err := s.expire(ctx, tx, req); err != nil {
 					return err
 				}
 			}
-			before := *request
-			request.Status = RequestCancelled
-			request.DecisionByPlayerID = &actorID
-			request.DecisionNote = "Raidlead hat manuell einen Kandidaten ohne Website-Login übernommen"
-			request.UpdatedAt = s.now()
-			if err := updateReplacementRequest(ctx, tx, request, "status", "decision_by_player_id", "decision_note", "updated_at"); err != nil {
-				return err
+			if req.Status != RequestLeadDecision {
+				return ErrRequestConflict
 			}
-			if err := requestAudit(ctx, tx, actorID, "lead_manual_assignment", &before, request, request.DecisionNote); err != nil {
+			if err := s.closeByStaff(ctx, tx, req, RequestCancelled, actorID, "lead_manual_assignment", "Platz manuell besetzt"); err != nil {
 				return err
 			}
 		}
-
-		bench, err := replacementBenchRows(ctx, tx, raidID, candidatePlayerID)
-		if err != nil {
-			return err
-		}
-		targetBefore := *target
-		// Clear the bench row before roster duplicate validation in CorrectAttendance.
-		if err := removeCandidateBenchRows(ctx, tx, bench, target.ID, actorID, "Ersatzbankeintrag bei manueller Platzübernahme entfernt"); err != nil {
-			return err
-		}
-		// The outgoing player's signup remains open, matching normal roster removal.
-		characterName := candidateCharacter.Name
-		className := candidateCharacter.Class
-		specName := spec
-		correction := raidcorrection.NewService(raidcorrection.NewRepo(tx))
-		updated, err := correction.CorrectAttendance(
-			ctx,
-			raidID,
-			target.ID,
-			actorID,
-			"Manuell über die Ersatzsuche übernommen",
-			func(row *attendance.Attendance) {
-				row.PlayerID = candidatePlayerID
-				row.CharacterID = candidateCharacterID
-				row.Role = role
-				row.IsSubstitute = true
-				row.IsBench = false
-				row.LateJoin = false
-				row.EarlyLeave = false
-				row.Notes = ""
-			},
-			raidcorrection.SnapshotPatch{
-				CharacterName: &characterName,
-				Class:         &className,
-				Spec:          &specName,
-			},
-		)
-		if err != nil {
-			return err
-		}
-		if err := audit.NewRepo(tx).Record(ctx, actorID, "raid_attendance", updated.ID, "replacement_manual_assigned", &targetBefore, updated, "Raidleitung hat einen manuellen Kandidaten übernommen"); err != nil {
-			return err
-		}
-		assigned = updated
-		return nil
+		assigned, err = assignSeat(ctx, tx, seat, c, spec, actorID, "Ersatz manuell übernommen")
+		return err
 	})
-	return assigned, err
+	if err != nil {
+		return nil, err
+	}
+	return assigned, nil
 }

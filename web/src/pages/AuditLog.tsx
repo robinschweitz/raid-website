@@ -31,7 +31,7 @@ const fieldLabels: Record<string, string> = {
   expired_at: 'Abgelaufen am', sent_at: 'Versendet am', revoked_at: 'Widerrufen am', expires_at: 'Gültig bis',
   difficulty: 'Schwierigkeit', removed_at: 'Entfernt am', remove_reason: 'Grund für Entfernung',
   candidate_spec: 'Ersatz-Spezialisierung', candidate_role: 'Ersatzrolle', target_character_name: 'Bisheriger Charakter', candidate_character_name: 'Ersatzcharakter',
-  target_player_name: 'Bisheriger Spieler', candidate_player_name: 'Ersatzspieler', requested_at: 'Angefragt am', responded_at: 'Geantwortet am',
+  requested_at: 'Angefragt am', responded_at: 'Geantwortet am',
   decision_note: 'Entscheidungsnotiz', created_by_player_id: 'Erstellt von', decision_by_player_id: 'Entschieden von',
 }
 
@@ -124,9 +124,9 @@ function actionLabel(entry: AuditLogEntry, before: AuditSnapshot): string {
     create_linked_character: 'Charakter angelegt', link_rising_gods_profile: 'Rising-Gods-Profil verknüpft',
     merge_duplicate_source: 'Duplikat zusammengeführt', merge_duplicate_target: 'Duplikat übernommen',
     reload_rising_gods_profile: 'Rising-Gods-Profil aktualisiert', rename: 'Umbenannt', transfer_owner: 'Spielerzuordnung geändert', character_owner_transfer: 'Spielerzuordnung geändert', remove: 'Aus dem Raid entfernt', save: 'Gespeichert',
-    replacement_withdraw: 'Alte Ersatzanmeldung zurückgezogen (historisch)', request_created: 'Ersatz angefragt', candidate_accepted: 'Ersatz angenommen', candidate_declined: 'Ersatz abgelehnt', response_timeout: 'Antwortfrist abgelaufen',
+    request_created: 'Ersatz angefragt', candidate_accepted: 'Ersatz angenommen', candidate_declined: 'Ersatz abgelehnt', response_timeout: 'Antwortfrist abgelaufen',
     lead_cancelled: 'Ersatzanfrage beendet', next_candidate_selected: 'Nächsten Ersatz ausgewählt', next_candidate_requested: 'Nächsten Ersatz angefragt',
-    lead_manual_assignment: 'Manuelle Ersatzübernahme vorbereitet', replacement_assigned: 'Ersatzplatz übernommen', replacement_manual_assigned: 'Ersatz manuell übernommen', replacement_bench_removed: 'Ersatzbankplatz entfernt',
+    lead_manual_assignment: 'Ersatzanfrage durch manuelle Übernahme beendet', replacement_bench_removed: 'Ersatzbankplatz entfernt',
     submit: 'Angemeldet', update: 'Aktualisiert', update_progress: 'Splitterstand geändert', complete: 'Schattengram abgeschlossen', move: 'Reihenfolge geändert', withdraw: 'Zurückgezogen', restore: 'Rücknahme rückgängig gemacht', claim_character: 'Charakter übernommen',
   }
   return labels[entry.action] ?? entry.action.replace(/_/g, ' ')
@@ -157,7 +157,7 @@ function entityDescription(entry: AuditLogEntry, before: AuditSnapshot, after: A
     case 'registration_request': return `Registrierungsanfrage: ${name || `#${entry.entity_id}`}`
     case 'registration_code': return `Registrierungscode #${entry.entity_id}`
     case 'raid_signup': return `Raid-Anmeldung für Raid #${entry.entity_id}`
-    case 'replacement_request': return `Ersatzanfrage: ${textValue(snapshot, 'target_character_name') || textValue(snapshot, 'target_player_name') || 'Raidplatz'} → ${textValue(snapshot, 'candidate_character_name') || textValue(snapshot, 'candidate_player_name') || 'Kandidat'}${raid}`
+    case 'replacement_request': return `Ersatzanfrage: ${textValue(snapshot, 'target_character_name') || 'Raidplatz'} → ${textValue(snapshot, 'candidate_character_name') || 'Kandidat'}${raid}`
     case 'raid_recruitment_template': return 'Raid-Gesuchtext'
     case 'unclaimed_loot': return `Beute ohne Empfänger: ${textValue(snapshot, 'item_name') || 'Unbekannter Gegenstand'}${raid}`
     case 'raid_boss_kill': return `Bosskill: ${textValue(snapshot, 'boss') || 'Unbekannter Boss'}${raid}`

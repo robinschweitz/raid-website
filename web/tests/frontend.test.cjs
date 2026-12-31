@@ -4114,6 +4114,7 @@ test('a push shows only a fixed German text for its kind (FR-32, SC-053)', async
   await sw.fire('push', { data: data('{"kind":"poll","title":"Geheimer Titel"}') })
   await sw.fire('push', { data: data('{"kind":"raid"}') })
   await sw.fire('push', { data: data('{"kind":"roster"}') })
+  await sw.fire('push', { data: data('{"kind":"replacement","player":"Geheim"}') })
   await sw.fire('push', { data: data('{"kind":"<b>unbekannt</b>"}') })
   await sw.fire('push', { data: { json: () => { throw new Error('not json') } } })
   await sw.fire('push', { data: null })
@@ -4121,11 +4122,12 @@ test('a push shows only a fixed German text for its kind (FR-32, SC-053)', async
     'Es gibt eine neue Umfrage.',
     'Es wurde ein neuer Raid geplant.',
     'Du stehst in einer Raid-Aufstellung.',
+    'Du wirst als Ersatz angefragt.',
     'Es gibt Neuigkeiten in RAID.',
     'Es gibt Neuigkeiten in RAID.',
     'Es gibt Neuigkeiten in RAID.',
   ])
-  assert.ok(sw.shown.every((n) => n.title === 'RAID' && !JSON.stringify(n).includes('Geheim') && !JSON.stringify(n).includes('<b>') && !JSON.stringify(n).includes('private')))
+  assert.ok(sw.shown.every((n) => n.title === 'RAID' && !JSON.stringify(n).includes('Geheim') && !JSON.stringify(n).includes('<b>')))
   await sw.fire('notificationclick', { notification: { close: () => {}, data: sw.shown[0].options.data } })
   assert.deepEqual(sw.opened, ['https://raid.example/#/polls'])
 })

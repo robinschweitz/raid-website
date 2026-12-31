@@ -167,7 +167,7 @@ and similar notes say which specified parts the code does not have yet. All rows
 | `raid` | Raids, schedule, cancel, current raid | Name from template, status transitions for cancel | raids | FR-10.1–10.5, FR-11.1 | SUPPORTED |
 | `raidsignup` | Signup availability, choices, acceptance, absences | Deadline, ownership, one accepted character | signups, absences | FR-12 | SUPPORTED |
 | `attendance` | Roster rows with per-raid snapshots | Snapshot completeness | raid attendance | FR-13.2–13.4 | SUPPORTED |
-| `replacement` | Staged candidate recommendations, fairness/effect enrichment, persisted replacement request lifecycle and atomic seat transfer | Per-occurrence `AddAttendance` permission, five-minute candidate response, server-side revalidation, transactional roster and signup changes, audit | replacement requests | FR-13.15–13.21 | SUPPORTED |
+| `replacement` | Replacement candidates for a roster seat, replacement requests, seat transfer | Per-raid permission, 15-minute answer window, candidate checks at every write, one open request per seat | replacement requests | FR-13.15–13.21 | SUPPORTED |
 | `raidcorrection` | Roster and loot writes, corrections, withdrawal, quick-add, manual unclaimed loot with its kill | Raid-state rules, archived reason, EP eligibility delta, retry receipts | quick-add receipts (coordinator otherwise) | FR-13, FR-14.8–14.10, FR-16.5–16.6, FR-29.5 | SUPPORTED |
 | `loot` | Loot awards, methods, enhanced cost, lock auto-award, token derivation | Roster recipient, request-ID idempotency, cost formula | loot awards | FR-14, FR-18 | SUPPORTED |
 | `unclaimedloot` | Items that went to nobody | No player effect | unclaimed loot | FR-15 | SUPPORTED |
@@ -205,13 +205,10 @@ and similar notes say which specified parts the code does not have yet. All rows
    roster or loot text → person pastes it into the website → preview (no writes) → apply through
    the ordinary roster and loot paths (FR-20). Wishlist: website → WL2 text → RaidWishlist.
 
-6. **Find and assign a replacement.** The raid page requests staged candidates through the
-   read-only replacement search. A chosen candidate gets a persisted five-minute invitation.
-   Acceptance revalidates the candidate and, in one transaction, moves the attendance seat,
-   withdraws the outgoing signup, removes stale bench links, and records the audit event. A
-   timeout leaves the seat unchanged until a staff member with effective `AddAttendance`
-   permission for that exact raid chooses the next candidate, cancels, or performs an allowed
-   manual assignment. Admin actions require the configured second factor (FR-13.15–13.21).
+6. **Find a replacement.** Staff → read-only candidate search for one seat → request to one
+   candidate (push after the answer) → the candidate accepts in the inbox → `replacement` checks
+   the candidate again and moves the seat through `raidcorrection`, all in one transaction. After
+   15 minutes without an answer staff ask somebody else or end the request (FR-13.15–13.21).
 
 ### Trust boundaries
 
@@ -367,7 +364,8 @@ Addon loot imports (#96) reserve the SQLite writer before a fresh preview/kill r
 - `RequireRole(RAIDASSISTENT)` calls `checkRaidAction` for non-Admins: the registered route pattern selects one action from `raidOperations`, and `Repo.Effective` resolves account policy, scope, series rule and substitution for the raid. Unmapped staff routes are denied.
 - Admin endpoints: `GET /api/v1/raid-permissions`, `GET`/`PUT /api/v1/players/{id}/raid-permissions`, `GET /api/v1/players/{id}/raid-permissions/overview`, `GET /api/v1/raid-series/{id}/permissions`, `PUT /api/v1/raid-series/{id}/permissions/{playerID}`; raid staff read `GET /api/v1/raids/{id}/permissions`, assigned leaders write `PUT /api/v1/raids/{id}/substitutes/{playerID}`.
 
-
-## ICC-25 raid subgrouping (ADR 131)
-
-The raid roster renders Tanks, Heiler, MDD and RDD independently. The display is based on actual attendance and specialization, not a hard-coded composition limit. Replacement search derives the damage subgroup from the selected DD seat and enforces the same subgroup in search and every server-side assignment path. The isolated demo exposes the owner-defined ICC25 compositions 2/5/8/10, 2/4/9/10 and 2/4/8/11.
+### Replacement search and requests (ADR 128, 129, 131)
+- The `replacement` package owns `replacement_requests` (migration 094; a partial unique index allows one open request per seat). `SearchCandidates` reads; `Create`, `Respond`, `Decide`, and `AssignManual` each run in one transaction and change the roster only through `raidcorrection`.
+- Staff endpoints under `/api/v1/raids/{id}/attendance`, all with the action `AddAttendance`: `GET /replacement-candidates` (`target_attendance_id`, `role`, optional `class`, `spec`, `min_gear_score`, `q` for the directory), `GET`/`POST /replacement-requests`, `POST /replacement-requests/{requestID}/decision` (`CANCEL` or `NEXT`), `POST /replacement-manual`.
+- Player endpoints: `GET /api/v1/replacement-requests/mine` and `POST /api/v1/replacement-requests/{requestID}/respond` (`ACCEPT` or `DECLINE`), bound to the invited player.
+- Expiry is evaluated on each request (no background job); reads show it without storing it. The web client polls only in a visible tab.

@@ -190,7 +190,7 @@ function RaidDetail({ raidID, initialView }: Props) {
   const [restoreReason, setRestoreReason] = useState('')
 
   const staff = !!me && atLeast(me.role, 'RAIDASSISTENT')
-  const mask = staff ? (raid?.staff_actions ?? 0x7fffffff) : 0
+  const mask = staff ? (raid?.staff_actions ?? 15) : 0
   const canManage = !!(mask & 8)
   // Members come to a raid to sign up, so their first tab is "Anmeldungen" (ADR 081).
   useEffect(() => {
@@ -201,9 +201,8 @@ function RaidDetail({ raidID, initialView }: Props) {
   const isActiveRaid = !!raid && !raid.archived_at && (raid.status === 'PLANNED' || raid.status === 'OPEN')
   const editable = !!raid && (isActiveRaid || raid.status === 'COMPLETED')
   const canRoster = !!(mask & 1) && editable
-  // The replacement controls use the same occurrence-scoped Roster permission.
-  const canReplace = hasPermission(mask, actionBits.addAttendance) && editable
-  const canDecideReplacement = canReplace
+  // The replacement search needs the single action "Aufstellung ergänzen" (FR-13.15).
+  const canReplace = hasPermission(mask, actionBits.addAttendance) && isActiveRaid
   const canLoot = !!(mask & 4) && editable
   const canWrite = view === 'roster' ? canRoster : view === 'loot' ? canLoot : canRoster || canLoot
   const attNeedsReason = !!raid?.archived_at
@@ -1102,7 +1101,7 @@ function RaidDetail({ raidID, initialView }: Props) {
           </div>
         )}
         </RaidRosterBoard>
-        {canReplace && isActiveRaid && <ReplacementSearchPanel raidID={raidID} attendance={attendance} classSpecs={classSpecs} playerName={playerName} canDecide={canDecideReplacement} />}
+        {canReplace && <ReplacementSearchPanel raidID={raidID} attendance={attendance} declined={absenceReasons} classSpecs={classSpecs} playerName={playerName} onRosterChanged={load} />}
         <p className="muted setup-caption">Gespeicherte Aufstellung dieses Raids. Die Ersatzbank folgt derselben EP-Regel.</p>
         {raid.status !== 'CANCELLED' && <ShadowmourneRaidCard raidID={raidID} rosterKey={attendance.map((row) => row.character_id).join(',')} />}
         {canManage && attendance.length > 0 && <AddonInviteExport raidID={raidID} rosterKey={attendance.map((row) => `${row.id}:${row.character_id}:${row.is_bench}`).join(',')} />}

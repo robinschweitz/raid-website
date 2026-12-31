@@ -11,9 +11,9 @@ import (
 	"raid-website/internal/attendance"
 	"raid-website/internal/character"
 	"raid-website/internal/db"
-	"raid-website/internal/raid"
 	"raid-website/internal/migrations"
 	"raid-website/internal/player"
+	"raid-website/internal/raid"
 	"raid-website/internal/validation"
 )
 

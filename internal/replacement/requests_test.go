@@ -2,16 +2,18 @@ package replacement
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"raid-website/internal/attendance"
 	"raid-website/internal/character"
 	"raid-website/internal/db"
-	"raid-website/internal/migrations"
 	"raid-website/internal/loot"
+	"raid-website/internal/migrations"
 	"raid-website/internal/player"
 	"raid-website/internal/raid"
 	"raid-website/internal/validation"
@@ -385,7 +387,7 @@ func TestReplacementRequestHistoryDoesNotRestrictDeletingTargetAttendance(t *tes
 	}
 }
 
-func TestReplacementRequestTimeoutRequiresRaidleadDecision(t *testing.T) {
+func TestReplacementRequestTimeoutRequiresStaffDecision(t *testing.T) {
 	f := setupRequestFixture(t)
 	ctx := context.Background()
 	first, firstCharacter := f.addCandidate(t, "First", false)
@@ -409,14 +411,14 @@ func TestReplacementRequestTimeoutRequiresRaidleadDecision(t *testing.T) {
 	}
 
 	if _, err := expiredService.Decide(ctx, first.ID, f.raid.ID, request.ID, "CANCEL", 0, 0, ""); !errors.Is(err, ErrRequestForbidden) {
-		t.Fatalf("candidate must not make raidlead decisions: %v", err)
+		t.Fatalf("candidate must not decide for staff: %v", err)
 	}
 	next, err := expiredService.Decide(ctx, f.leader.ID, f.raid.ID, request.ID, "NEXT", second.ID, secondCharacter.ID, secondCharacter.MainSpec)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if next.Status != RequestPending || !next.ExpiresAt.Equal(f.now.Add(31*time.Minute)) {
-		t.Fatalf("next request did not receive a new five-minute window: %+v", next)
+		t.Fatalf("next request did not receive a new response window: %+v", next)
 	}
 
 	cancelService := f.service.WithClock(func() time.Time { return f.now.Add(32 * time.Minute) })
@@ -436,7 +438,7 @@ func TestReplacementRequestTimeoutRequiresRaidleadDecision(t *testing.T) {
 	}
 }
 
-func TestManualAssignmentIsRaidleadOnlyAndWaitsForRequestExpiry(t *testing.T) {
+func TestManualAssignmentWaitsForRequestExpiry(t *testing.T) {
 	f := setupRequestFixture(t)
 	ctx := context.Background()
 	requestCandidate, requestCharacter := f.addCandidate(t, "OnlineCandidate", false)
@@ -516,7 +518,7 @@ func TestReplacementRejectsCandidateBenchRemovalWhenBenchCharacterHasUnwithdrawn
 		t.Fatal(err)
 	}
 	if _, err := f.service.Respond(ctx, candidate.ID, request.ID, true); !errors.Is(err, ErrRequestHasLoot) {
-		t.Fatalf("candidate bench loot should block replacement with HTTP 409 mapping: %v", err)
+		t.Fatalf("candidate bench loot should block the replacement: %v", err)
 	}
 	target, err := attendance.NewRepo(f.database.DB).Get(ctx, f.targetAttendanceID)
 	if err != nil {
@@ -576,5 +578,150 @@ func TestReplacementListReadsDoNotPersistExpiryAndHideExpiredInboxEntries(t *tes
 	}
 	if stored.Status != RequestPending {
 		t.Fatalf("read endpoint persisted expiry status %s", stored.Status)
+	}
+}
+
+// FR-26.1, FR-30.4: an accepted request writes one roster entry and one entry per
+// status change, and no snapshot names a player.
+func TestReplacementAuditHasNoDuplicatesAndNoPlayerNames(t *testing.T) {
+	f := setupRequestFixture(t)
+	ctx := context.Background()
+	candidate, c := f.addCandidate(t, "Kandidatin", false)
+	request, err := f.service.Create(ctx, f.leader.ID, f.raid.ID, f.targetAttendanceID, candidate.ID, c.ID, c.MainSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.Respond(ctx, candidate.ID, request.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := f.database.DB.QueryContext(ctx, "SELECT entity_type, action, COALESCE(before_json, ''), COALESCE(after_json, '') FROM audit_log ORDER BY id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var actions []string
+	for rows.Next() {
+		var entity, action, before, after string
+		if err := rows.Scan(&entity, &action, &before, &after); err != nil {
+			t.Fatal(err)
+		}
+		actions = append(actions, entity+"/"+action)
+		if entity != "replacement_request" {
+			continue
+		}
+		for _, snapshot := range []string{before, after} {
+			if snapshot == "" || snapshot == "null" {
+				continue
+			}
+			var view map[string]any
+			if err := json.Unmarshal([]byte(snapshot), &view); err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range []string{"target_player_name", "candidate_player_name"} {
+				if name, _ := view[key].(string); name != "" {
+					t.Errorf("%s snapshot names a player: %s", action, snapshot)
+				}
+			}
+			if view["candidate_character_name"] != c.Name {
+				t.Errorf("%s snapshot has no character name: %s", action, snapshot)
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	want := "replacement_request/request_created attendance/correction replacement_request/candidate_accepted"
+	if got := strings.Join(actions, " "); got != want {
+		t.Fatalf("audit entries: got %q want %q", got, want)
+	}
+}
+
+// FR-13.17: a ranged player can be asked for a melee seat and the seat moves.
+func TestOtherDamageGroupCanBeRequested(t *testing.T) {
+	f := setupRequestFixture(t)
+	ctx := context.Background()
+	if _, err := f.database.DB.ExecContext(ctx, "UPDATE raid_attendance SET class = 'Krieger', spec = 'Furor', role = 'DD' WHERE id = ?", f.targetAttendanceID); err != nil {
+		t.Fatal(err)
+	}
+	candidate, c := f.addCandidate(t, "Magierin", false)
+	if _, err := f.database.DB.ExecContext(ctx, "UPDATE characters SET class = 'Magier', main_spec = 'Feuer', second_spec = '' WHERE id = ?", c.ID); err != nil {
+		t.Fatal(err)
+	}
+	request, err := f.service.Create(ctx, f.leader.ID, f.raid.ID, f.targetAttendanceID, candidate.ID, c.ID, "Feuer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.Respond(ctx, candidate.ID, request.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	seat, err := attendance.NewRepo(f.database.DB).Get(ctx, f.targetAttendanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if seat.CharacterID != c.ID || seat.Spec != "Feuer" || seat.Role != validation.RoleDD || !seat.IsSubstitute {
+		t.Fatalf("seat was not given to the ranged player: %+v", seat)
+	}
+}
+
+// FR-13.16, FR-13.17: the search uses raid history and gear score, and searches the
+// directory only for a query.
+func TestSearchCandidatesUsesHistoryGearScoreAndDirectory(t *testing.T) {
+	f := setupRequestFixture(t)
+	ctx := context.Background()
+	regular, regularCharacter := f.addCandidate(t, "Stammspieler", true)
+	_, rareCharacter := f.addCandidate(t, "Selten", true)
+	_, directoryCharacter := f.addCandidate(t, "Verzeichnis", false)
+	for id, score := range map[int64]int{regularCharacter.ID: 5900, rareCharacter.ID: 5500, directoryCharacter.ID: 5800} {
+		if _, err := f.database.DB.ExecContext(ctx, "UPDATE characters SET gear_score = ? WHERE id = ?", score, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	completed := f.now.Add(-7 * 24 * time.Hour)
+	past := &raid.Raid{Name: "Letzte Woche", RaidLeaderID: f.leader.ID, Status: validation.RaidStatusCompleted, ScheduledStart: &completed, CompletedAt: &completed, CreatedAt: completed, UpdatedAt: completed}
+	if err := raid.NewRepo(f.database.DB).Create(ctx, past); err != nil {
+		t.Fatal(err)
+	}
+	if err := attendance.NewRepo(f.database.DB).Create(ctx, &attendance.Attendance{
+		RaidID: past.ID, PlayerID: regular.ID, CharacterID: regularCharacter.ID, CharacterName: regularCharacter.Name,
+		Class: regularCharacter.Class, Spec: regularCharacter.MainSpec, Role: validation.RoleHeal, CreatedAt: completed, UpdatedAt: completed,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	roster, err := attendance.NewRepo(f.database.DB).ListByRaid(ctx, f.raid.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	search := func(minimum *int, query string) []Candidate {
+		t.Helper()
+		got, err := f.service.SearchCandidates(ctx, f.raid, Input{
+			Attendance: roster,
+			Vacancy:    Vacancy{Role: validation.RoleHeal, MinGearScore: minimum, ExcludedPlayerID: f.target.ID},
+		}, f.targetAttendanceID, query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	got := search(nil, "")
+	if len(got) != 2 || got[0].CharacterID != rareCharacter.ID || got[1].CharacterID != regularCharacter.ID {
+		t.Fatalf("the player with fewer recent raids should come first: %+v", got)
+	}
+	if got[1].RecentAttendanceCount != 1 || got[1].LastPlayedAt == nil || !got[1].LastPlayedAt.Equal(completed) {
+		t.Fatalf("raid history missing: %+v", got[1])
+	}
+	minimum := 5800
+	if got := search(&minimum, ""); len(got) != 1 || got[0].CharacterID != regularCharacter.ID {
+		t.Fatalf("minimum gear score was not applied: %+v", got)
+	}
+	found := false
+	for _, c := range search(nil, "verzeich") {
+		found = found || (c.CharacterID == directoryCharacter.ID && c.Source == "DIRECTORY")
+	}
+	if !found {
+		t.Fatal("directory search did not find the character")
+	}
+	if _, err := f.service.SearchCandidates(ctx, f.raid, Input{}, f.targetAttendanceID, "v"); !errors.Is(err, ErrRequestInvalid) {
+		t.Fatalf("one-letter directory query: got %v want ErrRequestInvalid", err)
 	}
 }

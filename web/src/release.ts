@@ -3,15 +3,10 @@ export const appVersion = '1.0.105'
 export const changelog = [
   {
     version: appVersion,
-    title: 'Intelligente Ersatzsuche und Ersatzanfragen',
+    title: 'Ersatz suchen und anfragen',
     changes: [
-      'Die mehrstufige Ersatzsuche bewertet Rolle, Klasse/Spec, mögliche Buff- und Debuff-Ergänzungen sowie Einsätze in den letzten zehn vergleichbaren Raids.',
-      'Raidassistenten mit dem Recht „Aufstellung ergänzen“ für den jeweiligen Raid können Ersatzanfragen starten. Der Kandidat hat 15 Minuten zum Annehmen oder Ablehnen; nach Ablauf entscheidet berechtigtes Raidpersonal über den nächsten Kandidaten.',
-      'Spieler sehen offene Ersatzanfragen in der globalen Website-Inbox und können sie dort annehmen oder ablehnen.',
-      'Die manuelle Spielersuche berücksichtigt aktive Charaktere und registrierte Gäste. Die Anmeldung des ersetzten Spielers bleibt offen; Push-Anfragen mit dem festen Text „Du wirst als Ersatz angefragt.“ gehen nur an aktive Mitglieder mit Login. Spieler ohne Website-Login können nach Ablauf einer laufenden Anfrage nur durch berechtigtes Raidpersonal manuell übernommen werden.',
-      'Die Raidaufstellung trennt MDD und RDD anhand der WotLK-Spezialisierung. Bei einer DD-Ersatzsuche werden nur Kandidaten derselben Gruppe vorgeschlagen und serverseitig geprüft.',
-      'Die 25er-Aufstellung bleibt flexibel: 2 Tanks, 5 Heiler, 8 MDD, 10 RDD oder die Varianten 2/4/9/10 und 2/4/8/11.',
-      'Buff-/Debuff-Gruppen beschreiben mögliche Klassen-/Spec-Effekte und keine live geprüften Auren, Talente oder Begleiter.',
+      'Unter der Aufstellung findet das Raidteam mit „Ersatz suchen“ passende Spieler für einen frei werdenden Platz und fragt sie direkt an.',
+      'Wer angefragt wird, sieht das oben auf der Website und hat 15 Minuten zum Annehmen oder Ablehnen. Mitglieder mit aktivierten Benachrichtigungen bekommen zusätzlich eine Nachricht.',
     ],
   },
   {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"raid-website/internal/push"
 	"raid-website/internal/raidcorrection"
 	"raid-website/internal/raidpermission"
 	"raid-website/internal/replacement"
@@ -45,7 +46,7 @@ func requireReplacementRaidAccess(w http.ResponseWriter, r *http.Request, raidID
 func (a *API) createReplacementRequest(w http.ResponseWriter, r *http.Request) {
 	actorID, ok := ActorID(r)
 	if !ok {
-		WriteError(w, http.StatusUnauthorized, "missing_actor", "session required")
+		WriteError(w, http.StatusUnauthorized, "unauthenticated", "login required")
 		return
 	}
 	raidID, ok := pathID(r, "id")
@@ -59,10 +60,6 @@ func (a *API) createReplacementRequest(w http.ResponseWriter, r *http.Request) {
 	var body createReplacementRequestBody
 	if err := DecodeJSON(r, &body); err != nil {
 		BadRequest(w, "malformed json body")
-		return
-	}
-	if a.ReplacementRequests == nil {
-		WriteError(w, http.StatusServiceUnavailable, "replacement_disabled", "replacement requests are unavailable")
 		return
 	}
 	req, err := a.ReplacementRequests.Create(r.Context(), actorID, raidID, body.TargetAttendanceID, body.CandidatePlayerID, body.CandidateCharacterID, body.Spec)
@@ -71,6 +68,18 @@ func (a *API) createReplacementRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	WriteJSON(w, http.StatusCreated, map[string]any{"data": req})
+	a.notifyReplacementCandidate(w, r, actorID, req)
+}
+
+// notifyReplacementCandidate tells the invited player about the request after the
+// answer has gone out (FR-32.2, FR-32.4).
+func (a *API) notifyReplacementCandidate(w http.ResponseWriter, r *http.Request, actorID int64, req *replacement.Request) {
+	if !a.Push.Enabled() {
+		return
+	}
+	flushThenNotify(w, func() {
+		a.Push.NotifyPlayers(r.Context(), push.KindReplacement, actorID, []int64{req.CandidatePlayerID})
+	})
 }
 
 // assignManualReplacement is the no-login fallback. The service still checks
@@ -78,7 +87,7 @@ func (a *API) createReplacementRequest(w http.ResponseWriter, r *http.Request) {
 func (a *API) assignManualReplacement(w http.ResponseWriter, r *http.Request) {
 	actorID, ok := ActorID(r)
 	if !ok {
-		WriteError(w, http.StatusUnauthorized, "missing_actor", "session required")
+		WriteError(w, http.StatusUnauthorized, "unauthenticated", "login required")
 		return
 	}
 	raidID, ok := pathID(r, "id")
@@ -92,10 +101,6 @@ func (a *API) assignManualReplacement(w http.ResponseWriter, r *http.Request) {
 	var body createReplacementRequestBody
 	if err := DecodeJSON(r, &body); err != nil {
 		BadRequest(w, "malformed json body")
-		return
-	}
-	if a.ReplacementRequests == nil {
-		WriteError(w, http.StatusServiceUnavailable, "replacement_disabled", "replacement search is unavailable")
 		return
 	}
 	row, err := a.ReplacementRequests.AssignManual(
@@ -118,10 +123,6 @@ func (a *API) listReplacementRequests(w http.ResponseWriter, r *http.Request) {
 	if !requireReplacementRaidAccess(w, r, raidID) {
 		return
 	}
-	if a.ReplacementRequests == nil {
-		WriteError(w, http.StatusServiceUnavailable, "replacement_disabled", "replacement requests are unavailable")
-		return
-	}
 	rows, err := a.ReplacementRequests.ListForRaid(r.Context(), raidID)
 	if err != nil {
 		writeReplacementError(w, err)
@@ -135,7 +136,7 @@ func (a *API) listReplacementRequests(w http.ResponseWriter, r *http.Request) {
 func (a *API) decideReplacementRequest(w http.ResponseWriter, r *http.Request) {
 	actorID, ok := ActorID(r)
 	if !ok {
-		WriteError(w, http.StatusUnauthorized, "missing_actor", "session required")
+		WriteError(w, http.StatusUnauthorized, "unauthenticated", "login required")
 		return
 	}
 	raidID, ok := pathID(r, "id")
@@ -156,26 +157,21 @@ func (a *API) decideReplacementRequest(w http.ResponseWriter, r *http.Request) {
 		BadRequest(w, "malformed json body")
 		return
 	}
-	if a.ReplacementRequests == nil {
-		WriteError(w, http.StatusServiceUnavailable, "replacement_disabled", "replacement requests are unavailable")
-		return
-	}
 	req, err := a.ReplacementRequests.Decide(r.Context(), actorID, raidID, requestID, body.Action, body.CandidatePlayerID, body.CandidateCharacterID, body.Spec)
 	if err != nil {
 		writeReplacementError(w, err)
 		return
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"data": req})
+	if req.Status == replacement.RequestPending {
+		a.notifyReplacementCandidate(w, r, actorID, req)
+	}
 }
 
 func (a *API) listMyReplacementRequests(w http.ResponseWriter, r *http.Request) {
 	playerID, ok := ActorID(r)
 	if !ok {
-		WriteError(w, http.StatusUnauthorized, "missing_actor", "session required")
-		return
-	}
-	if a.ReplacementRequests == nil {
-		WriteError(w, http.StatusServiceUnavailable, "replacement_disabled", "replacement requests are unavailable")
+		WriteError(w, http.StatusUnauthorized, "unauthenticated", "login required")
 		return
 	}
 	rows, err := a.ReplacementRequests.ListMine(r.Context(), playerID)
@@ -191,7 +187,7 @@ func (a *API) listMyReplacementRequests(w http.ResponseWriter, r *http.Request) 
 func (a *API) respondReplacementRequest(w http.ResponseWriter, r *http.Request) {
 	playerID, ok := ActorID(r)
 	if !ok {
-		WriteError(w, http.StatusUnauthorized, "missing_actor", "session required")
+		WriteError(w, http.StatusUnauthorized, "unauthenticated", "login required")
 		return
 	}
 	requestID, ok := pathID(r, "requestID")
@@ -213,10 +209,6 @@ func (a *API) respondReplacementRequest(w http.ResponseWriter, r *http.Request) 
 		BadRequest(w, "action must be ACCEPT or DECLINE")
 		return
 	}
-	if a.ReplacementRequests == nil {
-		WriteError(w, http.StatusServiceUnavailable, "replacement_disabled", "replacement requests are unavailable")
-		return
-	}
 	req, err := a.ReplacementRequests.Respond(r.Context(), playerID, requestID, accept)
 	if err != nil {
 		writeReplacementError(w, err)
@@ -232,11 +224,11 @@ func writeReplacementError(w http.ResponseWriter, err error) {
 	case errors.Is(err, replacement.ErrRequestForbidden):
 		WriteError(w, http.StatusForbidden, "replacement_forbidden", "Du darfst diese Ersatzanfrage nicht bearbeiten.")
 	case errors.Is(err, replacement.ErrRequestExpired):
-		WriteError(w, http.StatusConflict, "request_expired", "Die Antwortfrist ist abgelaufen. Die Raidleitung muss entscheiden.")
+		WriteError(w, http.StatusConflict, "request_expired", "Die Antwortfrist ist abgelaufen. Das Raidteam entscheidet jetzt.")
 	case errors.Is(err, replacement.ErrRequestConflict):
 		WriteError(w, http.StatusConflict, "replacement_conflict", "Der Raidplatz oder die Ersatzanfrage wurde inzwischen geändert.")
 	case errors.Is(err, replacement.ErrRequestHasLoot), errors.Is(err, raidcorrection.ErrHasLoot):
-		WriteError(w, http.StatusConflict, "attendance_has_loot", "Ein beteiligter Charakter in diesem Raid hat noch nicht zurückgenommenen Loot. Ziehe den Loot zuerst zurück.")
+		WriteError(w, http.StatusConflict, "attendance_has_loot", "Einer der beteiligten Charaktere hat in diesem Raid schon Beute erhalten. Nimm sie zuerst zurück.")
 	case errors.Is(err, raidcorrection.ErrNotFound):
 		WriteError(w, http.StatusNotFound, "not_found", "Der ausgewählte Raidplatz oder eine benötigte Referenz wurde nicht gefunden.")
 	case errors.Is(err, raidcorrection.ErrRaidState):
@@ -249,6 +241,8 @@ func writeReplacementError(w http.ResponseWriter, err error) {
 		WriteError(w, http.StatusConflict, "ep_shortfall", "Die Änderung würde mehr EP abziehen, als verfügbar sind.")
 	case errors.Is(err, replacement.ErrRequestRaidState):
 		WriteError(w, http.StatusConflict, "raid_state", "Der Raid ist nicht mehr aktiv.")
+	case errors.Is(err, replacement.ErrCandidateAbsent):
+		WriteError(w, http.StatusConflict, "candidate_declined", "Dieser Spieler hat für den Raid abgesagt.")
 	case errors.Is(err, replacement.ErrRequestInvalid):
 		WriteError(w, http.StatusBadRequest, "replacement_invalid", "Die Ersatzanfrage ist ungültig.")
 	default:

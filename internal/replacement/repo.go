@@ -16,18 +16,16 @@ import (
 )
 
 type candidateProfile struct {
-	PlayerID        int64           `bun:"player_id"`
-	PlayerName      string          `bun:"player_name"`
-	PlayerRole      validation.Role `bun:"player_role"`
-	PlayerActive    bool            `bun:"player_active"`
-	Username        *string         `bun:"username"`
-	CharacterID     int64           `bun:"character_id"`
-	CharacterName   string          `bun:"character_name"`
-	Class           string          `bun:"class"`
-	MainSpec        string          `bun:"main_spec"`
-	SecondSpec      string          `bun:"second_spec"`
-	GearScore       *int            `bun:"gear_score"`
-	CharacterActive bool            `bun:"character_active"`
+	PlayerID      int64           `bun:"player_id"`
+	PlayerName    string          `bun:"player_name"`
+	PlayerRole    validation.Role `bun:"player_role"`
+	Username      *string         `bun:"username"`
+	CharacterID   int64           `bun:"character_id"`
+	CharacterName string          `bun:"character_name"`
+	Class         string          `bun:"class"`
+	MainSpec      string          `bun:"main_spec"`
+	SecondSpec    string          `bun:"second_spec"`
+	GearScore     *int            `bun:"gear_score"`
 }
 
 type historyRow struct {
@@ -36,14 +34,25 @@ type historyRow struct {
 	LastPlayedAt *time.Time `bun:"last_played_at"`
 }
 
-func reserveReplacementWriter(ctx context.Context, tx bun.Tx) error {
-	_, err := tx.ExecContext(ctx, "UPDATE players SET id = id WHERE id = -1")
-	return err
+// selectRequests adds the raid, player and character names to a request query.
+func selectRequests(db bun.IDB, model any) *bun.SelectQuery {
+	return db.NewSelect().Model(model).
+		ColumnExpr("replacement_request.*").
+		ColumnExpr("target_player.name AS target_player_name").
+		ColumnExpr("candidate_player.name AS candidate_player_name").
+		ColumnExpr("target_character.name AS target_character_name").
+		ColumnExpr("candidate_character.name AS candidate_character_name").
+		ColumnExpr("raid.name AS raid_name").
+		Join("JOIN players AS target_player ON target_player.id = replacement_request.target_player_id").
+		Join("JOIN players AS candidate_player ON candidate_player.id = replacement_request.candidate_player_id").
+		Join("JOIN characters AS target_character ON target_character.id = replacement_request.target_character_id").
+		Join("JOIN characters AS candidate_character ON candidate_character.id = replacement_request.candidate_character_id").
+		Join("JOIN raids AS raid ON raid.id = replacement_request.raid_id")
 }
 
 func loadReplacementRequest(ctx context.Context, db bun.IDB, id int64) (*Request, error) {
 	row := new(Request)
-	err := db.NewSelect().Model(row).Where("replacement_request.id = ?", id).Scan(ctx)
+	err := selectRequests(db, row).Where("replacement_request.id = ?", id).Scan(ctx)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrRequestNotFound
 	}
@@ -109,11 +118,6 @@ func replacementCandidateDeclined(ctx context.Context, db bun.IDB, raidID, playe
 	return count, err
 }
 
-func replacementActiveRequestCount(ctx context.Context, db bun.IDB, attendanceID int64) (int64, error) {
-	return db.NewSelect().TableExpr("replacement_requests").Where("target_attendance_id = ?", attendanceID).
-		Where("status IN (?)", bun.List([]string{string(RequestPending), string(RequestLeadDecision)})).Count(ctx)
-}
-
 func insertReplacementRequest(ctx context.Context, db bun.IDB, row *Request) error {
 	_, err := db.NewInsert().Model(row).Exec(ctx)
 	return err
@@ -124,49 +128,16 @@ func updateReplacementRequest(ctx context.Context, db bun.IDB, row *Request, col
 	return err
 }
 
-func expiredReplacementRequests(ctx context.Context, db bun.IDB, now time.Time, raidID *int64) ([]Request, error) {
-	rows := make([]Request, 0)
-	q := db.NewSelect().Model(&rows).Where("status = ?", RequestPending).Where("expires_at <= ?", now)
-	if raidID != nil {
-		q = q.Where("raid_id = ?", *raidID)
-	}
-	err := q.Order("id ASC").Scan(ctx)
-	return rows, err
-}
-
 func listReplacementRequestsForRaid(ctx context.Context, db bun.IDB, raidID int64) ([]Request, error) {
 	rows := make([]Request, 0)
-	err := db.NewSelect().Model(&rows).
-		ColumnExpr("replacement_request.*").
-		ColumnExpr("target_player.name AS target_player_name").
-		ColumnExpr("candidate_player.name AS candidate_player_name").
-		ColumnExpr("target_character.name AS target_character_name").
-		ColumnExpr("candidate_character.name AS candidate_character_name").
-		ColumnExpr("raid.name AS raid_name").
-		Join("JOIN players AS target_player ON target_player.id = replacement_request.target_player_id").
-		Join("JOIN players AS candidate_player ON candidate_player.id = replacement_request.candidate_player_id").
-		Join("JOIN characters AS target_character ON target_character.id = replacement_request.target_character_id").
-		Join("JOIN characters AS candidate_character ON candidate_character.id = replacement_request.candidate_character_id").
-		Join("JOIN raids AS raid ON raid.id = replacement_request.raid_id").
-		Where("replacement_request.raid_id = ?", raidID).
+	err := selectRequests(db, &rows).Where("replacement_request.raid_id = ?", raidID).
 		OrderExpr("replacement_request.requested_at DESC, replacement_request.id DESC").Scan(ctx)
 	return rows, err
 }
 
 func listMyReplacementRequests(ctx context.Context, db bun.IDB, playerID int64, now time.Time) ([]Request, error) {
 	rows := make([]Request, 0)
-	err := db.NewSelect().Model(&rows).
-		ColumnExpr("replacement_request.*").
-		ColumnExpr("target_player.name AS target_player_name").
-		ColumnExpr("candidate_player.name AS candidate_player_name").
-		ColumnExpr("target_character.name AS target_character_name").
-		ColumnExpr("candidate_character.name AS candidate_character_name").
-		ColumnExpr("raid.name AS raid_name").
-		Join("JOIN players AS target_player ON target_player.id = replacement_request.target_player_id").
-		Join("JOIN players AS candidate_player ON candidate_player.id = replacement_request.candidate_player_id").
-		Join("JOIN characters AS target_character ON target_character.id = replacement_request.target_character_id").
-		Join("JOIN characters AS candidate_character ON candidate_character.id = replacement_request.candidate_character_id").
-		Join("JOIN raids AS raid ON raid.id = replacement_request.raid_id").
+	err := selectRequests(db, &rows).
 		Where("replacement_request.candidate_player_id = ?", playerID).
 		Where("replacement_request.status = ?", RequestPending).
 		Where("replacement_request.expires_at > ?", now).
@@ -181,12 +152,17 @@ func replacementBenchRows(ctx context.Context, db bun.IDB, raidID, playerID int6
 	return rows, err
 }
 
-func activeReplacementRequestsForSeat(ctx context.Context, db bun.IDB, attendanceID int64) ([]Request, error) {
-	rows := make([]Request, 0)
-	err := db.NewSelect().Model(&rows).Where("target_attendance_id = ?", attendanceID).
-		Where("status IN (?)", bun.List([]string{string(RequestPending), string(RequestLeadDecision)})).
-		Order("id ASC").Scan(ctx)
-	return rows, err
+// activeReplacementRequestForSeat returns the pending or undecided request of a seat,
+// or nil. The partial unique index allows at most one.
+func activeReplacementRequestForSeat(ctx context.Context, db bun.IDB, attendanceID int64) (*Request, error) {
+	row := new(Request)
+	err := selectRequests(db, row).Where("replacement_request.target_attendance_id = ?", attendanceID).
+		Where("replacement_request.status IN (?)", bun.List([]RequestStatus{RequestPending, RequestLeadDecision})).
+		Limit(1).Scan(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return row, err
 }
 
 func comparableReplacementRaidIDs(ctx context.Context, db bun.IDB, current *raid.Raid) ([]int64, error) {
@@ -224,7 +200,7 @@ func replacementHistoryRows(ctx context.Context, db bun.IDB, ids []int64) ([]his
 		return rows, nil
 	}
 	err := db.NewSelect().TableExpr("raid_attendance AS a").
-		ColumnExpr("a.player_id, COUNT(DISTINCT a.raid_id) AS appearances, MAX(r.completed_at) AS last_played_at").
+		ColumnExpr("a.player_id, COUNT(DISTINCT a.raid_id) AS appearances, MAX(COALESCE(r.scheduled_start, r.completed_at)) AS last_played_at").
 		Join("JOIN raids AS r ON r.id = a.raid_id").
 		Where("a.raid_id IN (?)", bun.List(ids)).Where("a.is_bench = FALSE").
 		Group("a.player_id").Scan(ctx, &rows)
@@ -234,7 +210,7 @@ func replacementHistoryRows(ctx context.Context, db bun.IDB, ids []int64) ([]his
 func activeReplacementProfiles(ctx context.Context, db bun.IDB) ([]candidateProfile, error) {
 	rows := make([]candidateProfile, 0)
 	err := db.NewSelect().TableExpr("characters AS c").
-		ColumnExpr("p.id AS player_id, p.name AS player_name, p.role AS player_role, p.active AS player_active, p.username AS username, c.id AS character_id, c.name AS character_name, c.class AS class, c.main_spec AS main_spec, c.second_spec AS second_spec, c.gear_score AS gear_score, c.active AS character_active").
+		ColumnExpr("p.id AS player_id, p.name AS player_name, p.role AS player_role, p.username AS username, c.id AS character_id, c.name AS character_name, c.class AS class, c.main_spec AS main_spec, c.second_spec AS second_spec, c.gear_score AS gear_score").
 		Join("JOIN players AS p ON p.id = c.player_id").
 		Where("p.active = TRUE").Where("c.active = TRUE").
 		OrderExpr("c.name COLLATE NOCASE ASC, c.id ASC").Scan(ctx, &rows)

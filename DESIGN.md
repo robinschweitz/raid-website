@@ -439,26 +439,17 @@ All controls are native HTML elements (`button`, `input`, `select`, `textarea`, 
   implementation issue, built only from the components above, and reviewed through the
   screenshots in the pull request (Owner 2026-10-22, DQ-4).
 
-### Replacement search and request inbox (FR-13.15–13.21)
-
-The replacement search belongs directly below the raid roster on an active raid page. It is
-visible only when the viewer has effective AddAttendance permission for that occurrence. Keep the
-candidate search clearly advisory: the form filters by role, class/spec and optional minimum
-GearScore (exclude candidates without a score or below the selected minimum), and the results explain whether they are an exact fit, a same-class alternative or
-a role-matched alternative. Show effect-group additions, fairness history and warnings without
-suggesting that the site has inspected live auras, talents or uptime.
-
-Candidate cards use the existing roster card language, with reasons and warnings grouped below
-the character and spec. The request action is explicit and distinct from search. An invitation
-shows its 15-minute countdown and current state. Only after expiry may an authorized staff
-member choose the next candidate, cancel the request or use the manual assignment action.
-
-The authenticated player inbox is shown near the top of the signed-in layout. It uses a quiet
-green accent for an invitation, shows the raid, outgoing character, required role/spec and
-remaining response time, and offers two clear actions: "Annehmen" and "Ablehnen". Guests with an active website login may answer; only active MEMBER-or-higher accounts with an active login receive the fixed replacement push text. The inbox
-must remain useful on mobile: requests stack vertically and actions wrap to full-width buttons.
-Use the shared ErrorMessage component for failures. No Discord account panel or external
-notification flow belongs to this website-only feature. The replaced player's signup remains open; show a hint when that player did not decline. A bank row with unwithdrawn loot cannot be removed, and quick-add idempotency receipts are repointed rather than deleted.
+- **Replacement search (FR-13.15–13.21):** a collapsed "Ersatz suchen" subcard directly below the
+  roster, only for staff who may use it. The search button is its one primary action; "Anfragen" and
+  "Direkt übernehmen" on each candidate are ordinary buttons. The seat list marks players who
+  declined; for any other seat a hint says "hat nicht abgesagt". Candidates show class emblem, class
+  colour, fit and source badges, gear score, recent raids, and new raid effects; the complete list
+  of possible effects is folded. A candidate of the other damage group carries an amber hint. Open
+  requests show the time left, answered ones their result.
+- **Request inbox:** a card above the page content on every page, with a green left edge, shown only
+  while a request is open or was just answered. "Annehmen" is the primary action, "Ablehnen" an
+  ordinary button. It never flashes while checking for new requests. On narrow screens the buttons
+  take the full width.
 
 ## Do's and Don'ts
 
@@ -498,7 +489,7 @@ Target: WCAG 2.2 level AA.
 
 - **Text only:** names, notes, poll answers, Rising-Gods data, and addon lines appear as plain
   text, never as formatted HTML (rule: SC-022).
-- **Confirmations:** cancelling or archiving a raid, taking back a cancellation, withdrawing loot or taking back a withdrawal, removing a roster row,
+- **Confirmations:** cancelling or archiving a raid, taking back a cancellation, withdrawing loot or taking back a withdrawal, removing a roster row, putting a replacement directly into the roster,
   merging accounts or characters, moving a character, and finishing or removing a Shadowmourne
   entry ask for confirmation first; declining
   sends nothing (ADR 069, ADR 076). The archive dialog shows the EP preview before it commits
@@ -532,11 +523,3 @@ None open. The owner resolved DQ-1 to DQ-5 on 2026-10-22; the answers are in the
 - Dashboard news use existing cards and German labels. Important unread messages display a labelled dialog with “Verstanden”.
 - News rendered as plain text respecting line breaks. Staff editing behind a disclosure.
 - The dashboard shows the three newest posts; older posts sit in a collapsed "Ältere Raid-News (n)" disclosure below them, so they stay in the list (FR-NEWS-3) without pushing the page down.
-
-
-## ICC-25 Raidaufstellung und Ersatzgruppen (ADR 131)
-
-- Die Aufstellung zeigt Tanks, Heiler, MDD und RDD als getrennte Bereiche. Unbekannte oder unvollständige DD-Spezialisierungen landen in „Schaden · unklar“.
-- Die Zuordnung wird aus Klasse und tatsächlicher WotLK-3.3.5a-Spezialisierung abgeleitet. Druiden und Schamanen brauchen deshalb ihre Spezialisierung; der Klassenname allein reicht nicht.
-- Bei einer ausgewählten MDD- oder RDD-Lücke bleibt die Untergruppe in der Kandidatensuche fest. Auch die serverseitigen Schreibpfade prüfen diese Untergruppe erneut.
-- Es gibt keine feste Kapazitätsgrenze je Schadensgruppe. Die Website zeigt die tatsächliche Besetzung. Für die Demo sind 2/5/8/10, 2/4/9/10 und 2/4/8/11 als ICC25-Vorlagen auswählbar.

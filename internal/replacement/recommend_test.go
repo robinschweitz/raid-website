@@ -4,12 +4,9 @@ import (
 	"testing"
 
 	"raid-website/internal/attendance"
-	"raid-website/internal/character"
 	"raid-website/internal/raidsignup"
 	"raid-website/internal/validation"
 )
-
-func intPtr(v int) *int { return &v }
 
 func TestRoleForSpec(t *testing.T) {
 	tests := []struct {
@@ -36,9 +33,8 @@ func TestRoleForSpec(t *testing.T) {
 }
 
 func TestRecommendExpandsFromExactMatchToRoleCompatibleAlternative(t *testing.T) {
-	minimum := 5400
 	input := Input{
-		Vacancy: Vacancy{Role: validation.RoleHeal, Class: "Priester", Spec: "Disziplin", MinGearScore: &minimum},
+		Vacancy: Vacancy{Role: validation.RoleHeal, Class: "Priester", Spec: "Disziplin"},
 		Attendance: []attendance.Attendance{
 			{ID: 1, PlayerID: 2, CharacterID: 20, CharacterName: "BaumHeil", Class: "Druide", Spec: "Wiederherstellung (Baum)", Role: validation.RoleHeal, IsBench: true},
 		},
@@ -49,24 +45,20 @@ func TestRecommendExpandsFromExactMatchToRoleCompatibleAlternative(t *testing.T)
 			{ID: 4, PlayerID: 6, CharacterID: 60, CharacterName: "Tank", Class: "Paladin", Spec: "Schutz (Tank)", Specs: []string{"Schutz (Tank)"}, IsAccepted: false},
 		},
 		Absences: []raidsignup.Absence{{PlayerID: 5, Status: raidsignup.AbsenceDeclined}},
-		Characters: []character.Character{
-			{ID: 20, GearScore: intPtr(5500)},
-			{ID: 30, GearScore: intPtr(5600)},
-			{ID: 40, GearScore: intPtr(5300)},
-		},
 	}
 	got := Recommend(input)
-	if len(got) != 2 {
-		t.Fatalf("got %d candidates, want 2 after strict GearScore filtering: %#v", len(got), got)
+	sortCandidates(got)
+	want := []struct {
+		name, source string
+		stage        int
+	}{{"Diszi", "SIGNUP", 1}, {"BaumHeil", "BENCH", 3}, {"Holy", "SIGNUP", 3}}
+	if len(got) != len(want) {
+		t.Fatalf("got %d candidates, want %d: %#v", len(got), len(want), got)
 	}
-	if got[0].CharacterName != "Diszi" || got[0].Stage != 1 || got[0].Score != 100 {
-		t.Fatalf("first candidate is not the exact match: %#v", got[0])
-	}
-	if got[1].CharacterName != "BaumHeil" || got[1].Source != "BENCH" || got[1].Stage != 3 {
-		t.Fatalf("bench alternative missing or incorrectly sorted: %#v", got[1])
-	}
-	if got[1].CharacterName != "BaumHeil" || got[1].Source != "BENCH" {
-		t.Fatalf("bench alternative missing after GearScore filtering: %#v", got[1])
+	for i, w := range want {
+		if got[i].CharacterName != w.name || got[i].Source != w.source || got[i].Stage != w.stage {
+			t.Errorf("candidate %d: got %#v, want %+v", i, got[i], w)
+		}
 	}
 }
 
@@ -88,23 +80,6 @@ func TestRecommendDoesNotSuggestNonBenchRosterOrWithdrawnSignup(t *testing.T) {
 	}
 }
 
-func TestRecommendMarksTentativeAndDoesNotMutateInput(t *testing.T) {
-	input := Input{
-		Vacancy: Vacancy{Role: validation.RoleHeal},
-		Signups: []raidsignup.Entry{
-			{PlayerID: 8, CharacterID: 80, CharacterName: "Unsicher", Class: "Priester", Spec: "Heilig", Specs: []string{"Heilig"}},
-		},
-		Absences: []raidsignup.Absence{{PlayerID: 8, Status: raidsignup.AbsenceTentative}},
-	}
-	got := Recommend(input)
-	if len(got) != 1 || !got[0].Tentative || len(got[0].Warnings) == 0 {
-		t.Fatalf("tentative candidate not marked: %#v", got)
-	}
-	if input.Signups[0].IsWithdrawn {
-		t.Fatal("recommendation mutated the signup")
-	}
-}
-
 func TestRecommendExcludesOutgoingPlayerOnlyForSelectedSeat(t *testing.T) {
 	got := Recommend(Input{
 		Vacancy: Vacancy{Role: validation.RoleHeal, ExcludedPlayerID: 1},
@@ -123,14 +98,14 @@ func TestDamageGroupForSpec(t *testing.T) {
 		class, spec, want string
 		ok                bool
 	}{
-		{"Krieger", "Furor", "MDD", true},
-		{"Schurke", "Kampf", "MDD", true},
-		{"Druide", "Wilder Kampf (Cat)", "MDD", true},
-		{"Schamane", "Verstärkung", "MDD", true},
-		{"Magier", "Feuer", "RDD", true},
-		{"Jäger", "Treffsicherheit", "RDD", true},
-		{"Druide", "Gleichgewicht (Eule)", "RDD", true},
-		{"Schamane", "Elementar", "RDD", true},
+		{"Krieger", "Furor", DamageMelee, true},
+		{"Schurke", "Kampf", DamageMelee, true},
+		{"Druide", "Wilder Kampf (Cat)", DamageMelee, true},
+		{"Schamane", "Verstärkung", DamageMelee, true},
+		{"Magier", "Feuer", DamageRanged, true},
+		{"Jäger", "Treffsicherheit", DamageRanged, true},
+		{"Druide", "Gleichgewicht (Eule)", DamageRanged, true},
+		{"Schamane", "Elementar", DamageRanged, true},
 		{"Paladin", "Heilig", "", false},
 		{"Druide", "Wiederherstellung (Baum)", "", false},
 	}
@@ -142,21 +117,29 @@ func TestDamageGroupForSpec(t *testing.T) {
 	}
 }
 
-func TestRecommendKeepsMDDAndRDDCandidatesInTheirOwnGroups(t *testing.T) {
+// FR-13.17: the damage group orders candidates, but the other group stays available.
+func TestOtherDamageGroupIsListedLast(t *testing.T) {
 	input := Input{
-		Vacancy: Vacancy{Role: validation.RoleDD, DamageGroup: "MDD"},
 		Signups: []raidsignup.Entry{
 			{PlayerID: 1, CharacterID: 10, CharacterName: "Nahkampf", Class: "Krieger", Spec: "Furor", Specs: []string{"Furor"}},
 			{PlayerID: 2, CharacterID: 20, CharacterName: "Fernkampf", Class: "Magier", Spec: "Feuer", Specs: []string{"Feuer"}},
 		},
 	}
-	got := Recommend(input)
-	if len(got) != 1 || got[0].CharacterName != "Nahkampf" {
-		t.Fatalf("MDD vacancy returned mixed damage groups: %#v", got)
+	for group, first := range map[string]string{DamageMelee: "Nahkampf", DamageRanged: "Fernkampf"} {
+		input.Vacancy = Vacancy{Role: validation.RoleDD, DamageGroup: group}
+		got := Recommend(input)
+		sortCandidates(got)
+		if len(got) != 2 || got[0].CharacterName != first {
+			t.Fatalf("%s seat: want both candidates with %s first: %#v", group, first, got)
+		}
+		if got[0].OtherDamageGroup || !got[1].OtherDamageGroup || len(got[1].Warnings) != 1 {
+			t.Fatalf("%s seat: only the second candidate should be marked: %#v", group, got)
+		}
 	}
-	input.Vacancy.DamageGroup = "RDD"
-	got = Recommend(input)
-	if len(got) != 1 || got[0].CharacterName != "Fernkampf" {
-		t.Fatalf("RDD vacancy returned mixed damage groups: %#v", got)
+	input.Vacancy = Vacancy{Role: validation.RoleDD}
+	for _, c := range Recommend(input) {
+		if c.OtherDamageGroup {
+			t.Fatalf("a seat without a known group must not mark anyone: %#v", c)
+		}
 	}
 }

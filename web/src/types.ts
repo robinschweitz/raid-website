@@ -222,21 +222,32 @@ export interface ReplacementCandidate {
   role: AttendanceRole
   source: 'BENCH' | 'SIGNUP' | 'DIRECTORY'
   stage: number
-  score: number
+  other_damage_group: boolean
   gear_score: number | null
-  tentative: boolean
-  is_guest: boolean
   can_request: boolean
+  is_guest: boolean
   recent_attendance_count: number
   last_played_at: string | null
   buffs: string[]
   debuffs: string[]
   new_buffs: string[]
   new_debuffs: string[]
-  coverage_score: number
-  reasons: string[]
   warnings: string[]
-  target_player_declined: boolean
+}
+
+export interface ReplacementRequest {
+  id: number
+  raid_id: number
+  raid_name?: string
+  target_attendance_id: number
+  target_player_id: number
+  target_character_name?: string
+  candidate_player_id: number
+  candidate_character_name?: string
+  candidate_spec: string
+  candidate_role: AttendanceRole
+  status: 'PENDING' | 'ASSIGNED' | 'DECLINED' | 'LEAD_DECISION' | 'CANCELLED' | 'SUPERSEDED'
+  expires_at: string
 }
 
 export interface Attendance {

@@ -666,3 +666,34 @@
   .poll-editor-option { grid-template-columns: minmax(0, 1fr) auto auto; }
   .poll-editor-option > button:last-child { grid-column: 1 / -1; }
 }
+
+/* Replacement search on the raid page and the player's request inbox. */
+.setup-bench-action { margin-top: 8px; padding-inline: 10px; font-size: 13px; white-space: nowrap; }
+.replacement-search { margin-top: 16px; }
+.replacement-search > summary { cursor: pointer; font-weight: 650; }
+.replacement-search h3 { margin: 16px 0 8px; }
+.replacement-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); align-items: end; gap: 12px; margin: 12px 0; }
+.replacement-filters label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 12px; }
+.replacement-filters .replacement-seat { grid-column: span 2; }
+.replacement-filters input, .replacement-filters select { width: 100%; min-width: 0; }
+.replacement-list { display: grid; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+.replacement-row { display: flex; align-items: flex-start; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 3px; }
+.replacement-row > div:not(.replacement-actions) { flex: 1; min-width: 0; }
+.replacement-row p { margin: 4px 0 0; font-size: 13px; }
+.replacement-name, .replacement-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.replacement-effects { margin-top: 4px; font-size: 12px; }
+.replacement-effects > summary { color: var(--muted); cursor: pointer; }
+.replacement-row .replacement-warning { color: #ffd27a; }
+.replacement-countdown { display: inline-block; margin: 6px 0 0 8px; color: #ffd27a; font-size: 12px; font-variant-numeric: tabular-nums; }
+.replacement-inbox { display: grid; gap: 12px; margin: 0 0 16px; border-left: 3px solid var(--ok); }
+.replacement-inbox .replacement-countdown { margin-left: 0; }
+.replacement-inbox-message { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; }
+.replacement-inbox .primary-action { color: #06111c; background: linear-gradient(135deg, #7ad7ff, #d7f4ff); border-color: #d7f4ff; font-weight: 700; }
+
+@media (max-width: 600px) {
+  .replacement-filters { grid-template-columns: minmax(0, 1fr); }
+  .replacement-filters .replacement-seat { grid-column: auto; }
+  .replacement-row { flex-wrap: wrap; }
+  .replacement-actions { width: 100%; }
+  .replacement-actions button { flex: 1 1 120px; }
+}

@@ -1,8 +1,17 @@
-export const appVersion = '1.0.104'
+export const appVersion = '1.0.105'
 
 export const changelog = [
   {
     version: appVersion,
+    title: 'Ersatz suchen und anfragen',
+    changes: [
+      'Unter der Aufstellung findet das Raidteam mit „Ersatz suchen“ passende Spieler für einen frei werdenden Platz und fragt sie direkt an.',
+      'Hat jemand abgesagt, führt „Ersatz finden“ direkt am Spieler zur Suche für diesen Platz. Auf die Ersatzbank kommt er weiterhin über den Stift.',
+      'Wer angefragt wird, sieht das oben auf der Website und hat 15 Minuten zum Annehmen oder Ablehnen. Mitglieder mit aktivierten Benachrichtigungen bekommen zusätzlich eine Nachricht.',
+    ],
+  },
+  {
+    version: '1.0.104',
     title: 'Berechtigungen zentral und einzeln verwalten',
     changes: [
       'Unter Administration → Berechtigungen vergleichen und bearbeiten Admins die Kontorechte des Raidteams. „Nach Raid“ zeigt die wirksamen Rechte und Vertretungen für einen Termin.',

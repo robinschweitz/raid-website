@@ -439,6 +439,19 @@ All controls are native HTML elements (`button`, `input`, `select`, `textarea`, 
   implementation issue, built only from the components above, and reviewed through the
   screenshots in the pull request (Owner 2026-10-22, DQ-4).
 
+- **Replacement search (FR-13.15–13.21):** a collapsed "Ersatz suchen" subcard directly below the
+  roster, only for staff who may use it. A declined player's roster row has the ordinary button
+  "Ersatz finden", which scrolls to the subcard with the seat chosen and the results loaded. The search button is its one primary action; "Anfragen" and
+  "Direkt übernehmen" on each candidate are ordinary buttons. The seat list marks players who
+  declined; for any other seat a hint says "hat nicht abgesagt". Candidates show class emblem, class
+  colour, fit and source badges, gear score, recent raids, and new raid effects; the complete list
+  of possible effects is folded. A candidate of the other damage group carries an amber hint. Open
+  requests show the time left, answered ones their result.
+- **Request inbox:** a card above the page content on every page, with a green left edge, shown only
+  while a request is open or was just answered. "Annehmen" is the primary action, "Ablehnen" an
+  ordinary button. It never flashes while checking for new requests. On narrow screens the buttons
+  take the full width.
+
 ## Do's and Don'ts
 
 - Do show only stored data; show an explicit loading, empty or error state instead of a guess.
@@ -477,7 +490,7 @@ Target: WCAG 2.2 level AA.
 
 - **Text only:** names, notes, poll answers, Rising-Gods data, and addon lines appear as plain
   text, never as formatted HTML (rule: SC-022).
-- **Confirmations:** cancelling or archiving a raid, taking back a cancellation, withdrawing loot or taking back a withdrawal, removing a roster row,
+- **Confirmations:** cancelling or archiving a raid, taking back a cancellation, withdrawing loot or taking back a withdrawal, removing a roster row, putting a replacement directly into the roster,
   merging accounts or characters, moving a character, and finishing or removing a Shadowmourne
   entry ask for confirmation first; declining
   sends nothing (ADR 069, ADR 076). The archive dialog shows the EP preview before it commits

@@ -342,6 +342,61 @@ func (s *Service) RemoveAttendance(ctx context.Context, raidID, id, actor int64)
 	})
 }
 
+// RemoveAttendanceForReplacement removes a candidate's bench row through the
+// owning raid-correction service. Unwithdrawn loot blocks the transfer; quick-add
+// receipts are repointed to the final seat so their idempotency keys remain valid.
+func (s *Service) RemoveAttendanceForReplacement(ctx context.Context, raidID, benchID, targetAttendanceID, actor int64, reason string) error {
+	return s.repo.InTransaction(ctx, func(r *Repo) error {
+		if actor <= 0 {
+			return ErrReason
+		}
+		if _, err := r.players.Get(ctx, actor); err != nil {
+			return referenceError(err)
+		}
+		rd, err := r.raids.Get(ctx, raidID)
+		if err != nil {
+			return referenceError(err)
+		}
+		if rd.ArchivedAt != nil || (rd.Status != validation.RaidStatusPlanned && rd.Status != validation.RaidStatusOpen) {
+			return ErrRaidState
+		}
+		bench, err := r.attendance.Get(ctx, benchID)
+		if err != nil {
+			return referenceError(err)
+		}
+		if bench.RaidID != raidID || !bench.IsBench {
+			return ErrInvalid
+		}
+		target, err := r.attendance.Get(ctx, targetAttendanceID)
+		if err != nil || target.RaidID != raidID || target.IsBench {
+			return ErrInvalid
+		}
+		awards, err := r.loot.ListByRaid(ctx, raidID)
+		if err != nil {
+			return err
+		}
+		for _, award := range awards {
+			if award.WithdrawnAt != nil {
+				continue
+			}
+			if award.AwardedToCharacterID != nil && *award.AwardedToCharacterID == bench.CharacterID {
+				return ErrHasLoot
+			}
+			if award.AwardedToCharacterID == nil && award.AwardedToPlayerID == bench.PlayerID {
+				return ErrHasLoot
+			}
+		}
+		if err := r.repointQuickAddRequests(ctx, bench.ID, target.ID); err != nil {
+			return err
+		}
+		if err := r.attendance.Delete(ctx, bench.ID); err != nil {
+			return err
+		}
+		return s.logAction(ctx, r, "attendance", "replacement_bench_removed", bench.ID, actor,
+			reason, bench, nil)
+	})
+}
+
 // SaveLoot applies ordinary active-raid additions or explicit audited corrections.
 func (s *Service) SaveLoot(ctx context.Context, row *loot.Award, actor int64, reason string) error {
 	return s.saveLoot(ctx, row, actor, reason, nil)

@@ -19,10 +19,12 @@ interface Props {
   /** Players who are unsure whether they can come (ADR 082). */
   tentative?: Map<number, string>
   onBench?: (row: Attendance) => void
+  /** Offered instead of onBench for declined players when the viewer may search a replacement. */
+  onFindReplacement?: (row: Attendance) => void
   children?: ReactNode
 }
 
-export function RaidRosterBoard({ attendance, playerName, canWrite, pending, onEdit, editingID, isAddOpen, filtered, absences, tentative, onBench, children }: Props) {
+export function RaidRosterBoard({ attendance, playerName, canWrite, pending, onEdit, editingID, isAddOpen, filtered, absences, tentative, onBench, onFindReplacement, children }: Props) {
   const member = (row: Attendance) => (
     <li key={row.id} className={`setup-member ${characterClassName(row.class?.trim() ?? '')}${editingID === row.id ? ' is-editing' : ''}`}>
       {editingID === row.id ? <div className="in-place-editor"><h3>{row.character_name || 'Teilnahme'} bearbeiten</h3>{children}</div> : <>
@@ -40,7 +42,9 @@ export function RaidRosterBoard({ attendance, playerName, canWrite, pending, onE
         </div>
         {absences?.get(row.player_id) && <p className="setup-note">Grund: {absences.get(row.player_id)}</p>}
         {tentative?.get(row.player_id) && <p className="setup-note">Unsicher: {tentative.get(row.player_id)}</p>}
-        {onBench && absences?.has(row.player_id) && !row.is_bench && <button type="button" className="setup-bench-action" disabled={pending} onClick={() => onBench(row)}>Auf die Bank setzen</button>}
+        {absences?.has(row.player_id) && !row.is_bench && (onFindReplacement
+          ? <button type="button" className="setup-bench-action" disabled={pending} onClick={() => onFindReplacement(row)}>Ersatz finden</button>
+          : onBench && <button type="button" className="setup-bench-action" disabled={pending} onClick={() => onBench(row)}>Auf die Bank setzen</button>)}
         {row.notes && <p className="setup-note">{row.notes}</p>}
         {canWrite && (!row.character_name?.trim() || !row.class?.trim() || !row.spec?.trim()) && <ErrorMessage>Teilnahme #{row.id}: {[
           !row.character_name?.trim() && 'Charaktername', !row.class?.trim() && 'Klasse', !row.spec?.trim() && 'tatsächlicher Spec',

@@ -1,8 +1,15 @@
-export const appVersion = '1.0.110'
+export const appVersion = '1.0.112'
 
 export const changelog = [
   {
     version: appVersion,
+    title: 'Herkunft der Raidrechte',
+    changes: [
+      'Die Rechteansicht zeigt jetzt pro Raid und pro Spieler auch, woher ein Recht kommt: Kontorolle, Kontorechte, Serienregel oder Vertretung.',
+    ],
+  },
+  {
+    version: '1.0.110',
     title: 'Ein Platz pro Spieler und Vorbereitung für den Spielkalender',
     changes: [
       'Die Website ist für den Abgleich mit dem Spielkalender vorbereitet. Nutzbar wird er, sobald eine RaidLedger-Version ihn unterstützt.',

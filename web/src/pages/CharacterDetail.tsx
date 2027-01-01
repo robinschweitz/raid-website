@@ -41,6 +41,8 @@ function CharacterDetail({ characterID }: Props) {
   const [editingSpecs, setEditingSpecs] = useState(false)
   const [mainSpec, setMainSpec] = useState('')
   const [secondSpec, setSecondSpec] = useState('')
+  const [gearScoreText, setGearScoreText] = useState('')
+  const [gearScoreAsk, setGearScoreAsk] = useState<{ current: number; profile: number } | null>(null)
   const { options: classSpecs } = useCharacterOptions()
 
   useEffect(() => {
@@ -109,18 +111,27 @@ function CharacterDetail({ characterID }: Props) {
     })
   }
 
-  const reloadProfile = async () => {
+  const reloadProfile = async (choice?: 'keep' | 'profile') => {
     if (!canReloadProfile || ownReloadWaits) return
     await submit(async () => {
       setError('')
       setStatus('')
+      setGearScoreAsk(null)
       try {
-        const reloaded = await api.post<Character>(`/api/v1/characters/${character.id}/reload-profile`)
+        const reloaded = await api.post<Character>(`/api/v1/characters/${character.id}/reload-profile`, choice ? { gear_score_choice: choice } : undefined)
         if (!isActive()) return
         setCharacter(reloaded)
         setStatus('Rising-Gods-Profil wurde neu geladen.')
       } catch (err) {
-        if (isActive()) setError(err instanceof ApiError ? err.message : 'Profil konnte nicht neu geladen werden')
+        if (!isActive()) return
+        if (err instanceof ApiError && err.code === 'gear_score_choice_required') {
+          const data = err.data as { current?: number; profile?: number } | undefined
+          if (typeof data?.current === 'number' && typeof data.profile === 'number') {
+            setGearScoreAsk({ current: data.current, profile: data.profile })
+            return
+          }
+        }
+        setError(err instanceof ApiError ? err.message : 'Profil konnte nicht neu geladen werden')
       }
     })
   }
@@ -130,11 +141,14 @@ function CharacterDetail({ characterID }: Props) {
       setError('')
       setStatus('')
       try {
-        const updated = await api.put<Character>(`/api/v1/characters/${character.id}/specs`, { main_spec: mainSpec, second_spec: secondSpec })
+        const payload: { main_spec: string; second_spec: string; gear_score?: number } = { main_spec: mainSpec, second_spec: secondSpec }
+        const trimmedScore = gearScoreText.trim()
+        if (trimmedScore !== '' && trimmedScore !== String(character.gear_score ?? '')) payload.gear_score = Number(trimmedScore)
+        const updated = await api.put<Character>(`/api/v1/characters/${character.id}/specs`, payload)
         if (!isActive()) return
         setCharacter(updated)
         setEditingSpecs(false)
-        setStatus('Specs gespeichert. Ein Neuladen des Profils ändert sie nicht mehr.')
+        setStatus('Gespeichert. Specs bleiben beim Neuladen des Profils erhalten; weicht dein GearScore ab, wirst du gefragt.')
       } catch (err) {
         if (isActive()) setError(err instanceof ApiError ? err.message : 'Specs konnten nicht gespeichert werden')
       }
@@ -166,6 +180,14 @@ function CharacterDetail({ characterID }: Props) {
     </header>
 
     {error && <ErrorMessage>{error}</ErrorMessage>}
+    {gearScoreAsk && <section className="card subcard" aria-live="polite">
+      <p>Dein GearScore wurde von Hand gesetzt und weicht vom Rising-Gods-Profil ab: eigener Wert <strong>{gearScoreAsk.current}</strong>, Profil <strong>{gearScoreAsk.profile}</strong>. Welcher Wert soll gelten?</p>
+      <div className="actions">
+        <button type="button" disabled={pending} onClick={() => void reloadProfile('keep')}>Eigenen Wert behalten</button>
+        <button type="button" disabled={pending} onClick={() => void reloadProfile('profile')}>Wert von Rising-Gods übernehmen</button>
+        <button type="button" disabled={pending} onClick={() => setGearScoreAsk(null)}>Abbrechen</button>
+      </div>
+    </section>}
     {status && <p className="muted" role="status">{status}</p>}
 
     <section className="card character-facts">
@@ -180,7 +202,7 @@ function CharacterDetail({ characterID }: Props) {
         <div><dt>Letzte Namensänderung</dt><dd>{formatDate(character.name_changed_at)}</dd></div>
         <div><dt>Rising Gods</dt><dd>{character.external_profile_url ? <a href={character.external_profile_url} target="_blank" rel="noreferrer">Profil öffnen</a> : '—'}</dd></div>
       </dl>
-      {isOwnMember && !editingSpecs && <div className="actions"><button type="button" disabled={pending || !specOptions.length} onClick={() => { setMainSpec(character.main_spec); setSecondSpec(character.second_spec); setEditingSpecs(true) }}>Specs ändern</button></div>}
+      {isOwnMember && !editingSpecs && <div className="actions"><button type="button" disabled={pending || !specOptions.length} onClick={() => { setMainSpec(character.main_spec); setSecondSpec(character.second_spec); setGearScoreText(character.gear_score == null ? '' : String(character.gear_score)); setEditingSpecs(true) }}>Specs und GearScore ändern</button></div>}
       {isOwnMember && editingSpecs && <form className="subcard" onSubmit={(event) => { event.preventDefault(); void saveSpecs() }}>
         <label>Main-Spec
           <select value={mainSpec} disabled={pending} required onChange={(event) => setMainSpec(event.target.value)}>
@@ -194,9 +216,12 @@ function CharacterDetail({ characterID }: Props) {
             {specOptions.filter((spec) => spec !== mainSpec).map((spec) => <option key={spec} value={spec}>{spec}</option>)}
           </select>
         </label>
-        <p className="field-hint">Deine Wahl bleibt, auch wenn das Rising-Gods-Profil neu geladen wird.</p>
+        <label>GearScore
+          <input type="number" min={0} max={10000} step={1} inputMode="numeric" value={gearScoreText} disabled={pending} onChange={(event) => setGearScoreText(event.target.value)} />
+        </label>
+        <p className="field-hint">Deine Specs bleiben, auch wenn das Rising-Gods-Profil neu geladen wird. Weicht dein GearScore dann vom Profil ab, fragen wir, welcher Wert gelten soll.</p>
         <div className="actions">
-          <button type="submit" className="primary-action" disabled={pending || !specOptions.includes(mainSpec) || secondSpec === mainSpec}>{pending ? 'Speichert…' : 'Specs speichern'}</button>
+          <button type="submit" className="primary-action" disabled={pending || !specOptions.includes(mainSpec) || secondSpec === mainSpec || !/^\d{0,5}$/.test(gearScoreText.trim()) || Number(gearScoreText || 0) > 10000}>{pending ? 'Speichert…' : 'Speichern'}</button>
           <button type="button" disabled={pending} onClick={() => setEditingSpecs(false)}>Abbrechen</button>
         </div>
       </form>}

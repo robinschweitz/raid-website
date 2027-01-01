@@ -12,6 +12,29 @@ export const changelog = [
     ],
   },
   {
+    version: '1.0.109',
+    title: 'Eigenen GearScore setzen',
+    changes: [
+      'Im Charakterprofil kannst du neben den Specs jetzt auch den GearScore deines eigenen Charakters eintragen.',
+      'Lädst du danach das Rising-Gods-Profil neu und der Wert weicht ab, fragt die Seite, ob dein Wert bleiben oder der Profilwert gelten soll. Bis du wählst, ändert sich nichts.',
+    ],
+  },
+  {
+    version: '1.0.108',
+    title: 'Addon-Lootimport auch für archivierte Raids',
+    changes: [
+      'Der Loot-Export aus RaidLedger lässt sich jetzt auch in einen abgeschlossenen oder schon archivierten Raid importieren. Bei archivierten Raids ist eine Begründung nötig.',
+      'Wer dabei Main-Spec-Loot bekommt, verliert die EP des Raidabschlusses wieder; die Korrektur wird automatisch gebucht. Reichen die EP nicht, zeigt die Seite vorher eine Warnung.',
+    ],
+  },
+  {
+    version: '1.0.107',
+    title: 'Charakterliste im Spielerprofil zuerst',
+    changes: [
+      'Im Profil-Reiter „Charaktere“ steht jetzt zuerst die Liste. Hinzufügen und Beanspruchen sind darunter einklappbar, die Dublettenbereinigung für Admins liegt unter „Verwaltung“.',
+    ],
+  },
+  {
     version: '1.0.106',
     title: 'Anleitung für Nachrichten auf Handy und PC',
     changes: [

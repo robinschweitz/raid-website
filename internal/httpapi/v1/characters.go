@@ -2,6 +2,7 @@ package v1
 
 import (
 	"errors"
+	"io"
 	"log"
 	"net/http"
 
@@ -218,9 +219,26 @@ func (a *API) reloadCharacterProfile(w http.ResponseWriter, r *http.Request) {
 		BadRequest(w, "invalid character id")
 		return
 	}
-	c, err := a.Registration.ReloadLinkedCharacter(r.Context(), actor, id)
+	var req struct {
+		GearScoreChoice string `json:"gear_score_choice"`
+	}
+	if r.ContentLength != 0 {
+		if err := DecodeJSON(r, &req); err != nil && !errors.Is(err, io.EOF) {
+			BadRequest(w, "malformed json body")
+			return
+		}
+	}
+	c, err := a.Registration.ReloadLinkedCharacter(r.Context(), actor, id, req.GearScoreChoice)
 	if err != nil {
+		var choice *registration.GearScoreChoiceError
 		switch {
+		case errors.As(err, &choice):
+			WriteJSON(w, http.StatusConflict, map[string]any{
+				"error": ErrorBody{Code: "gear_score_choice_required", Message: "Der GearScore wurde von Hand gesetzt und weicht vom Rising-Gods-Profil ab. Bitte wählen, welcher Wert gelten soll."},
+				"data":  map[string]int{"current": choice.Current, "profile": choice.Profile},
+			})
+		case errors.Is(err, registration.ErrInvalidGearScoreChoice):
+			WriteError(w, http.StatusBadRequest, "invalid_gear_score_choice", "Die Auswahl muss \"keep\" oder \"profile\" sein.")
 		case errors.Is(err, character.ErrNotFound):
 			WriteError(w, http.StatusNotFound, "not_found", "character not found")
 		case errors.Is(err, character.ErrInvalidActor):
@@ -260,12 +278,13 @@ func (a *API) setOwnCharacterSpecs(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		MainSpec   string `json:"main_spec"`
 		SecondSpec string `json:"second_spec"`
+		GearScore  *int   `json:"gear_score"`
 	}
 	if err := DecodeJSON(r, &req); err != nil {
 		BadRequest(w, "malformed json body")
 		return
 	}
-	c, err := character.NewService(a.Characters).SetOwnSpecs(r.Context(), actor, id, req.MainSpec, req.SecondSpec)
+	c, err := character.NewService(a.Characters).SetOwnSpecs(r.Context(), actor, id, req.MainSpec, req.SecondSpec, req.GearScore)
 	if err != nil {
 		switch {
 		case errors.Is(err, character.ErrNotFound):
@@ -276,6 +295,8 @@ func (a *API) setOwnCharacterSpecs(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, http.StatusForbidden, "forbidden", "Nur der Besitzer kann die Specs seines Charakters ändern.")
 		case errors.Is(err, character.ErrInvalidSpec):
 			WriteError(w, http.StatusBadRequest, "invalid_spec", "Bitte gültige, unterschiedliche Specs der Klasse wählen.")
+		case errors.Is(err, character.ErrInvalidGearScore):
+			WriteError(w, http.StatusUnprocessableEntity, "invalid_gear_score", "Der GearScore muss eine ganze Zahl von 0 bis 10000 sein.")
 		default:
 			WriteError(w, http.StatusInternalServerError, "internal", "could not change character specs")
 		}

@@ -143,7 +143,8 @@ type RaidWishlistInterest struct {
 	ItemID        string `bun:"item_id"`
 }
 
-// BulkByItemForRaid returns interests for a single item in a raid.
+// BulkByItemForRaid returns the roster characters of a raid that wish for one
+// item (FR-19.4).
 func (r *Repo) BulkByItemForRaid(ctx context.Context, raidID int64, itemID string) ([]RaidWishlistInterest, error) {
 	if raidID <= 0 || itemID == "" {
 		return []RaidWishlistInterest{}, nil
@@ -157,10 +158,10 @@ func (r *Repo) BulkByItemForRaid(ctx context.Context, raidID int64, itemID strin
 		ColumnExpr("COALESCE(p.name, p.username) AS player_name").
 		Join("JOIN characters c ON c.id = cw.character_id").
 		Join("JOIN players p ON p.id = cw.player_id").
-		Join("LEFT JOIN raid_attendance a ON a.raid_id = ? AND a.character_id = cw.character_id", raidID).
+		Join("JOIN raid_attendance a ON a.raid_id = ? AND a.character_id = cw.character_id", raidID).
 		Where("cw.item_id = ?", itemID).
 		Order("character_name ASC").
-		Scan(ctx)
+		Scan(ctx, &rows)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return []RaidWishlistInterest{}, nil
@@ -170,7 +171,8 @@ func (r *Repo) BulkByItemForRaid(ctx context.Context, raidID int64, itemID strin
 	return rows, nil
 }
 
-// BulkByItemsForRaid returns all interests for a raid (grouped by item_id on read).
+// BulkByItemsForRaid returns all wishes of a raid's roster characters, ordered
+// by item (FR-19.4).
 func (r *Repo) BulkByItemsForRaid(ctx context.Context, raidID int64) ([]RaidWishlistInterest, error) {
 	if raidID <= 0 {
 		return []RaidWishlistInterest{}, nil
@@ -184,9 +186,9 @@ func (r *Repo) BulkByItemsForRaid(ctx context.Context, raidID int64) ([]RaidWish
 		ColumnExpr("COALESCE(p.name, p.username) AS player_name").
 		Join("JOIN characters c ON c.id = cw.character_id").
 		Join("JOIN players p ON p.id = cw.player_id").
-		Join("LEFT JOIN raid_attendance a ON a.raid_id = ? AND a.character_id = cw.character_id", raidID).
+		Join("JOIN raid_attendance a ON a.raid_id = ? AND a.character_id = cw.character_id", raidID).
 		OrderExpr("cw.item_id ASC, character_name ASC").
-		Scan(ctx)
+		Scan(ctx, &rows)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return []RaidWishlistInterest{}, nil

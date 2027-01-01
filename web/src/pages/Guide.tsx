@@ -245,7 +245,7 @@ export function GuidePage({ chapter }: { chapter?: string }) {
     </Section>
 
     <Section id="ep" audience="mitglieder" title="EP, Item-Locks, Konto und Umfragen">
-      <p>Dein Profil öffnest du mit einem Klick auf deinen Namen oben rechts. Dort gibt es die Reiter <strong>EP</strong>, <strong>Loot</strong>, <strong>Charaktere</strong>, <strong>Item-Locks</strong> und <strong>Konto</strong>.</p>
+      <p>Dein Profil öffnest du mit einem Klick auf deinen Namen oben rechts. Dort gibt es die Reiter <strong>EP</strong>, <strong>Loot</strong>, <strong>Charaktere</strong>, <strong>Item-Locks</strong> und <strong>Konto</strong>. Im Reiter „Charaktere“ steht zuerst die Liste; „Charakter hinzufügen“, „Charakter beanspruchen“ und die Admin-Verwaltung sind darunter einklappbar.</p>
       <h3>EP (Enhance Points)</h3>
       <ul>
         <li>Wird ein Raid archiviert, bekommt jeder Teilnehmer <strong>ohne Main-Spec-Item EP</strong>, meist +10. Wie viele, legt die Raidserie fest; manche Raids geben keine EP.</li>
@@ -390,7 +390,7 @@ export function GuidePage({ chapter }: { chapter?: string }) {
         </table>
       </div>
       <Shot name="37-loot" caption="Loot erfassen" />
-      <p><strong>Schneller mit dem Addon:</strong> In RaidLedger auf <strong>EXPORT</strong> klicken, den Text unter <em>Loot aus Addon importieren</em> einfügen, <strong>Vorschau</strong>, jede Zeile prüfen und übernehmen. Download und alle Funktionen stehen unter <Link to="/addons/raidledger">Addons → RaidLedger</Link>.</p>
+      <p><strong>Schneller mit dem Addon:</strong> In RaidLedger auf <strong>EXPORT</strong> klicken, den Text unter <em>Loot aus Addon importieren</em> einfügen, <strong>Vorschau</strong>, jede Zeile prüfen und übernehmen. Das geht auch nachträglich in einem abgeschlossenen oder archivierten Raid; im Archiv brauchst du eine Begründung, und wer Main-Spec-Loot bekommt, verliert die EP des Raidabschlusses automatisch wieder. Download und alle Funktionen stehen unter <Link to="/addons/raidledger">Addons → RaidLedger</Link>.</p>
       <Shot name="37b-addon-loot" caption="Addon-Loot: Schwierigkeit einmal pro Boss wählen und gemeinsam übernehmen" />
       <h3>Bosskills</h3>
       <p>Im Reiter <strong>Loot</strong> steht über der Beute ohne Empfänger der Kasten <strong>Bosskills</strong> mit jedem getöteten Boss und seiner Schwierigkeit. Alle Angemeldeten sehen ihn. Wurde nichts erfasst, steht dort, dass keine Kills erfasst sind. Die Raidleitung öffnet <strong>Kill eintragen</strong>, wählt Boss und Schwierigkeit, ändert die Schwierigkeit in der Liste oder entfernt einen Kill; solange es für den Boss noch Beute gibt, geht das nicht. Im archivierten Raid ist ein Grund nötig. Auf der Übersicht sind die getöteten Bosse des nächsten Raids hervorgehoben.</p>
@@ -424,7 +424,7 @@ export function GuidePage({ chapter }: { chapter?: string }) {
       <p>Ein alter Registrierungscode ist nicht wiederherstellbar. Unter „Details“ prüfst du Status und Gültigkeit. Stelle bei Verlust einen neuen Code aus, kopiere ihn zur Weitergabe und widerrufe den alten Code.</p>
       <Shot name="53-registrierung" caption="Verlauf: welcher Code welchem Spieler zugeordnet wurde" />
       <h3>Wer hat schon ein Konto?</h3>
-      <p>Für Support öffnest du im Spielerprofil den Reiter <strong>Konto</strong> und wählst <strong>Als Spieler ansehen</strong>. Der Balken zeigt das Zielkonto. Erst mit <strong>Als Spieler handeln</strong> kannst du Anmeldungen, Absagen, Wunschliste, Item-Locks oder die eigenen Charakterspecs bearbeiten. Abstimmungen, Kontosicherheit und Verwaltungsaktionen sind gesperrt. Mit <strong>Zurück zum Admin</strong> beendest du die Ansicht.</p>
+      <p>Für Support öffnest du im Spielerprofil den Reiter <strong>Konto</strong> und wählst <strong>Als Spieler ansehen</strong>. Der Balken zeigt das Zielkonto. Erst mit <strong>Als Spieler handeln</strong> kannst du Anmeldungen, Absagen, Wunschliste, Item-Locks oder die eigenen Charakterspecs und den GearScore bearbeiten. Abstimmungen, Kontosicherheit und Verwaltungsaktionen sind gesperrt. Mit <strong>Zurück zum Admin</strong> beendest du die Ansicht.</p>
       <p>Unter <strong>Spieler</strong> sehen Admins zu jedem Spieler seine <strong>Charaktere</strong>, das <strong>Konto</strong> und die <strong>Rolle</strong>. Oben steht, wie viele Spieler schon ein Konto haben. Wurde ein Charakter versehentlich dem falschen Spieler zugeordnet, öffne beim bisherigen Spieler den Reiter „Charaktere“, klicke beim Charakter auf <strong>Verschieben</strong> und wähle den richtigen Spieler. Die Raid-Aufstellungen zeigen danach den richtigen Spieler; Loot und EP bleiben unverändert.</p>
       <Shot name="52b-charakter-verschieben" caption="Charakter dem richtigen Spieler zuordnen" />
       <ul>

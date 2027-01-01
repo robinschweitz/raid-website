@@ -1,4 +1,4 @@
-# ADR 131 — Addon loot import on completed and archived raids
+# ADR 133 — Addon loot import on completed and archived raids
 
 - Status: accepted
 - Date: 2026-12-17

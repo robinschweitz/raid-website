@@ -30,13 +30,16 @@ const fieldLabels: Record<string, string> = {
   security_key: 'Sicherheitsschlüssel', purpose: 'Zweck', locked_at: 'Gesperrt am', used_at: 'Verwendet am',
   expired_at: 'Abgelaufen am', sent_at: 'Versendet am', revoked_at: 'Widerrufen am', expires_at: 'Gültig bis',
   difficulty: 'Schwierigkeit', removed_at: 'Entfernt am', remove_reason: 'Grund für Entfernung',
+  candidate_spec: 'Ersatz-Spezialisierung', candidate_role: 'Ersatzrolle', target_character_name: 'Bisheriger Charakter', candidate_character_name: 'Ersatzcharakter',
+  requested_at: 'Angefragt am', responded_at: 'Geantwortet am',
+  decision_note: 'Entscheidungsnotiz', created_by_player_id: 'Erstellt von', decision_by_player_id: 'Entschieden von',
 }
 
 const hiddenFields = new Set([
   'id', 'player_id', 'character_id', 'awarded_to_player_id', 'awarded_to_character_id', 'awarded_by_player_id',
   'raid_id', 'created_at', 'updated_at', 'name_changed_at', 'external_source', 'external_profile_id',
   'external_profile_url', 'catalog_boss_id', 'item_id', 'item_lock_id', 'request_id', 'source',
-  'series_id', 'previous_raid_id', 'raid_leader_id', 'catalog_instance_id', 'created_by', 'created_by_player_id',
+  'series_id', 'previous_raid_id', 'raid_leader_id', 'catalog_instance_id', 'created_by', 'created_by_player_id', 'target_player_id', 'candidate_player_id', 'target_character_id', 'candidate_character_id',
   'used_by_player_id', 'used_by_username', 'removed_by_player_id', 'guild_rank_id', 'actor_id', 'options', 'requester_player_id',
 ])
 
@@ -121,6 +124,9 @@ function actionLabel(entry: AuditLogEntry, before: AuditSnapshot): string {
     create_linked_character: 'Charakter angelegt', link_rising_gods_profile: 'Rising-Gods-Profil verknüpft',
     merge_duplicate_source: 'Duplikat zusammengeführt', merge_duplicate_target: 'Duplikat übernommen',
     reload_rising_gods_profile: 'Rising-Gods-Profil aktualisiert', rename: 'Umbenannt', transfer_owner: 'Spielerzuordnung geändert', character_owner_transfer: 'Spielerzuordnung geändert', remove: 'Aus dem Raid entfernt', save: 'Gespeichert',
+    request_created: 'Ersatz angefragt', candidate_accepted: 'Ersatz angenommen', candidate_declined: 'Ersatz abgelehnt', response_timeout: 'Antwortfrist abgelaufen',
+    lead_cancelled: 'Ersatzanfrage beendet', next_candidate_selected: 'Nächsten Ersatz ausgewählt', next_candidate_requested: 'Nächsten Ersatz angefragt',
+    lead_manual_assignment: 'Ersatzanfrage durch manuelle Übernahme beendet', replacement_bench_removed: 'Ersatzbankplatz entfernt',
     submit: 'Angemeldet', update: 'Aktualisiert', update_progress: 'Splitterstand geändert', complete: 'Schattengram abgeschlossen', move: 'Reihenfolge geändert', withdraw: 'Zurückgezogen', restore: 'Rücknahme rückgängig gemacht', claim_character: 'Charakter übernommen',
   }
   return labels[entry.action] ?? entry.action.replace(/_/g, ' ')
@@ -151,6 +157,7 @@ function entityDescription(entry: AuditLogEntry, before: AuditSnapshot, after: A
     case 'registration_request': return `Registrierungsanfrage: ${name || `#${entry.entity_id}`}`
     case 'registration_code': return `Registrierungscode #${entry.entity_id}`
     case 'raid_signup': return `Raid-Anmeldung für Raid #${entry.entity_id}`
+    case 'replacement_request': return `Ersatzanfrage: ${textValue(snapshot, 'target_character_name') || 'Raidplatz'} → ${textValue(snapshot, 'candidate_character_name') || 'Kandidat'}${raid}`
     case 'raid_recruitment_template': return 'Raid-Gesuchtext'
     case 'unclaimed_loot': return `Beute ohne Empfänger: ${textValue(snapshot, 'item_name') || 'Unbekannter Gegenstand'}${raid}`
     case 'raid_boss_kill': return `Bosskill: ${textValue(snapshot, 'boss') || 'Unbekannter Boss'}${raid}`
@@ -163,6 +170,10 @@ function entityDescription(entry: AuditLogEntry, before: AuditSnapshot, after: A
 
 function entityTarget(entry: AuditLogEntry, before: AuditSnapshot, after: AuditSnapshot): string | null {
   if (entry.entity_type === 'character') return `/characters/${entry.entity_id}`
+  if (entry.entity_type === 'replacement_request') {
+    const raidID = (after ?? before)?.raid_id
+    return typeof raidID === 'number' ? `/raids/${raidID}` : null
+  }
   if (entry.entity_type === 'player') return `/players/${entry.entity_id}`
   if (entry.entity_type === 'raid' || entry.entity_type === 'raid_signup') return `/raids/${entry.entity_id}`
   if (entry.entity_type === 'wishlist_item') {

@@ -59,6 +59,13 @@ func (r *Repo) deleteQuickAddRequests(ctx context.Context, attendanceID int64) e
 	return err
 }
 
+// repointQuickAddRequests preserves the idempotency receipts when a bench row is
+// consumed by a replacement. A retry resolves to the final roster seat.
+func (r *Repo) repointQuickAddRequests(ctx context.Context, sourceAttendanceID, targetAttendanceID int64) error {
+	_, err := r.db.ExecContext(ctx, "UPDATE raid_quick_add_requests SET attendance_id = ? WHERE attendance_id = ?", targetAttendanceID, sourceAttendanceID)
+	return err
+}
+
 func (r *Repo) InTransaction(ctx context.Context, fn func(*Repo) error) error {
 	if _, isBound := r.db.(bun.Tx); isBound {
 		if err := r.loot.ReserveWriter(ctx); err != nil {

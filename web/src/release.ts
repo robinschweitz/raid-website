@@ -1,4 +1,4 @@
-export const appVersion = '1.0.105'
+export const appVersion = '1.0.108'
 
 export const changelog = [
   {
@@ -7,6 +7,23 @@ export const changelog = [
     changes: [
       'Der Loot-Export aus RaidLedger lässt sich jetzt auch in einen abgeschlossenen oder schon archivierten Raid importieren. Bei archivierten Raids ist eine Begründung nötig.',
       'Wer dabei Main-Spec-Loot bekommt, verliert die EP des Raidabschlusses wieder; die Korrektur wird automatisch gebucht. Reichen die EP nicht, zeigt die Seite vorher eine Warnung.',
+    ],
+  },
+  {
+    version: '1.0.106',
+    title: 'Anleitung für Nachrichten auf Handy und PC',
+    changes: [
+      'Die Anleitung hat ein neues Kapitel „Nachrichten aufs Handy und am PC“ mit Bildern für Android, iPhone und PC.',
+      'Im Konto führt bei „Benachrichtigungen“ ein Link direkt dorthin, auf dem iPhone auch im Hinweis zum Startbildschirm.',
+    ],
+  },
+  {
+    version: '1.0.105',
+    title: 'Ersatz suchen und anfragen',
+    changes: [
+      'Unter der Aufstellung findet das Raidteam mit „Ersatz suchen“ passende Spieler für einen frei werdenden Platz und fragt sie direkt an.',
+      'Hat jemand abgesagt, führt „Ersatz finden“ direkt am Spieler zur Suche für diesen Platz. Auf die Ersatzbank kommt er weiterhin über den Stift.',
+      'Wer angefragt wird, sieht das oben auf der Website und hat 15 Minuten zum Annehmen oder Ablehnen. Mitglieder mit aktivierten Benachrichtigungen bekommen zusätzlich eine Nachricht.',
     ],
   },
   {

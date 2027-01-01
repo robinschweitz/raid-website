@@ -31,6 +31,7 @@ import (
 	"raid-website/internal/raidsignup"
 	"raid-website/internal/recruitment"
 	"raid-website/internal/registration"
+	"raid-website/internal/replacement"
 	"raid-website/internal/roster"
 	"raid-website/internal/shadowmourne"
 	"raid-website/internal/statistics"
@@ -105,30 +106,31 @@ func New(db *bun.DB, opts Options) (http.Handler, error) {
 	}
 	corrections := raidcorrection.NewService(raidcorrection.NewRepo(db)).WithExternalClient(registrationFeed)
 	api := v1.NewAPI(v1.Deps{
-		DB:                db,
-		Auth:              authSvc,
-		CookieSecure:      opts.CookieSecure,
-		TrustProxyHeaders: opts.TrustProxyHeaders,
-		PublicOrigin:      opts.PublicOrigin,
-		Players:           players,
-		Characters:        chars,
-		Raids:             raids,
-		RaidSeries:        raidseries.NewRepo(db),
-		Attendance:        att,
-		Loot:              loot.NewService(lootRepo),
-		LootRepo:          lootRepo,
-		Points:            points,
-		Polls:             polls,
-		Roster:            rosterRepo,
-		Audit:             audits,
-		Completion:        raidcompletion.NewService(raidcompletion.NewRepo(db)),
-		Corrections:       corrections,
-		Signups:           raidsignup.NewService(raidsignup.NewRepo(db)),
-		Recruitment:       recruitment.NewService(db),
-		Shadowmourne:      shadowmourne.NewService(shadowmourne.NewRepo(db), chars),
-		Registration:      registrationSvc,
-		AccountMerge:      accountmerge.NewService(accountmerge.NewRepo(db)),
-		Push:              pushSvc,
+		DB:                  db,
+		Auth:                authSvc,
+		CookieSecure:        opts.CookieSecure,
+		TrustProxyHeaders:   opts.TrustProxyHeaders,
+		PublicOrigin:        opts.PublicOrigin,
+		Players:             players,
+		Characters:          chars,
+		Raids:               raids,
+		RaidSeries:          raidseries.NewRepo(db),
+		Attendance:          att,
+		Loot:                loot.NewService(lootRepo),
+		LootRepo:            lootRepo,
+		Points:              points,
+		Polls:               polls,
+		Roster:              rosterRepo,
+		Audit:               audits,
+		Completion:          raidcompletion.NewService(raidcompletion.NewRepo(db)),
+		Corrections:         corrections,
+		Signups:             raidsignup.NewService(raidsignup.NewRepo(db)),
+		Recruitment:         recruitment.NewService(db),
+		Shadowmourne:        shadowmourne.NewService(shadowmourne.NewRepo(db), chars),
+		Registration:        registrationSvc,
+		AccountMerge:        accountmerge.NewService(accountmerge.NewRepo(db)),
+		Push:                pushSvc,
+		ReplacementRequests: replacement.NewRequestService(db),
 	})
 
 	mux := http.NewServeMux()

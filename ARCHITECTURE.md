@@ -167,6 +167,7 @@ and similar notes say which specified parts the code does not have yet. All rows
 | `raid` | Raids, schedule, cancel, current raid | Name from template, status transitions for cancel | raids | FR-10.1–10.5, FR-11.1 | SUPPORTED |
 | `raidsignup` | Signup availability, choices, acceptance, absences | Deadline, ownership, one accepted character | signups, absences | FR-12 | SUPPORTED |
 | `attendance` | Roster rows with per-raid snapshots | Snapshot completeness | raid attendance | FR-13.2–13.4 | SUPPORTED |
+| `replacement` | Replacement candidates for a roster seat, replacement requests, seat transfer | Per-raid permission, 15-minute answer window, candidate checks at every write, one open request per seat | replacement requests | FR-13.15–13.21 | SUPPORTED |
 | `raidcorrection` | Roster and loot writes, corrections, withdrawal, quick-add, manual unclaimed loot with its kill | Raid-state rules, archived reason, EP eligibility delta, retry receipts | quick-add receipts (coordinator otherwise) | FR-13, FR-14.8–14.10, FR-16.5–16.6, FR-29.5 | SUPPORTED |
 | `loot` | Loot awards, methods, enhanced cost, lock auto-award, token derivation | Roster recipient, request-ID idempotency, cost formula | loot awards | FR-14, FR-18 | SUPPORTED |
 | `unclaimedloot` | Items that went to nobody | No player effect | unclaimed loot | FR-15 | SUPPORTED |
@@ -203,6 +204,11 @@ and similar notes say which specified parts the code does not have yet. All rows
 5. **Addon exchange.** Website → invite text → person pastes it into RaidLedger. RaidLedger →
    roster or loot text → person pastes it into the website → preview (no writes) → apply through
    the ordinary roster and loot paths (FR-20). Wishlist: website → WL2 text → RaidWishlist.
+
+6. **Find a replacement.** Staff → read-only candidate search for one seat → request to one
+   candidate (push after the answer) → the candidate accepts in the inbox → `replacement` checks
+   the candidate again and moves the seat through `raidcorrection`, all in one transaction. After
+   15 minutes without an answer staff ask somebody else or end the request (FR-13.15–13.21).
 
 ### Trust boundaries
 
@@ -333,7 +339,7 @@ None open. The owner resolved AQ-1 to AQ-8 on 2026-10-22; the answers are in the
 - **AQ-7** Visitor search counter in memory.
 - **AQ-8** `go mod tidy`, delete `internal/logger` (DR-11, DR-12).
 
-The loot import also accepts completed raids, archived or not (ADR 131): `POST /api/v1/raids/{id}/addon-loot-import` takes `reason` (required when archived) and `confirm_ep_shortfall`; `raidcorrection.WithShortfallCollector` gathers the limited EP corrections of all lines, and without confirmation the import rolls back with `409 ep_shortfall`. The preview reports `is_completed` and `is_archived`.
+The loot import also accepts completed raids, archived or not (ADR 133): `POST /api/v1/raids/{id}/addon-loot-import` takes `reason` (required when archived) and `confirm_ep_shortfall`; `raidcorrection.WithShortfallCollector` gathers the limited EP corrections of all lines, and without confirmation the import rolls back with `409 ep_shortfall`. The preview reports `is_completed` and `is_archived`.
 
 Addon loot imports (#96) reserve the SQLite writer before a fresh preview/kill read. The addon coordinator binds every repository and both loot services to the same transaction, so selected awards, unclaimed entries, kills, lock changes, EP and audit writes commit together or roll back together.
 
@@ -359,3 +365,9 @@ Addon loot imports (#96) reserve the SQLite writer before a fresh preview/kill r
 - The `raidpermission` package owns `raid_permission_policies` (account ceiling and scope), `raid_substitutes` (one-occurrence delegation) and `series_permission_rules` (per-series allow and deny masks). All three store a bit mask of individual actions (`raidpermission.Actions`); migration 093 widened the columns and expanded the former four groups.
 - `RequireRole(RAIDASSISTENT)` calls `checkRaidAction` for non-Admins: the registered route pattern selects one action from `raidOperations`, and `Repo.Effective` resolves account policy, scope, series rule and substitution for the raid. Unmapped staff routes are denied.
 - Admin endpoints: `GET /api/v1/raid-permissions`, `GET`/`PUT /api/v1/players/{id}/raid-permissions`, `GET /api/v1/players/{id}/raid-permissions/overview`, `GET /api/v1/raid-series/{id}/permissions`, `PUT /api/v1/raid-series/{id}/permissions/{playerID}`; raid staff read `GET /api/v1/raids/{id}/permissions`, assigned leaders write `PUT /api/v1/raids/{id}/substitutes/{playerID}`.
+
+### Replacement search and requests (ADR 128, 129, 131)
+- The `replacement` package owns `replacement_requests` (migration 094; a partial unique index allows one open request per seat). `SearchCandidates` reads; `Create`, `Respond`, `Decide`, and `AssignManual` each run in one transaction and change the roster only through `raidcorrection`.
+- Staff endpoints under `/api/v1/raids/{id}/attendance`, all with the action `AddAttendance`: `GET /replacement-candidates` (`target_attendance_id`, `role`, optional `class`, `spec`, `min_gear_score`, `q` for the directory), `GET`/`POST /replacement-requests`, `POST /replacement-requests/{requestID}/decision` (`CANCEL` or `NEXT`), `POST /replacement-manual`.
+- Player endpoints: `GET /api/v1/replacement-requests/mine` and `POST /api/v1/replacement-requests/{requestID}/respond` (`ACCEPT` or `DECLINE`), bound to the invited player.
+- Expiry is evaluated on each request (no background job); reads show it without storing it. The web client polls only in a visible tab.

@@ -1,8 +1,99 @@
-export const appVersion = '1.0.93'
+export const appVersion = '1.0.106'
 
 export const changelog = [
   {
     version: appVersion,
+    title: 'Anleitung für Nachrichten auf Handy und PC',
+    changes: [
+      'Die Anleitung hat ein neues Kapitel „Nachrichten aufs Handy und am PC“ mit Bildern für Android, iPhone und PC.',
+      'Im Konto führt bei „Benachrichtigungen“ ein Link direkt dorthin, auf dem iPhone auch im Hinweis zum Startbildschirm.',
+    ],
+  },
+  {
+    version: '1.0.105',
+    title: 'Ersatz suchen und anfragen',
+    changes: [
+      'Unter der Aufstellung findet das Raidteam mit „Ersatz suchen“ passende Spieler für einen frei werdenden Platz und fragt sie direkt an.',
+      'Hat jemand abgesagt, führt „Ersatz finden“ direkt am Spieler zur Suche für diesen Platz. Auf die Ersatzbank kommt er weiterhin über den Stift.',
+      'Wer angefragt wird, sieht das oben auf der Website und hat 15 Minuten zum Annehmen oder Ablehnen. Mitglieder mit aktivierten Benachrichtigungen bekommen zusätzlich eine Nachricht.',
+    ],
+  },
+  {
+    version: '1.0.104',
+    title: 'Berechtigungen zentral und einzeln verwalten',
+    changes: [
+      'Unter Administration → Berechtigungen vergleichen und bearbeiten Admins die Kontorechte des Raidteams. „Nach Raid“ zeigt die wirksamen Rechte und Vertretungen für einen Termin.',
+      'Unter „Nach Serie“ ändern Admins die Leitung einer Raidserie und können einzelne Aufgaben gezielt für eine Person erlauben oder sperren, für alle Termine dieser Serie.',
+      'Raidaufgaben lassen sich einzeln vergeben, etwa Loot eintragen, aber nicht zurückziehen. Bestehende Rechte bleiben dabei genau so, wie sie waren.',
+    ],
+  },
+  {
+    version: '1.0.103',
+    title: 'Klarere Meldung bei veralteten Rising-Gods-Profilen',
+    changes: [
+      'Zeigt die Profilseite eines Charakters bei Rising-Gods noch nicht Stufe 80, obwohl die Suche ihn schon als Stufe 80 listet, sagt die Seite das jetzt ausdrücklich.',
+      'Die Seite stößt die Aktualisierung des Profils bei Rising-Gods dann selbst an. Nach ein bis zwei Minuten einfach erneut versuchen.',
+      'Ist Rising-Gods beim Anlegen eines Charakters aus dem Raid nicht erreichbar, steht das jetzt so in der Meldung statt „Bitte einen aktiven Rising-Gods-Charakter auswählen“.',
+    ],
+  },
+  {
+    version: '1.0.102',
+    title: 'RaidLedger 2.12.0',
+    changes: [
+      'Neue RaidLedger-Version zum Herunterladen unter „Addons“. Danke an Michi (WEM1), der diese Version gebaut hat!',
+      'Namensfelder haben eine Auswahlliste der Gruppe (▼) und einen Knopf für den ganzen Raid nach Gruppen; tippen geht weiter.',
+      'Neues Fenster BEUTEREGELN: Der Sammler bekommt auf Wunsch alle Beute per Plündermeister, Schattenfrostsplitter und Säureblut gehen an feste Spieler. BEUTE zeigt oben, wer was nach Regel bekommt, und IM RAID ANSAGEN sagt es dem Raid. NEUER RAID setzt die Regeln zurück.',
+      'HANDELN (n) in VERGABEN und /ledger trade öffnen den Handel mit dem Gewinner und legen alles hinein, was du für ihn hältst. VERGABEN zeigt mit Haken oder Sanduhr, ob der Gewinner sein Item schon hat.',
+      'WÜRFELART unter EINSTELLUNGEN: normal, Enhanced (Standard) oder Fokus mit /rnd 101-200, zwei Fokuswürfe pro Raid.',
+      'Beute aus Truhen und von Trash-Leichen bekommt ihren Boss über eine Lootliste aller WotLK-Raids. Das Fenster startet nach dem Einloggen geschlossen.',
+    ],
+  },
+  {
+    version: '1.0.101',
+    title: 'Loot im Archiv einfacher korrigieren',
+    changes: [
+      'Bei einer Loot-Korrektur lässt sich jetzt nur der Empfänger ändern, ohne Boss und Item neu zu wählen, auch bei alten Raids.',
+      'Zurückgezogener Loot steht unter der Lootliste und lässt sich mit „Rückgängig“ wiederherstellen. EP werden dabei nach den üblichen Regeln ausgeglichen.',
+      'Abgeschlossene Raids ohne Raidinstanz können Instanz und Größe nachträglich bekommen, damit sich dort Loot nachtragen lässt.',
+    ],
+  },
+  {
+    version: '1.0.100',
+    title: 'Aktive Lootvergaben im Raid',
+    changes: ['Die Lootliste zeigt und zählt pro Boss nur aktive Vergaben. Zurückgezogene Vergaben bleiben im Protokoll erhalten.'],
+  },
+  {
+    version: '1.0.99',
+    title: 'EP-Einstellung der Serie gilt auch für geplante Raids',
+    changes: ['Änderst du bei einer Raidserie den EP-Topf oder die EP, übernehmen jetzt auch die schon geplanten und offenen Raids der Serie die neue Einstellung. Nur Raids, in denen schon EP gebucht oder Locks gesetzt sind, behalten die alte; die Seite nennt sie dir.'],
+  },
+  {
+    version: '1.0.98',
+    title: 'Spieleransicht für Admins',
+    changes: ['Admins können ein Spielerkonto lesend ansehen und für Spieleraktionen ausdrücklich in die Stellvertretung wechseln. Der Balken zeigt jederzeit, für wen sie handeln.'],
+  },
+  {
+    version: '1.0.97',
+    title: 'GearScore bei zwei Zweihandwaffen korrigiert',
+    changes: ['Beim Neuladen eines Profils zählt der GearScore zwei gleichzeitig getragene Zweihandwaffen mit der korrekten Gewichtung.'],
+  },
+  {
+    version: '1.0.96',
+    title: 'Berechtigungen pro Raid und Vertretungen',
+    changes: ['Unter Planung & Details siehst du die Berechtigungen für den Termin. Admins begrenzen Aufgaben und Zuständigkeit. Raidleiter können aktive Raidassistenten oder Raidleiter für einen einzelnen eigenen Termin als Vertretung einteilen.'],
+  },
+  {
+    version: '1.0.95',
+    title: 'Private Hinweise bei Raidanmeldungen',
+    changes: ['Die Notiz zu „Abgesagt“ oder „Unsicher“ sehen nur Raidassistenten, Raidleiter und Admins.'],
+  },
+  {
+    version: '1.0.94',
+    title: 'Raidanmeldungen direkt absagen',
+    changes: ['Die Raidleitung kann einem Spieler direkt in der Anmeldeliste neben „In Aufstellung übernehmen“ absagen.'],
+  },
+  {
+    version: '1.0.93',
     title: 'BiS-Gear-Manager mit 3D-Anprobe',
     changes: ['Im Gear-Manager wählst du einen deiner Charaktere, probierst Ausrüstung in 3D an und kannst Items auf seine Wunschliste setzen oder wieder entfernen. Dein Sammelfortschritt bleibt in diesem Browser.'],
   },

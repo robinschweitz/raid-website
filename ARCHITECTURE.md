@@ -77,7 +77,8 @@ the owner made on 2026-10-22 and that the code does not follow yet are marked
   actor on the request context; route guards `RequireAuth` and `RequireRole(role)` enforce the
   role matrix (FR-1.*); domain services re-check ownership where a rule depends on it (for
   example own locks, own wishlist).
-- **In-process state.** The Rising-Gods search cache, request coalescing, and the visitor
+- **In-process state.** The Rising-Gods search cache, request coalescing, the resync limits
+  (FR-7.7, SC-027), and the visitor
   search counter (FR-7.6, per client address, reset on restart) are in memory (Owner 2026-10-22, AQ-7).
   Login attempts, sessions, and MFA challenges are in the database. The design therefore
   assumes exactly one application process (DR-9).
@@ -129,6 +130,10 @@ the owner made on 2026-10-22 and that the code does not follow yet are marked
   `POST /api/v1/raids/{id}/uncancel` (RAIDASSISTENT and higher) restores the status before the
   cancellation from the `cancel` audit entry (ADR 115).
   Loot DTOs carry `award_method`, never a client-set `is_main_spec`.
+  `GET /api/v1/raids/{id}/loot/withdrawn` and `POST /api/v1/raids/{id}/loot/{recordID}/restore`
+  (RAIDASSISTENT and higher, loot permission of the raid) list and take back withdrawals through
+  `raidcorrection.RestoreLoot` (ADR 126). `PATCH /api/v1/raids/{id}` takes a `reason`, required
+  when an archived, completed raid gets its catalog association.
   `POST /api/v1/characters/claim` (signed-in) gives a free character to a MEMBER or higher at once
   and otherwise creates a claim request, with `owned_by_other` set when another player holds the character (FR-4.6, ADR 116); `registration.Service.ClaimCharacter`
   decides inside one transaction. Admin request lists carry the claimant as `requester`.
@@ -162,6 +167,7 @@ and similar notes say which specified parts the code does not have yet. All rows
 | `raid` | Raids, schedule, cancel, current raid | Name from template, status transitions for cancel | raids | FR-10.1–10.5, FR-11.1 | SUPPORTED |
 | `raidsignup` | Signup availability, choices, acceptance, absences | Deadline, ownership, one accepted character | signups, absences | FR-12 | SUPPORTED |
 | `attendance` | Roster rows with per-raid snapshots | Snapshot completeness | raid attendance | FR-13.2–13.4 | SUPPORTED |
+| `replacement` | Replacement candidates for a roster seat, replacement requests, seat transfer | Per-raid permission, 15-minute answer window, candidate checks at every write, one open request per seat | replacement requests | FR-13.15–13.21 | SUPPORTED |
 | `raidcorrection` | Roster and loot writes, corrections, withdrawal, quick-add, manual unclaimed loot with its kill | Raid-state rules, archived reason, EP eligibility delta, retry receipts | quick-add receipts (coordinator otherwise) | FR-13, FR-14.8–14.10, FR-16.5–16.6, FR-29.5 | SUPPORTED |
 | `loot` | Loot awards, methods, enhanced cost, lock auto-award, token derivation | Roster recipient, request-ID idempotency, cost formula | loot awards | FR-14, FR-18 | SUPPORTED |
 | `unclaimedloot` | Items that went to nobody | No player effect | unclaimed loot | FR-15 | SUPPORTED |
@@ -198,6 +204,11 @@ and similar notes say which specified parts the code does not have yet. All rows
 5. **Addon exchange.** Website → invite text → person pastes it into RaidLedger. RaidLedger →
    roster or loot text → person pastes it into the website → preview (no writes) → apply through
    the ordinary roster and loot paths (FR-20). Wishlist: website → WL2 text → RaidWishlist.
+
+6. **Find a replacement.** Staff → read-only candidate search for one seat → request to one
+   candidate (push after the answer) → the candidate accepts in the inbox → `replacement` checks
+   the candidate again and moves the seat through `raidcorrection`, all in one transaction. After
+   15 minutes without an answer staff ask somebody else or end the request (FR-13.15–13.21).
 
 ### Trust boundaries
 
@@ -332,7 +343,7 @@ Addon loot imports (#96) reserve the SQLite writer before a fresh preview/kill r
 
 ### EP pools and award per series (ADR 113)
 - The `enhancepoints` package owns `ep_pools` (ID, unique name). `enhance_point_transactions.pool_id` and `item_locks.pool_id` name the pool of every row; balances are summed per pool (`Repo.Balance(player, pool)`). Migration 089 creates pool 1 "ICC" and gives it every earlier row.
-- `raid_series.ep_pool_id` / `ep_award` (owned by `raidseries`) and `raids.ep_pool_id` / `ep_award` (owned by `raid`) default to pool 1 and 10; NULL means no pool. Ordinary `Create`/`Update` calls exclude these columns, so only `raidseries.Repo.SetEP` and `raid.Repo.SetEP`/`CopySeriesEP` write them. A raid copies them wherever it is created from a series (create, plan ahead, successor) and when `PATCH /api/v1/raids/{id}` sets a series; `enhancepoints.Repo.RaidHasEP` makes that PATCH answer `409 raid_ep_locked` when it would change the pool of a raid with EP rows or locks.
+- `raid_series.ep_pool_id` / `ep_award` (owned by `raidseries`) and `raids.ep_pool_id` / `ep_award` (owned by `raid`) default to pool 1 and 10; NULL means no pool. Ordinary `Create`/`Update` calls exclude these columns, so only `raidseries.Repo.SetEP` and `raid.Repo.SetEP`/`CopySeriesEP` write them. A raid copies them wherever it is created from a series (create, plan ahead, successor) and when `PATCH /api/v1/raids/{id}` sets a series. Saving a series runs through `raid.Service.ConfigureSeries`, which calls `raidseries.ConfigureIn` and, when pool or award changed, copies them to the series' planned or open, unarchived raids without EP rows or locks in the same transaction (audit action `series_ep`); the series answer lists the raids that kept their values as `ep_unchanged_raids` (ADR 125); `enhancepoints.Repo.RaidHasEP` makes that PATCH answer `409 raid_ep_locked` when it would change the pool of a raid with EP rows or locks.
 - `raidcompletion` awards `raids.ep_award` in the raid's pool; `raidcorrection` uses the same award for eligibility changes; `loot.ReconcileEnhanced` and lock creation read `enhancepoints.Repo.RaidEP` and answer `409 raid_has_no_ep_pool` without a pool.
 - Endpoints: `GET /api/v1/ep-pools` (public, `{id, name}` only), `POST /api/v1/ep-pools` and `PATCH /api/v1/ep-pools/{id}` (ADMIN, audited as `ep_pool`). `GET /api/v1/points`, `GET /api/v1/players/{id}/points`, and the WL2 export take an optional `pool_id` query; without it the first pool is used. The series API carries `ep_pool_id` (0 = no pool) and `ep_award`.
 
@@ -347,3 +358,14 @@ Addon loot imports (#96) reserve the SQLite writer before a fresh preview/kill r
 - `raid_news` stores publication status and text; `raid_news_acknowledgements` stores per-player confirmation.
 - v1 endpoints read published posts and require raid-assistant role for management; signed-in actors acknowledge published important posts.
 - Dashboard loads news independently of raid data.
+
+### Raid staff permissions (ADR 122, 124, 130)
+- The `raidpermission` package owns `raid_permission_policies` (account ceiling and scope), `raid_substitutes` (one-occurrence delegation) and `series_permission_rules` (per-series allow and deny masks). All three store a bit mask of individual actions (`raidpermission.Actions`); migration 093 widened the columns and expanded the former four groups.
+- `RequireRole(RAIDASSISTENT)` calls `checkRaidAction` for non-Admins: the registered route pattern selects one action from `raidOperations`, and `Repo.Effective` resolves account policy, scope, series rule and substitution for the raid. Unmapped staff routes are denied.
+- Admin endpoints: `GET /api/v1/raid-permissions`, `GET`/`PUT /api/v1/players/{id}/raid-permissions`, `GET /api/v1/players/{id}/raid-permissions/overview`, `GET /api/v1/raid-series/{id}/permissions`, `PUT /api/v1/raid-series/{id}/permissions/{playerID}`; raid staff read `GET /api/v1/raids/{id}/permissions`, assigned leaders write `PUT /api/v1/raids/{id}/substitutes/{playerID}`.
+
+### Replacement search and requests (ADR 128, 129, 131)
+- The `replacement` package owns `replacement_requests` (migration 094; a partial unique index allows one open request per seat). `SearchCandidates` reads; `Create`, `Respond`, `Decide`, and `AssignManual` each run in one transaction and change the roster only through `raidcorrection`.
+- Staff endpoints under `/api/v1/raids/{id}/attendance`, all with the action `AddAttendance`: `GET /replacement-candidates` (`target_attendance_id`, `role`, optional `class`, `spec`, `min_gear_score`, `q` for the directory), `GET`/`POST /replacement-requests`, `POST /replacement-requests/{requestID}/decision` (`CANCEL` or `NEXT`), `POST /replacement-manual`.
+- Player endpoints: `GET /api/v1/replacement-requests/mine` and `POST /api/v1/replacement-requests/{requestID}/respond` (`ACCEPT` or `DECLINE`), bound to the invited player.
+- Expiry is evaluated on each request (no background job); reads show it without storing it. The web client polls only in a visible tab.

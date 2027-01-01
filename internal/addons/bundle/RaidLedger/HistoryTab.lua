@@ -188,7 +188,8 @@ local function drawDetail()
         n == 1 and L["1 award"] or string.format(L["%d awards"], n), raid.raidID and tostring(raid.raidID) or "-"))
     local lines = tallyLines(raid)
     tallyOffset = math.max(0, math.min(tallyOffset, table.getn(lines) - table.getn(tallyRows)))
-    tallyHeading:SetText(string.format(L["TALLY OF THIS RAID (%d)"], table.getn(lines)))
+    tallyHeading:SetText(string.format(L["TALLY OF THIS RAID (%d)"], table.getn(lines))
+        .. (ns.rules and ns.rules.countedSuffix(raid) or ""))   -- FR-RL-039
     for i, row in ipairs(tallyRows) do
         local line = lines[i + tallyOffset]
         if line then

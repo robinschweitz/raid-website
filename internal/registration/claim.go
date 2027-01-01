@@ -43,7 +43,7 @@ func (s *Service) ClaimCharacter(ctx context.Context, actorID int64, profileID s
 	if !actor.Role.AtLeast(validation.RoleMember) {
 		return s.claimByRequest(ctx, actorID, profileID, false)
 	}
-	profile, _, err := s.loadUsableProfile(ctx, profileID)
+	profile, _, err := s.loadUsableProfile(ctx, profileID, true)
 	if err != nil {
 		return nil, err
 	}

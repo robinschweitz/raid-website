@@ -154,6 +154,7 @@ export interface NameHistory {
 export type RaidStatus = 'PLANNED' | 'OPEN' | 'COMPLETED' | 'CANCELLED'
 
 export interface Raid {
+  staff_actions?: number
   id: number
   name: string
   /** Copied from the series; null means no points and no ENHANCED or locks (ADR 113). */
@@ -212,6 +213,43 @@ export interface SignupOverview {
   class_specs: Record<string, string[]>
 }
 
+export interface ReplacementCandidate {
+  player_id: number
+  character_id: number
+  character_name: string
+  class: string
+  spec: string
+  role: AttendanceRole
+  source: 'BENCH' | 'SIGNUP' | 'DIRECTORY'
+  stage: number
+  other_damage_group: boolean
+  gear_score: number | null
+  can_request: boolean
+  is_guest: boolean
+  recent_attendance_count: number
+  last_played_at: string | null
+  buffs: string[]
+  debuffs: string[]
+  new_buffs: string[]
+  new_debuffs: string[]
+  warnings: string[]
+}
+
+export interface ReplacementRequest {
+  id: number
+  raid_id: number
+  raid_name?: string
+  target_attendance_id: number
+  target_player_id: number
+  target_character_name?: string
+  candidate_player_id: number
+  candidate_character_name?: string
+  candidate_spec: string
+  candidate_role: AttendanceRole
+  status: 'PENDING' | 'ASSIGNED' | 'DECLINED' | 'LEAD_DECISION' | 'CANCELLED' | 'SUPERSEDED'
+  expires_at: string
+}
+
 export interface Attendance {
   id: number
   raid_id: number
@@ -248,6 +286,8 @@ export interface RaidSeries {
   /** EP pool of the series' raids; null means the raids give no points (ADR 113). */
   ep_pool_id?: number | null
   ep_award?: number
+  /** Open raids that kept their EP setting after a save, because they already have EP or locks (ADR 125). */
+  ep_unchanged_raids?: { id: number; name: string }[]
 }
 
 export interface CatalogSource {
@@ -348,6 +388,8 @@ export interface LootAward {
   created_at: string
   updated_at: string
   token_award?: boolean
+  withdrawn_at?: string
+  withdrawn_reason?: string
 }
 
 export interface PointTransaction {

@@ -115,7 +115,6 @@ func TestLegacyUnassociatedLootNotesAndEnhancedTransition(t *testing.T) {
 	}
 	for _, patch := range []map[string]any{
 		{"award_method": "ENHANCED", "reason": "new spending"},
-		{"awarded_to_player_id": f.second, "reason": "new recipient"},
 		{"item_name": "invented item", "reason": "new item"},
 		{"boss": "invented boss", "reason": "new boss"},
 	} {
@@ -129,6 +128,16 @@ func TestLegacyUnassociatedLootNotesAndEnhancedTransition(t *testing.T) {
 		t.Fatal("rejection changed award")
 	}
 	f.tokenBalance(f.first, 1)
+
+	// A recipient correction keeps the historical identity (ADR 126).
+	f.attend(f.second, f.secondChar)
+	f.request(http.MethodPatch, suffix, map[string]any{"awarded_to_player_id": f.second, "awarded_to_character_id": f.secondChar, "reason": "new recipient"}, http.StatusOK)
+	moved := f.award(old.ID)
+	if moved.AwardedToPlayerID != f.second || moved.Boss != old.Boss || moved.ItemID != old.ItemID || moved.ItemName != old.ItemName || moved.CatalogBossID != nil {
+		t.Fatalf("recipient correction rewrote history: %+v", moved)
+	}
+	f.tokenBalance(f.first, 0)
+	f.tokenBalance(f.second, 1)
 }
 
 func TestHistoricalEnhancedRefundPreservesUnassociatedIdentity(t *testing.T) {

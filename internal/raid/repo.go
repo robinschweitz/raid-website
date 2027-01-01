@@ -14,6 +14,7 @@ import (
 	"raid-website/internal/lootcatalog"
 	"raid-website/internal/player"
 	"raid-website/internal/raidseries"
+	"raid-website/internal/validation"
 )
 
 type Repo struct {
@@ -30,6 +31,11 @@ func (r *Repo) WithTx(tx bun.Tx) *Repo {
 
 // Audit records a raid lifecycle change in the same transaction.
 func (r *Repo) Audit(ctx context.Context, actorID, raidID int64, action string, before, after *Raid) error {
+	return r.AuditReason(ctx, actorID, raidID, action, before, after, "")
+}
+
+// AuditReason records a raid change with the reason an archived raid requires.
+func (r *Repo) AuditReason(ctx context.Context, actorID, raidID int64, action string, before, after *Raid, reason string) error {
 	var b, a any
 	if before != nil {
 		b = before
@@ -37,7 +43,7 @@ func (r *Repo) Audit(ctx context.Context, actorID, raidID int64, action string, 
 	if after != nil {
 		a = after
 	}
-	return audit.NewRepo(r.db).Record(ctx, actorID, "raid", raidID, action, b, a, "")
+	return audit.NewRepo(r.db).Record(ctx, actorID, "raid", raidID, action, b, a, reason)
 }
 
 // OpenSignups enables signups for a raid; raids planned from a series open
@@ -239,4 +245,14 @@ func (r *Repo) FindByName(ctx context.Context, name string) (*Raid, error) {
 		return nil, err
 	}
 	return rd, nil
+}
+
+// ListOpenBySeries lists the planned or open, unarchived raids of a series.
+func (r *Repo) ListOpenBySeries(ctx context.Context, seriesID int64) ([]Raid, error) {
+	rs := []Raid{}
+	err := r.db.NewSelect().Model(&rs).Where("series_id = ?", seriesID).
+		Where("archived_at IS NULL").
+		Where("status IN (?)", bun.List([]validation.RaidStatus{validation.RaidStatusPlanned, validation.RaidStatusOpen})).
+		Order("id ASC").Scan(ctx)
+	return rs, err
 }

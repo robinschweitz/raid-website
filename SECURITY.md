@@ -243,9 +243,9 @@ chapter level only; requirement IDs are not cited until each is verified against
 
 **SC-027 - Rising-Gods egress**
 - **Status:** ACTIVE
-- **Rule:** Outbound requests MUST go only to `https://db.rising-gods.de` or the configured HTTPS Worker origin, with query values escaped, a 20-second timeout, and a 5 MiB response cap. Responses MUST be parsed as untrusted data, and a chosen profile MUST be reloaded and filtered before it is stored.
+- **Rule:** Outbound requests MUST go only to `https://db.rising-gods.de` or the configured HTTPS Worker origin, with query values escaped, a 20-second timeout, and a 5 MiB response cap. They MUST be GET, except the profiler resync of FR-7.7: `POST /?profile=resync&id=<digits>`, sent only for a signed-in user, at most once per profile in 15 minutes and at most 20 times in one hour (counted in memory, DR-9); a failed resync keeps its slot and is logged with the profile ID only. Responses MUST be parsed as untrusted data, and a chosen profile MUST be reloaded and filtered before it is stored.
 - **Enforcement:** `internal/registration/rising_gods.go`.
-- **Evidence:** FR-7.1–7.4, ADR 044, ADR 048. Code: compliant; pasted URLs are accepted only for host `db.rising-gods.de`. Threats: T-016.
+- **Evidence:** FR-7.1–7.4, FR-7.7, ADR 044, ADR 048, ADR 127. Code: compliant; pasted URLs are accepted only for host `db.rising-gods.de`; resync limits in `registration.RisingGodsClient.RequestResync` (tests `TestRequestResync*`, `TestOutdatedProfileResyncOnlyForSignedInUsers`). Threats: T-016.
 - **Verification:** A pasted URL with another host is rejected without an outbound request.
 
 **SC-028 - Visitor lookup limit**
@@ -257,7 +257,7 @@ chapter level only; requirement IDs are not cited until each is verified against
 
 **SC-029 - Worker access**
 - **Status:** ACTIVE
-- **Rule:** The Worker MUST accept only `GET /` with the shared token header and forward only the query to the fixed origin. The token MUST live only in Cloudflare secrets and the server environment file, never in the repository or logs.
+- **Rule:** The Worker MUST accept only `GET /` and `POST /?profile=resync&id=<digits>` (FR-7.7, ADR 127) with the shared token header and forward only the query to the fixed origin. The token MUST live only in Cloudflare secrets and the server environment file, never in the repository or logs.
 - **Enforcement:** `workers/rising-gods-proxy.js`, `internal/config`.
 - **Evidence:** ADR 048, ADR 053, ADR 054. Code: compliant. Threats: T-015.
 - **Verification:** Requests without the token or with another method or path are rejected.
@@ -338,6 +338,8 @@ chapter level only; requirement IDs are not cited until each is verified against
 - **Verification:** A direct push to `main` is rejected; a pull request with a failing test or a known vulnerable dependency cannot merge.
 
 **SC-040 - MFA required for Admins**
+
+For FR-2.15, a support-view identifier MUST only work with the initiating authenticated MFA Admin session. The server MUST check the live target and the allowed route and write mode, and record the real actor and represented player for delegated mutations. (ADR 123)
 - **Status:** ACTIVE
 - **Rule:** An ADMIN account without enabled TOTP or a security key MUST be sent to MFA setup after login, and every other Admin-only request MUST be rejected with HTTP 403 `mfa_setup_required` until MFA is enabled. This includes the bootstrap Admin and a player who is newly given the ADMIN role. Responses shared with other roles MUST NOT show such an Admin the Admin-only fields of other players (login name, role, account timestamps); the Admin sees them like a RAIDLEADER (ADR 103). Other roles stay optional (FR-3.1).
 - **Enforcement:** `auth` login flow; `RequireRole(ADMIN)` route guard.
@@ -374,9 +376,9 @@ chapter level only; requirement IDs are not cited until each is verified against
 
 **SC-045 - Patched Go toolchain**
 - **Status:** ACTIVE
-- **Rule:** `go.mod` MUST name a `toolchain` at least as new as the newest Go patch release that fixes every reachable `govulncheck` finding (currently `go1.26.11`), so that CI and the production build use it even when the host's Go is older. The vulnerability scan of SC-039 MUST run with that toolchain.
+- **Rule:** `go.mod` MUST name a `toolchain` at least as new as the newest Go patch release that fixes every reachable `govulncheck` finding (currently `go1.26.12`), so that CI and the production build use it even when the host's Go is older. The vulnerability scan of SC-039 MUST run with that toolchain.
 - **Enforcement:** `go.mod`; `.github/workflows/ci.yml`; the host update script (SC-037).
-- **Evidence:** `THREAT_MODEL_CODE.md` CT-001: 29 reachable standard-library vulnerabilities with `go1.26.0` were fixed in `go1.26.10`; a later reachable finding, GO-2026-6859, affects `go1.26.10` and is fixed in `go1.26.11`. `go.mod` names `toolchain go1.26.11`, CI checks that its Go is at least that version, and the update service sets `GOTOOLCHAIN=auto` (#102). Code: compliant in the repository; production compliance requires the installed unit and binary to be verified (`deploy/README.md`). Threats: T-046.
+- **Evidence:** `THREAT_MODEL_CODE.md` CT-001: 29 reachable standard-library vulnerabilities with `go1.26.0` were fixed in `go1.26.10`; a later reachable finding, GO-2026-6859, affects `go1.26.10` and is fixed in `go1.26.11`; three further reachable `net/http` findings, GO-2026-7049, GO-2026-7051, and GO-2026-7052, affect `go1.26.11` and are fixed in `go1.26.12`. `go.mod` names `toolchain go1.26.12`, CI checks that its Go is at least that version, and the update service sets `GOTOOLCHAIN=auto` (#102). Code: compliant in the repository; production compliance requires the installed unit and binary to be verified (`deploy/README.md`). Threats: T-046.
 - **Verification:** `govulncheck ./...` with the toolchain from `go.mod` reports no reachable vulnerability; `go version -m` of the production binary shows that toolchain.
 
 **SC-046 - No account hints before a valid code**
@@ -425,7 +427,7 @@ chapter level only; requirement IDs are not cited until each is verified against
 - **Status:** ACTIVE
 - **Rule:** The service worker (`/sw.js`) MUST NOT register a `fetch` handler, MUST NOT use Cache Storage, and MUST NOT load other scripts, so no page or API response is kept on the device and every request reaches the server with its normal session and CSRF checks. Its `push` handler MUST read only the `kind` of a message and MUST show the fixed German text for that kind (FR-32.5), or a fixed fallback text for an unknown or unreadable message; it MUST NOT display any other field of the message. Its `notificationclick` handler MUST open only same-origin pages. Adding caching, other message content, or other handlers needs a new owner decision.
 - **Enforcement:** `web/public/sw.js`; `web/src/components/PWAInstall.tsx` (registration only).
-- **Evidence:** FR-28.5, FR-32.5, ADR 101, ADR 102 (owner, 2026-10-24; amended for push). Code: compliant; tests `the service worker caches nothing and handles no requests` and `a push shows only a fixed German text for its kind` in `web/tests/frontend.test.cjs`.
+- **Evidence:** FR-28.5, FR-32.5, ADR 101, ADR 102 (owner, 2026-10-24; amended for push). Code: compliant; tests `the service worker caches nothing and handles no requests` and `a push shows only a fixed German text for its kind`, including `replacement`, in `web/tests/frontend.test.cjs`.
 - **Verification:** After a visit, `caches.keys()` is empty and `sw.js` contains no `fetch` listener; a push whose payload carries extra fields shows only the fixed text.
 
 **SC-053 - Push subscriptions and delivery**

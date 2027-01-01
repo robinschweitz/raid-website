@@ -220,7 +220,7 @@ After changing the unit, reinstall it and check the running binary:
 ```sh
 install -m 0644 deploy/systemd/raid-website-update.service /etc/systemd/system/raid-website-update.service
 systemctl daemon-reload
-go version /opt/raid-website/server   # shows go1.26.11 or newer
+go version /opt/raid-website/server   # shows go1.26.12 or newer
 ```
 
 ```sh
@@ -326,10 +326,16 @@ and put it only in `/etc/raid-website.env` or Cloudflare secrets (SC-033).
      and login are unaffected.
    - **Cloudflare API token (GitHub secret `CLOUDFLARE_API_TOKEN`).** It is used
      only by `.github/workflows/deploy-rising-gods-proxy.yml` to deploy the
-     Worker. In the Cloudflare dashboard roll or delete the old token and create
-     a new one with only the Workers edit permission for this account, then
-     replace the GitHub repository secret of the same name. Check with a manual
-     run of that workflow (`workflow_dispatch`).
+     Worker. Create it in the Cloudflare dashboard on the Worker itself:
+     Workers & Pages > `rising-gods-proxy` > Settings > Builds > "API token for
+     external CI/CD" > Create token. That account token can deploy only this
+     Worker. Replace the GitHub repository secret of the same name, delete the
+     old token, and check with a manual run of that workflow
+     (`workflow_dispatch`). The workflow needs wrangler 4 for this token:
+     wrangler 3.114 uploaded the script and then failed reading the account's
+     workers.dev subdomain with `Authentication error [code: 10000]`
+     (2026-12-09). A POST without token to `/?profile=resync&id=1` on the
+     Worker answers 401 (not 405) when the current version is live.
    - **TOTP key (`TOTP_ENCRYPTION_KEY`).** Rotate it as "TOTP encryption
      (SC-014)" below describes: the old key goes into
      `TOTP_ENCRYPTION_KEYS_PREVIOUS`, and startup re-encrypts every secret under

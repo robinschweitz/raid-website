@@ -83,11 +83,11 @@ func (s *Service) SearchCharacters(ctx context.Context, query string) ([]Externa
 }
 
 func (s *Service) LoadCharacterProfile(ctx context.Context, profileID string) (ExternalCharacter, string, error) {
-	return s.loadUsableProfile(ctx, profileID)
+	return s.loadUsableProfile(ctx, profileID, false)
 }
 
 func (s *Service) CreateLinkedCharacter(ctx context.Context, input LinkedCharacterInput) (*character.Character, error) {
-	profile, raw, err := s.loadUsableProfile(ctx, input.ProfileID)
+	profile, raw, err := s.loadUsableProfile(ctx, input.ProfileID, true)
 	if err != nil {
 		return nil, err
 	}
@@ -177,7 +177,7 @@ func (s *Service) RetryCharacterLink(ctx context.Context, actorID, characterID i
 	if profileID == "" {
 		return nil, ErrProfileRequired
 	}
-	profile, raw, err := s.loadUsableProfile(ctx, profileID)
+	profile, raw, err := s.loadUsableProfile(ctx, profileID, true)
 	if err != nil {
 		return nil, err
 	}
@@ -254,7 +254,7 @@ func (s *Service) ReloadLinkedCharacter(ctx context.Context, actorID, characterI
 		if !isAdmin && c.ProfileReloadedAt != nil && now.Sub(*c.ProfileReloadedAt) < OwnProfileReloadInterval {
 			return ErrProfileReloadTooSoon
 		}
-		profile, raw, err := s.loadUsableProfile(ctx, c.ExternalProfileID)
+		profile, raw, err := s.loadUsableProfile(ctx, c.ExternalProfileID, true)
 		if err != nil {
 			return err
 		}
@@ -293,9 +293,15 @@ func (s *Service) ReloadLinkedCharacter(ctx context.Context, actorID, characterI
 	return updated, nil
 }
 
-func (s *Service) loadUsableProfile(ctx context.Context, profileID string) (ExternalCharacter, string, error) {
+// loadUsableProfile reloads a profile before it is stored (FR-7.4). With
+// requestResync, an outdated profile page is queued for a Rising-Gods resync;
+// callers pass it only for signed-in users (FR-7.7).
+func (s *Service) loadUsableProfile(ctx context.Context, profileID string, requestResync bool) (ExternalCharacter, string, error) {
 	profile, _, err := s.external.LoadCharacter(ctx, profileID)
 	if err != nil {
+		if requestResync {
+			err = ResyncOutdatedProfile(ctx, s.external, profileID, err)
+		}
 		return ExternalCharacter{}, "", fmt.Errorf("load rising-gods profile: %w: %w", ErrProfileUnusable, err)
 	}
 	if profile.ProfileID == "" || profile.Name == "" || profile.Class == "" || profile.MainSpec == "" {
@@ -330,7 +336,8 @@ func (s *Service) CreateRequest(ctx context.Context, requesterID *int64, profile
 	} else if existing != nil {
 		return nil, ErrRequestExists
 	}
-	profile, _, err := s.loadUsableProfile(ctx, profileID)
+	// Only signed-in users may make the server queue a Rising-Gods resync.
+	profile, _, err := s.loadUsableProfile(ctx, profileID, requesterID != nil)
 	if err != nil {
 		return nil, err
 	}

@@ -29,7 +29,7 @@ implemented yet when it differs from the code.
 - **FR-1.1** Every permission in this file MUST be enforced by the server (SC-001). (ADR 010)
 - **FR-1.2** The system MUST let a visitor without a session read only these API resources: the raid list, the player list, the poll list, the attendance of a raid, the raid leaders of a raid, the EP balance list and the EP pool list (FR-16.9), the statistics, the privacy contact, the addon list, the addon downloads, and the Rising-Gods character search. (ADR 067, 085, 044, 110; Owner 2026-10-22, OQ-6)
 - **FR-1.3** The public player list MUST show only ID, name, guild rank, and active state. It MUST NOT show login names. (ADR 067, 084)
-- **FR-1.4** The system MUST let a visitor open the pages `/`, `/anleitung`, `/addons`, `/kontosicherheit`, `/statistics`, `/punkte`, and the privacy page `/datenschutz` without a session. (ADR 083, 085, 092; Owner 2026-10-22, OQ-6 and OQ-9)
+- **FR-1.4** The system MUST let a visitor open the pages `/`, `/anleitung` (with its chapters, FR-28.6), `/addons`, `/kontosicherheit`, `/statistics`, `/punkte`, and the privacy page `/datenschutz` without a session. (ADR 083, 085, 092; Owner 2026-10-22, OQ-6 and OQ-9)
 - **FR-1.5** The system MUST require a session for all other reads. (ADR 067)
 - **FR-1.6** The system MUST reject a request with a role that is too low with HTTP 403. It MUST reject a request without a session on a protected endpoint with HTTP 401. (ADR 010)
 - **FR-1.7** These reads MUST require RAIDASSISTENT or higher: the archive preview, the recruitment template, and the wishlist interests of a raid. (ADR 068, 069)
@@ -37,7 +37,18 @@ implemented yet when it differs from the code.
 - **FR-1.9** The system MUST store the role of each player. Only an ADMIN can change a role. (ADR 010)
 - **FR-1.10** The player list page `/players` MUST be offered only to RAIDASSISTENT and higher, in the Administration section of the navigation; other roles get a note instead of the list. Player profiles MUST stay readable for every signed-in user, reached through `/punkte` and the own name. The API player list stays public (FR-1.2). (Owner 2026-11-03, ADR 111)
 
+- **FR-1.11** An ADMIN MUST be able to restrict individual RAIDASSISTENT and RAIDLEADER accounts by raid scope and action: signups and roster, reading absence notes, loot and EP, and planning and completion. Existing accounts MUST retain their current access until configured. The server MUST enforce the effective rights. (Owner 2026-11-19; #246, ADR 122)
+- **FR-1.12** The permission manager MUST show the effective rights and their source both by player and by raid. The raid's own leader list takes precedence over the series' inherited leaders for that occurrence. (Owner 2026-11-19; #246)
+- An ADMIN MUST be able to compare and edit the scope and allowed tasks of active raid staff centrally, without opening a raid, and inspect permissions and substitutes for a selected raid from the same page. (FR-1.12; Owner 2026-11-20)
+- The same page MUST let an ADMIN inspect and change the ordered leaders of a raid series for newly created occurrences (FR-9.1, FR-10.17).
+- **FR-1.13** An ADMIN manages all assignments. A RAIDLEADER assigned to a raid MAY designate a substitute for that occurrence only and MUST NOT delegate permissions they do not hold there. (Owner 2026-11-19; #246; recipient eligibility: OQ-16)
+
+- **FR-1.14** The central series view MUST show and edit the per-task series exceptions decided in OQ-17. The server MUST apply them to occurrence checks, series planning and the ceiling for delegated actions, and audit changes. Removing an exception MUST restore inheritance.
+- **FR-1.15** Raid staff operations MUST be separately assignable rather than requiring an entire task group. The existing scope, series exceptions and occurrence delegation apply to individual actions. Existing grants MUST neither broaden nor narrow during migration: each former group becomes exactly the actions whose operations it guarded (signups and roster; absence notes; loot and EP, including kills, unclaimed loot, withdrawn-loot restore and raid wishlists; planning and completion, including the recruitment template and raid leaders). The UI groups the actions under these four headings. (Owner 2026-11-26 and 2026-12-13; ADR 130)
+
 ### 2. Authentication and sessions
+
+- **FR-2.15** An ADMIN with MFA may start a read-only player view and explicitly switch to ordinary player actions. The view must visibly identify the represented player and offer a return to the Admin. Voting, account security, permission management and staff actions must not be delegated. Changes must identify both participants in the audit trail. (Owner 2026-11-19; #247)
 
 - **FR-2.1** A user MUST log in with a username and a password. (ADR 010)
 - **FR-2.2** The system MUST reject a new or changed password that does not meet the password policy (SC-005). (ADR 046)
@@ -120,10 +131,12 @@ implemented yet when it differs from the code.
 
 - **FR-7.1** Interactive lookup MUST accept only Alliance characters of level 80. (ADR 044)
 - **FR-7.2** The lookup MUST accept a character name or a Rising-Gods profile URL. (ADR 044)
-- **FR-7.3** The system MUST query Rising-Gods only for a user request. It MUST NOT warm a cache in the background. (ADR 049)
+- **FR-7.3** The system MUST query Rising-Gods only for a user request. It MUST NOT warm a cache in the background. The resync of FR-7.7 is the only write the system makes at Rising-Gods. (ADR 049)
 - **FR-7.4** The system MUST load the selected profile again before it stores a character. (ADR 044)
+- The GearScore calculation MUST use the occupied inventory positions for main-hand and off-hand weighting, including when both weapons are two-handed.
 - **FR-7.5** When Rising-Gods is unavailable, the system MUST answer with HTTP 502 `rising_gods_unavailable` (error content: SC-023). (ADR 049, 053)
 - **FR-7.6** The system MUST limit how many Rising-Gods searches a visitor without a session can start per time period. Registration requests count toward the same limit. Logged-in users MUST NOT be limited. The limit value is owned by `SECURITY.md` (SC-028). (Owner 2026-10-22, review)
+- **FR-7.7** When the reload of FR-7.4 finds an Alliance profile whose profile page is not level 80 (Rising-Gods can list a character as level 80 in its search while the profile page still shows an older snapshot), the system MUST answer with HTTP 422 `profile_outdated` and a German message that asks to update the profile at Rising-Gods. For a signed-in user the system MUST queue a resync of that profile at Rising-Gods (limits: SC-027) and the message MUST ask to retry in one to two minutes; a visitor MUST NOT cause a resync. An unreachable Rising-Gods MUST answer as in FR-7.5, also from raid quick-add (FR-13.5). Other unusable profiles keep their existing errors. (Owner 2026-12-06, ADR 127)
 
 ### 8. Guild configuration
 
@@ -151,6 +164,7 @@ implemented yet when it differs from the code.
 - **FR-10.3** A raid MUST have one status: PLANNED, OPEN, COMPLETED, or CANCELLED. (owner brief)
 - **FR-10.4** Staff MUST be able to cancel a raid that is not archived, completed, or cancelled, and to take it back (FR-10.18). A cancelled raid MUST NOT get EP. Cancelling MUST expire the active item locks of the raid (FR-17.6). (ADR 015; Owner 2026-10-22, OQ-2)
 - **FR-10.5** Staff MUST be able to set the series and scheduled start of an active raid. The name MUST be editable for every active raid, with or without a series. (ADR 021, 114)
+  A COMPLETED raid MUST still accept its catalog instance and size, and no other schedule change; an archived raid MUST require a reason (FR-26.5). (Owner 2026-12-02, ADR 126)
 - **FR-10.6** "Archivieren" MUST be the only final action. It MUST set COMPLETED, the completion time, and the archive time together. (ADR 021)
 - **FR-10.7** Archiving MUST be rejected when the raid has no series, no scheduled start, or an incomplete roster. Then no record MUST change. (ADR 021, 022)
 - **FR-10.8** In one transaction, archiving MUST award EP (FR-16.2), expire unused item locks, and link or create the next occurrence. (ADR 021)
@@ -175,6 +189,8 @@ implemented yet when it differs from the code.
 
 ### 12. Signups and absences
 
+- **FR-12.15** Signup responses MUST expose absence reasons (DECLINED and TENTATIVE) only to RAIDASSISTENT, RAIDLEADER and ADMIN. Other signed-in users see the status without the note, including for their own absence. (Owner 2026-11-19; ADR 121)
+
 - **FR-12.1** Staff MUST be able to open and close signups of a raid. (ADR 033)
 - **FR-12.2** Signups MUST be open only when enabled, the raid is active and not archived, and the server time is before the scheduled start. (ADR 033)
 - **FR-12.3** MEMBER and higher MUST be able to sign up one or more own characters, each with one or more valid specs of its class; the form offers the character's main and second spec. A signup MUST NOT change the saved specs of the character. (ADR 033, 109)
@@ -184,7 +200,7 @@ implemented yet when it differs from the code.
 - **FR-12.7** Staff MUST be able to accept choices of an active raid after signups close. Cancelled, completed, and archived raids MUST reject acceptance. (ADR 033)
 - **FR-12.8** The accepted state MUST come from the roster. A removed roster row MUST show its signup as pending again. (ADR 033, 076)
 - **FR-12.9** A player MUST be able to set the own absence to DECLINED or TENTATIVE, with an optional note of at most 200 characters, until the scheduled start. After the start, the answer MUST be HTTP 409 `raid_started`. (ADR 069, 082)
-- **FR-12.10** Staff MUST be able to set or clear an absence for any player while the raid is active. (ADR 069, 082)
+- **FR-12.10** Staff MUST be able to set or clear an absence for any player while the raid is active. For a pending player the signup list MUST offer the staff decline action directly beside roster acceptance. (ADR 069, 082; Owner 2026-11-19)
 - **FR-12.11** An absence MUST NOT change the roster, signups, or bench. (ADR 069)
 - **FR-12.12** A TENTATIVE absence MUST NOT change the EP rule. (ADR 082)
 - **FR-12.13** For members, a planned or open raid page MUST open on "Anmeldungen". For staff, it MUST open on "Aufstellung". (ADR 081)
@@ -206,6 +222,13 @@ implemented yet when it differs from the code.
 - **FR-13.12** A correction of an archived raid MUST NOT change the archive times, run the finalization again, create a successor, or revive a used or expired lock. (ADR 032)
 - **FR-13.13** Roster rows from before snapshots existed MUST show missing name, class, role, or spec as unavailable. The system MUST NOT fill them from live character data. (ADR 022)
 - **FR-13.14** Staff MUST be able to write an optional note of at most 200 characters on any roster row, for example on a bench row which character the player can also bring. The note MUST be shown with the row, follows the raid-state and reason rules of FR-13.11 and FR-26.5, and is audited. A longer note MUST be rejected; a note stored before this rule stays until it is changed. (Owner 2026-11-08)
+- **FR-13.15** On an unarchived PLANNED or OPEN raid, staff with the action "Aufstellung ergänzen" (FR-1.15) for that raid MUST be able to search for a replacement for one non-bench roster seat. The server MUST enforce this permission on every search, request, list, decision, and manual-assignment route. An ADMIN MUST also satisfy the configured second-factor requirement (SC-040). For a declined player in a non-bench seat, the roster MUST offer this staff "Ersatz finden", which opens the search for that seat and runs it; staff without the action keep "Auf die Bank setzen" when they may correct the roster. (Owner 2026-12-31)
+- **FR-13.16** Candidate search MUST use the raid's Ersatzbank rows and its open signups, and the active character directory only when staff enter a name. It MUST exclude declined players, the player being replaced for the selected seat and players already in another non-bench roster seat. A candidate without an active website login MAY be shown as manual-only, but MUST NOT receive an online request. A guest with an active website login MAY receive and accept an online request; guests MUST NOT receive push notifications (FR-32.2).
+- **FR-13.17** Candidates MUST fill the role of the seat. For a damage seat, candidates of the same damage group (Nahkampf or Fernkampf, FR-13.9) MUST come first; the other group MUST stay available below them with a visible hint. Then candidates MUST be ordered by fit (same class and spec, same class, same role), by raid effects that the roster lacks, by fewer appearances in the ten latest comparable completed raids, and by the longer pause. Raid effects are what a class and spec can bring; the system MUST NOT claim to know talents, auras, pets, totems, or uptime. (ADR 128, 131; Owner 2026-12-31)
+- **FR-13.18** Candidate search MUST be read-only and MUST NOT reserve or change a roster seat. Staff MUST be able to refine the search by class, spec, and an optional minimum GearScore. A minimum GearScore MUST exclude candidates below it and candidates without a GearScore. A manual-only character MUST be assignable only after any live candidate response window has ended.
+- **FR-13.19** Staff MUST be able to invite one candidate with a login for a seat. The seat selection MUST show when the current player has not declined the raid. Creating an invitation MUST NOT change attendance. At most one PENDING or LEAD_DECISION request may exist for a seat. The invited candidate MUST be able to accept or decline through the authenticated website inbox within 15 minutes. After the request transaction commits, a push MUST be sent to that candidate only when they are an active player with an active login and at least MEMBER role (FR-32.2); a push failure MUST NOT fail the request. Expiry MUST move the request to LEAD_DECISION without changing the roster. (ADR 129)
+- **FR-13.20** After expiry, staff MUST be able to choose the next candidate or cancel the request. A manual assignment MUST be rejected while a candidate response window is live. Being a raid leader alone MUST NOT grant these actions (FR-10.17).
+- **FR-13.21** On acceptance or a permitted manual assignment, the server MUST revalidate the candidate and perform attendance transfer, removal of stale bench rows, quick-add receipt repointing and audit writes in one transaction. A bench row MUST NOT be removed when its character/player has unwithdrawn loot; the operation MUST be rejected with HTTP 409. The outgoing player's signup MUST remain open, matching normal roster removal (FR-12.8); the outgoing player MUST be excluded only from candidate results for that selected seat. Repeating the same response MUST be idempotent: the server returns the stored request and writes nothing. A different answer to a closed request MUST be rejected with HTTP 409. (ADR 129)
 
 ### 14. Loot awards
 
@@ -218,6 +241,9 @@ implemented yet when it differs from the code.
 - **FR-14.7** When an active item lock matches the item, the award MUST go to the lock owner as MAIN for 0 EP, and the lock MUST become USED. (ADR 012, 017)
 - **FR-14.8** A correction that keeps an ENHANCED recipient and method MUST keep the original cost. A change away from ENHANCED MUST refund the cost. A change of the ENHANCED recipient MUST refund the old winner and charge min(new balance, 50). (ADR 024)
 - **FR-14.9** Staff MUST be able to withdraw a manual loot award. A reason MUST be required only for an archived raid (FR-26.5). The award MUST stay stored as withdrawn. (ADR 032; Owner 2026-10-22, OQ-1)
+  The raid loot list MUST show and count only awards that have not been withdrawn. (Owner 2026-11-25)
+  Staff MUST be able to take back a withdrawal under the raid-state and reason rules of FR-13.11 and FR-26.5; the award returns unchanged, its recipient MUST still stand in the roster, a completed raid books only the change in EP eligibility (FR-16.5), and the action MUST be confirmed and audited. Staff see the withdrawn awards of a raid for this. (Owner 2026-12-02, ADR 126)
+- **FR-14.13** A correction that changes only the recipient MUST keep the stored boss and item, also for historical loot, and MUST NOT require a new catalog choice (FR-14.2 applies when boss or item change). (Owner 2026-12-02, ADR 126)
 - **FR-14.10** Cancelled raids MUST reject loot writes. (ADR 032)
 - **FR-14.11** The UI MUST mark an item that was already awarded in the raid. It MUST allow a second award of the same item. (ADR 069)
 - **FR-14.12** Loot lists MUST show the recipient character's name. An award without a stored name MUST show the current name of its linked character; a stored name stays as it is. (Owner 2026-10-30)
@@ -241,7 +267,7 @@ implemented yet when it differs from the code.
 - **FR-16.8** Before staff save a correction that FR-16.6 limits, the system MUST warn them with the player and the number of points not taken. The audit entry MUST record that number. (Owner 2026-10-22, review)
 - **FR-16.9** The public page `/punkte` MUST list every active player with the current EP balance in one pool, without the roll range, sorted by balance descending, then by name. The viewer MUST be able to choose the pool; the first pool (lowest ID) is the default, and with one pool no choice is shown. The public list MUST contain only player ID, player name, and balance, and the public pool list only pool ID and name; EP transactions MUST stay readable only with a session. (Owner 2026-11-03, ADR 110, 113)
 - **FR-16.10** An ADMIN MUST be able to create and rename EP pools, each with a unique, nonblank name. A pool MUST NOT be deleted. Both writes MUST be audited. Pools exist from migration 089 on with one pool "ICC" that holds all earlier transactions and locks. (Owner 2026-11-08, ADR 113)
-- **FR-16.11** A raid series MUST have an optional EP pool and an EP award from 0 to 100 (default 10); several series MAY share a pool. A raid MUST copy pool and award from its series when it is created from the series or when its series is set (FR-10.5), unless staff choose them on the new-raid form (FR-10.1); and changing a series MUST NOT change existing raids. Setting another series on a raid that already has EP transactions or item locks MUST be rejected with HTTP 409 `raid_ep_locked` when it would change the raid's pool or award. (Owner 2026-11-08, ADR 113)
+- **FR-16.11** A raid series MUST have an optional EP pool and an EP award from 0 to 100 (default 10); several series MAY share a pool (ADR 113, 125). A raid MUST copy pool and award from its series when it is created from the series or when its series is set (FR-10.5), unless staff choose them on the new-raid form (FR-10.1). Changing a series' pool or award MUST give every PLANNED or OPEN, unarchived raid of the series the new values in the same transaction, except a raid that already has EP transactions or item locks; such a raid keeps its values, and the answer MUST name it. Completed and archived raids MUST NOT change. Setting another series on a raid that already has EP transactions or item locks MUST be rejected with HTTP 409 `raid_ep_locked` when it would change the raid's pool or award. (Owner 2026-11-08, ADR 113)
 - **FR-16.12** The player profile MUST show balance, roll range, and history for one pool at a time, chosen like FR-16.9. The 50 cap of FR-14.5 and the 150 threshold of FR-17.2 MUST be the same in every pool. (Owner 2026-11-08, ADR 113)
 
 ### 17. Item locks
@@ -354,6 +380,8 @@ implemented yet when it differs from the code.
 - **FR-28.4** The UI MUST show times in the user's local timezone. (ADR 003)
 - **FR-28.5** Users MAY install the website as a PWA where the browser supports it; using it MUST NOT require installation. The site MUST offer the browser's install prompt where one exists and the manual steps on iPhone and iPad, MUST show no hint when nothing can be offered or the site already runs installed, and the hint MAY be hidden for the browser session. Installation MUST NOT store pages or API responses on the device (SC-052). (Owner 2026-10-24, #159, ADR 101)
 
+- **FR-28.6** The guide MUST have a chapter on push notifications (FR-32) for Android, iPhone/iPad and PC, readable without a session. `/anleitung/{chapter}` MUST open the guide at that chapter. The push opt-in in the account tab and the iPhone install hint (FR-28.5) MUST link to it. (Owner 2026-12-31)
+
 ### 29. Boss kills
 
 - **FR-29.1** A raid MUST have a list of killed bosses. Each entry MUST name a boss of the raid instance and the difficulty of that kill. (Owner 2026-10-22, OQ-7)
@@ -379,7 +407,7 @@ implemented yet when it differs from the code.
 - **FR-30.4** Audit entries MUST stay without a time limit. They MUST NOT show the name of an anonymised player. Rationale for the privacy page: a traceable, contestable loot and EP record is a legitimate interest of the guild (GDPR Art. 6(1)(f)); only ADMINs can read the audit log (FR-1.8); on erasure requests audit entries are kept but the name is hidden (FR-30.2). A legal review stays recommended (THREAT_MODEL T-039). (Owner 2026-10-22, OQ-9 and OQ-12)
 - **FR-30.5** A person MUST ask for anonymisation through the contact on the privacy page. Only an ADMIN MUST be able to do it. Members MUST NOT get a self-service delete. (Owner 2026-10-22, OQ-12)
 - **FR-30.6** Login attempts (failed and successful), expired sessions, and expired MFA challenges MUST be deleted once no rule needs them (SC-038). From a Rising-Gods profile only character name, class, specs, and gear score MUST be stored; the raw response MUST NOT be kept (SC-050). (THREAT_MODEL T-022, T-047; Owner 2026-10-23, OD-017)
-- **FR-30.7** On a person's request through the privacy contact, an ADMIN MUST be able to download one machine-readable file with all data stored about that player: account (without secrets), characters, signups, absences, roster rows, loot, EP transactions, item locks, wishlist, votes, and audit entries about them. Members get no self-service export. (Owner 2026-10-23, OQ-15)
+- **FR-30.7** On a person's request through the privacy contact, an ADMIN MUST be able to download one machine-readable file with all data stored about that player: account (without secrets), characters, signups, absences, roster rows, loot, EP transactions, item locks, wishlist, votes, replacement requests where the player is target, candidate, creator or decision-maker, and audit entries about them. Members get no self-service export. (Owner 2026-10-23, OQ-15)
 - **FR-30.8** "Anonymisation" in FR-30.2 is pseudonymisation in GDPR terms: character names stay in raid history (FR-30.3) and are public in game, so a former member can still be recognised by people who know their characters. The privacy page MUST describe it this way and MUST NOT promise that the data becomes anonymous. (THREAT_MODEL T-048)
 - **FR-30.9** The privacy page MUST name the push subscription data (FR-32): the endpoint and keys that a player's browser creates, stored only after opt-in and deleted on opt-out, logout, or when the push service reports it gone; and that the browser vendor's push service (Google, Mozilla, Apple, or Microsoft) delivers the encrypted message and sees when it is sent. (Owner 2026-10-24, ADR 102)
 
@@ -393,10 +421,10 @@ implemented yet when it differs from the code.
 ### 32. Push notifications
 
 - **FR-32.1** A MEMBER or higher MAY turn push notifications on for the current device in the own account tab, and MUST be able to turn them off again. The browser's permission prompt MUST appear only after the player's click, never on page load. A signed-in player of any role MUST be able to remove the own subscription. Visitors without a session get HTTP 401, a GUEST who subscribes gets HTTP 403. Subscribe and unsubscribe MUST be audited (FR-26.1). (Owner 2026-10-24, ADR 102)
-- **FR-32.2** A push MUST be sent for these events only: a poll is created (FR-24.1) — to all subscribed players; one or more raids are created (FR-10.1, FR-9.6, FR-9.7, FR-10.8) — to all subscribed players, one message per write; a character of a player gets a new roster row in a planned or open, unarchived raid (FR-12.5, FR-13.1, FR-13.5, FR-20.5) — to that player only. The player who made the change MUST NOT get a message about it. Recipients MUST be active players with a login and at least the MEMBER role when the message is sent. (Owner 2026-10-24, ADR 102)
+- **FR-32.2** A push MUST be sent for these events only: a poll is created (FR-24.1) — to all subscribed players; one or more raids are created (FR-10.1, FR-9.6, FR-9.7, FR-10.8) — to all subscribed players, one message per write; a character of a player gets a new roster row in a planned or open, unarchived raid (FR-12.5, FR-13.1, FR-13.5, FR-20.5) — to that player only; a candidate receives a replacement request or is selected as the next candidate (FR-13.19, FR-13.20) — to that candidate only. The player who made the change MUST NOT get a message about it. Recipients MUST be active players with a login and at least the MEMBER role when the message is sent; guests MUST NOT receive a push. Delivery happens after the triggering transaction commits and a delivery failure MUST NOT fail that write (FR-32.4). (Owner 2026-10-24, ADR 102; amended 2026-12-17)
 - **FR-32.3** A subscription MUST be deleted when the player turns notifications off, when the player logs out on that device, when the push service answers 404 or 410, and with the source of an account merge (FR-5.4). A subscription MUST belong to the player on the device that turned it on: it MUST stay when the same player signs in again on that device (for example after the session expired), and it MUST NEVER pass to or be delivered for another player. When another player signs in on that device, the server MUST delete the previous player's subscription as part of that sign-in. Signing out on the device MUST delete the player's subscription there; an own password change MUST delete it on the player's other devices (FR-2.13); an Admin change of password, login name, or role MUST delete it on all devices (FR-2.14). After every sign-in, and before it shows the player as signed in, the web client MUST check its subscription in with the server; when the server does not confirm the subscription for this player, or the check-in fails or takes longer than 5 seconds, the client MUST drop the subscription in the browser (fail closed). Signing in MUST NOT depend on push. A subscription without a device (from before ADR 103) MUST get no messages until its own player's browser claims it, and MUST be deleted after 30 days unclaimed. The account tab MUST show the state the server reports. One browser MUST have at most one subscription; subscribing it for another account MUST move it there. A player MUST have at most 10 subscriptions; a new one replaces the oldest. (Owner 2026-10-24, ADR 102; Owner 2026-10-25, ADR 103)
 - **FR-32.4** Push MUST be sent after the triggering write has committed and its answer has been sent, within the same request (no background job). A failed or slow delivery MUST be logged and MUST NOT fail or undo the write. (Owner 2026-10-24, ADR 102)
-- **FR-32.5** A notification MUST show only a fixed German text for its kind ("Es gibt eine neue Umfrage.", "Es wurde ein neuer Raid geplant.", "Du stehst in einer Raid-Aufstellung.") and MUST open the matching page when clicked. It MUST NOT contain a poll title, raid name, time, or any player or character name. (Owner 2026-10-24, ADR 102)
+- **FR-32.5** A notification MUST show only a fixed German text for its kind ("Es gibt eine neue Umfrage.", "Es wurde ein neuer Raid geplant.", "Du stehst in einer Raid-Aufstellung.", "Du wirst als Ersatz angefragt.") and MUST open the matching page when clicked. The replacement notification MUST open the website overview containing the inbox. It MUST NOT contain a poll title, raid name, time, or any player or character name. (Owner 2026-10-24, ADR 102; updated 2026-12-17)
 - **FR-32.6** Without a configured VAPID key, push MUST be off: the account tab MUST show no opt-in and a subscription request MUST be rejected with HTTP 409 `push_disabled`. The account tab MUST say that iPhone and iPad deliver push only to the installed web app (iOS 16.4 or newer). (Owner 2026-10-24, ADR 102)
 
 ## Non-Functional Requirements
@@ -421,7 +449,8 @@ The owner's question and review passes on 2026-10-22, 2026-10-23, and 2026-10-24
 the requirements marked "Owner 2026-10-22". NFR-2.4 (delete the pre-migration-066 backup) is
 done and was removed. IDs are not reused.
 
-None open.
+- **OQ-17 (resolved)** For active raid staff, an ADMIN may explicitly allow or deny individual tasks per series, overriding the account default in either direction (FR-1.14, ADR 124; Owner 2026-11-20).
+- **OQ-18** Which currently ADMIN-only account and security operations may be delegated, to which roles? Until decided the existing ADMIN/MFA restrictions apply.
 
 ### Resolved (2026-10-22)
 
@@ -439,6 +468,7 @@ None open.
 - **OQ-12** Privacy details → FR-30.1–30.5.
 - **OQ-13** Anonymised name: oldest main, else oldest character → FR-30.2.
 - **OQ-15** Access to one's own data: on request, Admin download → FR-30.7 (2026-10-23).
+- **OQ-16** A substitute MUST be an active RAIDASSISTENT or RAIDLEADER (FR-1.13; Owner 2026-11-19). A delegation never changes an account role.
 - **OQ-14** Off-server backup: Hetzner Storage Box, passphrase on the server and with the owner, add-only uploads → NFR-2.3, ADR 099 (2026-10-24).
 - Owner review: EP stops at zero with a warning → FR-16.6, FR-16.8; visitor search limit → FR-7.6; pre-066 backup deleted (former NFR-2.4).
 

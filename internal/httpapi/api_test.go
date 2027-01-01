@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -129,6 +130,14 @@ type fakeRegistrationFeed struct {
 	characters map[string]registration.ExternalCharacter
 	searchErr  error
 	loadErr    error
+	resyncs    *int32
+}
+
+func (f fakeRegistrationFeed) RequestResync(ctx context.Context, profileID string) error {
+	if f.resyncs != nil {
+		atomic.AddInt32(f.resyncs, 1)
+	}
+	return nil
 }
 
 func (f fakeRegistrationFeed) SearchCharacters(ctx context.Context, query string) ([]registration.ExternalCharacter, error) {

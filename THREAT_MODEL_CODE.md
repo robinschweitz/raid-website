@@ -41,14 +41,16 @@ No numeric risk scores; the **Impact** line says in words what an attacker gains
   (GO-2026-6603, GO-2026-6617), unbounded Range headers (GO-2026-6609), request desynchronisation
   (GO-2026-6613), and several `crypto/x509` flaws reached through WebAuthn (GO-2026-4866,
   GO-2026-6809). These findings are fixed in `go1.26.10`. A later scan found GO-2026-6859,
-  reachable in `go1.26.10` and fixed in `go1.26.11`. `go.mod` now names `toolchain go1.26.11`,
+  reachable in `go1.26.10` and fixed in `go1.26.11`. On 2026-12-13 GO-2026-7049, GO-2026-7051, and
+  GO-2026-7052 (`net/http`, reached through the push sender and the response writer) were
+  reachable in `go1.26.11` and are fixed in `go1.26.12`. `go.mod` now names `toolchain go1.26.12`,
   CI checks its Go version and runs `govulncheck`, and the update service sets `GOTOOLCHAIN=auto`
   (SC-045). The production binary/unit still requires host verification. The original scan also
   found 19 module findings that were not reachable.
 - **Impact:** If production still runs a binary built with the vulnerable standard library, a
   remote visitor could cause availability or WebAuthn certificate-validation impact; the installed
   production binary has not been verified in this review.
-- **Status:** FIXED in the repository by upgrading to `go1.26.11`; production verification remains pending (SC-045). **Response:** Mitigate. **Rules:** SC-045, SC-039.
+- **Status:** FIXED in the repository by upgrading to `go1.26.12`; production verification remains pending (SC-045). **Response:** Mitigate. **Rules:** SC-045, SC-039.
 
 **CT-002 — Frontend dependencies**
 - **Evidence:** The recorded `npm audit` found 0 vulnerabilities (runtime and dev); this result is time-sensitive. CI currently runs `npm audit --omit=dev --audit-level=high`.

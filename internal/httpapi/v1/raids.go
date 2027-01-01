@@ -5,11 +5,13 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"time"
 
 	"raid-website/internal/push"
 	"raid-website/internal/raid"
 	"raid-website/internal/raidcompletion"
+	rp "raid-website/internal/raidpermission"
 	"raid-website/internal/validation"
 )
 
@@ -36,6 +38,7 @@ type configureRaidScheduleRequest struct {
 	RaidSize          *int            `json:"raid_size"`
 	SeriesID          *int64          `json:"series_id"`
 	ScheduledStart    json.RawMessage `json:"scheduled_start"`
+	Reason            string          `json:"reason"`
 }
 
 func (a *API) listRaids(w http.ResponseWriter, r *http.Request) {
@@ -77,6 +80,39 @@ func (a *API) createRaid(w http.ResponseWriter, r *http.Request) {
 	if req.RaidLeaderID <= 0 && len(req.LeaderIDs) == 0 {
 		BadRequest(w, "raid_leader_id is required")
 		return
+	}
+	p, _ := CurrentPlayer(r)
+	if p.Role != validation.RoleAdmin {
+		var series int64
+		if req.SeriesID != nil {
+			series = *req.SeriesID
+		}
+		repo := rp.Repo{DB: a.DB}
+		if !requireSeries(w, r, repo, actor, series) {
+			return
+		}
+		// Once assignments affect authorization, a new occurrence can inherit
+		// its series' approved leaders but may not introduce a new assignment.
+		scoped, err := repo.HasAssignedPolicies(r.Context())
+		if err != nil {
+			permissionError(w, err)
+			return
+		}
+		if scoped {
+			if series == 0 {
+				permissionError(w, rp.ErrForbidden)
+				return
+			}
+			s, err := a.RaidSeries.Get(r.Context(), series)
+			if err != nil {
+				permissionError(w, err)
+				return
+			}
+			if req.RaidLeaderID != 0 && req.RaidLeaderID != s.RaidLeaderID || len(req.LeaderIDs) > 0 && !slices.Equal(req.LeaderIDs, s.LeaderIDs) {
+				permissionError(w, rp.ErrForbidden)
+				return
+			}
+		}
 	}
 	status := validation.RaidStatusPlanned
 	if req.Status != "" {
@@ -150,7 +186,16 @@ func (a *API) getRaid(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusInternalServerError, "internal", "could not load raid")
 		return
 	}
-	WriteJSON(w, http.StatusOK, map[string]any{"data": rd})
+	p, _ := CurrentPlayer(r)
+	rights, err := (rp.Repo{DB: a.DB}).Effective(r.Context(), p.ID, id, p.Role)
+	if err != nil {
+		permissionError(w, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{"data": struct {
+		*raid.Raid
+		Actions rp.Actions `json:"staff_actions"`
+	}{rd, rights.Allowed}})
 }
 
 func (a *API) cancelRaid(w http.ResponseWriter, r *http.Request) {
@@ -275,7 +320,32 @@ func (a *API) configureRaidSchedule(w http.ResponseWriter, r *http.Request) {
 		BadRequest(w, "malformed json body")
 		return
 	}
-	changes := raid.ScheduleChanges{Name: req.Name, SeriesID: req.SeriesID, CatalogInstanceID: req.CatalogInstanceID, RaidSize: req.RaidSize}
+	changes := raid.ScheduleChanges{Name: req.Name, SeriesID: req.SeriesID, CatalogInstanceID: req.CatalogInstanceID, RaidSize: req.RaidSize, Reason: req.Reason}
+	p, _ := CurrentPlayer(r)
+	if req.SeriesID != nil && p.Role != validation.RoleAdmin && !requireSeries(w, r, rp.Repo{DB: a.DB}, actor, *req.SeriesID) {
+		return
+	}
+	if req.SeriesID != nil && p.Role != validation.RoleAdmin {
+		repo := rp.Repo{DB: a.DB}
+		old, err := repo.RaidSeries(r.Context(), id)
+		if err != nil {
+			permissionError(w, err)
+			return
+		}
+		if old != *req.SeriesID {
+			for _, sid := range []int64{old, *req.SeriesID} {
+				has, err := repo.SeriesHasRules(r.Context(), sid)
+				if err != nil {
+					permissionError(w, err)
+					return
+				}
+				if has {
+					permissionError(w, rp.ErrForbidden)
+					return
+				}
+			}
+		}
+	}
 	if req.ScheduledStart != nil {
 		var raw string
 		if err := json.Unmarshal(req.ScheduledStart, &raw); err != nil {
@@ -301,6 +371,8 @@ func (a *API) configureRaidSchedule(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, http.StatusUnprocessableEntity, "actor_not_found", "raid actor not found")
 		case errors.Is(err, raid.ErrScheduleNotEditable):
 			WriteError(w, http.StatusConflict, "schedule_not_editable", "finalized, cancelled or archived raid schedule cannot be changed")
+		case errors.Is(err, raid.ErrReasonRequired):
+			WriteError(w, http.StatusBadRequest, "reason_required", "Bei archivierten Raids ist eine Begründung nötig.")
 		case errors.Is(err, raid.ErrEPLocked):
 			WriteError(w, http.StatusConflict, "raid_ep_locked", "Der Raid hat schon EP oder Locks; EP-Topf und Vergabe der neuen Serie passen nicht dazu.")
 		case errors.Is(err, raid.ErrNameRequired):

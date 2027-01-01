@@ -2787,9 +2787,15 @@ test('associated correction sends changed catalog ID and item ID only; recipient
   select(view, 'Loot-Empfänger').props.onChange(change('20'))
   assert.equal(input(view, 'Loot-Begründung'), undefined)
   view.render()
-  assert.equal(button(view, 'Loot-Korrektur speichern').props.disabled, true)
-  await form(view, 1).props.onSubmit(event)
-  assert.equal(writes(s).length, 0)
+  // ADR 126: only the recipient changes, so boss and item stay without a new catalog choice.
+  assert.equal(button(view, 'Loot-Korrektur speichern').props.disabled, false)
+  const recipientOnly = form(view, 1).props.onSubmit(event)
+  assert.equal(writes(s)[0].method, 'patch')
+  assert.deepEqual(writes(s)[0].body, { awarded_to_player_id: 2, awarded_to_character_id: 20, notes: 'old loot note' })
+  writes(s)[0].reject(new Error('offline'))
+  await recipientOnly
+  view.render()
+  s.requests.length = 0
   select(view, 'Loot-Boss').props.onChange(change('boss:1'))
   view.render()
   resolveIf(s, '/api/v1/loot-catalog/items?boss_id=boss%3A1&raid_size=25', itemDrops(catalog, 'boss:1', 25))
@@ -2805,6 +2811,22 @@ test('associated correction sends changed catalog ID and item ID only; recipient
   })
   writes(s)[0].reject(new Error('offline'))
   await save
+})
+
+test('staff take back a withdrawal from the withdrawn loot list after confirming (ADR 126)', async () => {
+  const s = setup()
+  const view = s.mount(s.load('pages/RaidDetail.tsx').RaidDetailPage, { raidID: 1 })
+  resolveRaid(s, 1, { attendance: [attendanceRow, recipientRow], loot: [] })
+  await flush(view)
+  resolveIf(s, '/api/v1/raids/1/loot/withdrawn', [{ ...lootRow, withdrawn_at: '2026-12-01T20:00:00Z', withdrawn_reason: 'Fehlklick' }])
+  await flush(view)
+  const restore = button(view, 'Rückgängig')
+  assert.ok(restore, 'withdrawn award offers Rückgängig')
+  restore.props.onClick()
+  assert.match(s.confirms.at(-1), /Old item/)
+  assert.equal(writes(s)[0].method, 'post')
+  assert.equal(writes(s)[0].url, '/api/v1/raids/1/loot/8/restore')
+  assert.deepEqual(writes(s)[0].body, {})
 })
 
 test('same catalog item recipient correction omits unchanged catalog IDs and method', async () => {
@@ -3466,13 +3488,33 @@ test('a member can say they are unsure and later confirm with "Sicher dabei"', a
   assert.equal(writes(unsure)[1].method, 'del')
 })
 
+test('only staff can decline a pending player directly, once for both characters; a failed save can be retried', async () => {
+  for (const role of ['MEMBER', 'RAIDASSISTENT']) {
+    const s = setup({ id: 1, role })
+    const view = s.mount(s.load('components/RaidSignups.tsx').RaidSignups, { raid: raid(8), attendance: [], players: [], onRosterChange: async () => {} })
+    resolveIf(s, '/api/v1/raids/8/signups', { class_specs: {}, entries: ['Main', 'Twink'].map((name, id) => ({ id, player_id: 2, character_name: name, class: 'Magier', spec: 'Feuer' })) })
+    resolveIf(s, '/api/v1/players/1/characters', [])
+    await flush(view)
+    const actions = nodes(view.tree, (n) => n.type === 'button' && text(n) === 'Spieler absagen')
+    assert.equal(actions.length, role === 'MEMBER' ? 0 : 1)
+    if (actions.length) {
+      actions[0].props.onClick()
+      assert.equal(writes(s)[0].url, '/api/v1/raids/8/absences/2')
+      assert.equal(writes(s)[0].body.status, 'DECLINED')
+      writes(s)[0].reject(new Error('offline'))
+      await flush(view)
+      assert.equal(button(view, 'Spieler absagen').props.disabled, false)
+    }
+  }
+})
+
 test('staff can mark a player as unsure; unsure is listed apart from declined', async () => {
   const s = setup({ id: 1, role: 'RAIDASSISTENT' })
   const view = s.mount(s.load('components/RaidSignups.tsx').RaidSignups, { raid: { ...raid(8), scheduled_start: '2099-01-01T20:00:00Z' }, attendance: [], players: [{ id: 1, name: 'Leitung', active: true }, { id: 2, name: 'Wackler', active: true }, { id: 3, name: 'Krank', active: true }], onRosterChange: async () => {} })
   resolveIf(s, '/api/v1/raids/8/signups', { is_enabled: true, is_open: true, class_specs: {}, entries: [], absences: [{ player_id: 3, reason: '', status: 'DECLINED', created_at: '2030-01-01T00:00:00Z' }] })
   resolveIf(s, '/api/v1/players/1/characters', [])
   await flush(view)
-  assert.match(text(view.tree), /1\s*abgesagt.*Krank.*Hat abgesagt/s)
+  assert.match(text(view.tree), /1\s*abgesagt.*Krank.*Abgesagt/s)
   select(view, 'Spieler markieren').props.onChange(change('2'))
   view.render()
   button(view, 'Als unsicher markieren').props.onClick()
@@ -3509,7 +3551,7 @@ test('no absence form once the raid has started; staff can still manage absences
   resolveIf(s, '/api/v1/raids/8/signups', { is_enabled: false, is_open: false, class_specs: {}, entries: [], absences: [{ player_id: 3, reason: 'Telefonisch', created_at: '2030-01-01T00:00:00Z' }] })
   resolveIf(s, '/api/v1/players/9/characters', [])
   await flush(staffView)
-  assert.match(text(staffView.tree), /Tom.*Hat abgesagt.*Telefonisch/s)
+  assert.match(text(staffView.tree), /Tom.*Abgesagt.*Telefonisch/s)
   button(staffView, 'Absage zurücknehmen').props.onClick()
   assert.equal(writes(s)[0].url, '/api/v1/raids/8/absences/3')
   const options = nodes(staffView.tree, (n) => n.type === 'option').map((n) => text(n))
@@ -3589,6 +3631,23 @@ test('staff can bench a declined player straight from the roster', async () => {
   assert.deepEqual(writes(s)[0].body, { is_bench: true })
   writes(s)[0].reject(new Error('offline'))
   await done
+})
+
+test('staff who may search a replacement get "Ersatz finden" instead of the bench button', async () => {
+  const s = setup()
+  const view = s.mount(s.load('pages/RaidDetail.tsx').RaidDetailPage, { raidID: 1 })
+  const declinedRow = { ...recipientRow, player_id: 2 }
+  resolveRaid(s, 1, { raid: { staff_actions: 1 | s.load('raidPermissionTasks.ts').actionBits.addAttendance }, attendance: [declinedRow, { ...recipientRow, id: 10, player_id: 1 }], absences: [{ player_id: 2, reason: '', created_at: '2026-10-01T00:00:00Z' }] })
+  await flush(view)
+  assert.equal(nodes(view.tree, (n) => n.type === 'button' && text(n) === 'Auf die Bank setzen').length, 0)
+  const buttons = nodes(view.tree, (n) => n.type === 'button' && text(n) === 'Ersatz finden')
+  assert.equal(buttons.length, 1, 'only the declined player offers it')
+  const controls = nodes(view.tree, (n) => n.props?.controls)[0].props.controls
+  const found = []
+  controls.current = { findFor: (row) => found.push(row.id) }
+  buttons[0].props.onClick()
+  assert.deepEqual(found, [declinedRow.id])
+  assert.equal(writes(s).length, 0, 'the click only opens the search')
 })
 
 test('staff can remove a participant from an open raid after confirming', async () => {
@@ -4072,6 +4131,7 @@ test('a push shows only a fixed German text for its kind (FR-32, SC-053)', async
   await sw.fire('push', { data: data('{"kind":"poll","title":"Geheimer Titel"}') })
   await sw.fire('push', { data: data('{"kind":"raid"}') })
   await sw.fire('push', { data: data('{"kind":"roster"}') })
+  await sw.fire('push', { data: data('{"kind":"replacement","player":"Geheim"}') })
   await sw.fire('push', { data: data('{"kind":"<b>unbekannt</b>"}') })
   await sw.fire('push', { data: { json: () => { throw new Error('not json') } } })
   await sw.fire('push', { data: null })
@@ -4079,6 +4139,7 @@ test('a push shows only a fixed German text for its kind (FR-32, SC-053)', async
     'Es gibt eine neue Umfrage.',
     'Es wurde ein neuer Raid geplant.',
     'Du stehst in einer Raid-Aufstellung.',
+    'Du wirst als Ersatz angefragt.',
     'Es gibt Neuigkeiten in RAID.',
     'Es gibt Neuigkeiten in RAID.',
     'Es gibt Neuigkeiten in RAID.',

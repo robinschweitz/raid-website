@@ -203,8 +203,8 @@ and similar notes say which specified parts the code does not have yet. All rows
    person → visitor redeems it → account, character link, and session (FR-4).
 5. **Addon exchange.** Website → invite text → person pastes it into RaidLedger. RaidLedger →
    roster or loot text → person pastes it into the website → preview (no writes) → apply through
-   the ordinary roster and loot paths (FR-20). Game calendar: RaidLedger exports the answers as
-   `RS2;CAL`; `POST /api/v1/raids/{id}/addon-calendar-import/preview` and `.../addon-calendar-import`
+   the ordinary roster and loot paths (FR-20). Game calendar: an addon exports the answers as
+   `RS2;CAL` (not in the bundled RaidLedger yet); `POST /api/v1/raids/{id}/addon-calendar-import/preview` and `.../addon-calendar-import`
    apply them through `raidsignup`, never to the roster (FR-20.18, ADR 134). Wishlist: website → WL2 text → RaidWishlist.
 
 6. **Find a replacement.** Staff → read-only candidate search for one seat → request to one

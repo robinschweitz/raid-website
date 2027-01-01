@@ -52,7 +52,7 @@ func newCalendarFixture(t *testing.T) *calendarFixture {
 
 func (f *calendarFixture) inviteExport() string {
 	f.t.Helper()
-	status, body := do(f.t, f.srv.Client(), http.MethodGet, fmt.Sprintf("%s/api/v1/raids/%d/addon-invite-export", f.srv.URL, f.raidID), f.memberToken, nil)
+	status, body := do(f.t, f.srv.Client(), http.MethodGet, fmt.Sprintf("%s/api/v1/raids/%d/addon-invite-export?answers=1", f.srv.URL, f.raidID), f.memberToken, nil)
 	if status != http.StatusOK {
 		f.t.Fatalf("export: %d %s", status, body)
 	}
@@ -113,6 +113,11 @@ func TestAddonInviteExportListsWebsiteAnswersForCalendar(t *testing.T) {
 	f.request(http.MethodPut, fmt.Sprintf("/absences/%d", f.first), map[string]any{"status": "TENTATIVE"}, http.StatusOK)
 	if got := f.inviteExport(); got != want {
 		t.Fatalf("rostered player listed twice:\n%s", got)
+	}
+	// Without the request parameter the list stays as released addons read it.
+	status, body := do(t, f.srv.Client(), http.MethodGet, fmt.Sprintf("%s/api/v1/raids/%d/addon-invite-export", f.srv.URL, f.raidID), f.memberToken, nil)
+	if status != http.StatusOK || strings.Contains(string(body), "SIGNUP") || strings.Contains(string(body), "DECLINED") {
+		t.Fatalf("plain export = %d %s", status, body)
 	}
 }
 

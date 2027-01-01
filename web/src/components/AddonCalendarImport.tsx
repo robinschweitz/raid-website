@@ -27,8 +27,8 @@ function proposed(preview: AddonCalendarPreview): Record<number, boolean> {
   return Object.fromEntries(preview.rows.filter((row) => row.action !== 'none' && row.character_id != null).map((row) => [row.character_id, true]))
 }
 
-// AddonCalendarImport brings the answers of the game calendar event (RaidLedger
-// „ANTWORTEN FÜR WEBSEITE“) onto the website: preview first, then apply (ADR 134).
+// AddonCalendarImport brings the game calendar's answers (an RS2;CAL text) onto
+// the website: preview first, then apply (ADR 134).
 export function AddonCalendarImport({ raidID, onImported }: Props) {
   const { pending, submit, isActive } = useSubmission()
   const [payload, setPayload] = useState('')
@@ -76,7 +76,7 @@ export function AddonCalendarImport({ raidID, onImported }: Props) {
 
   return <section className="subcard addon-roster-import" aria-label="Antworten aus dem Spielkalender">
     <h3>Antworten aus dem Spielkalender</h3>
-    <p className="muted">Wer im Spielkalender zu- oder abgesagt hat, hier übernehmen: in RaidLedger unter „RAID“ auf „ANTWORTEN FÜR WEBSEITE“ klicken und den Text hier einfügen. Eine Zusage wird zur offenen Anmeldung mit der Main-Spec, eine Absage zu „kann nicht“. An der Aufstellung ändert sich dabei nichts.</p>
+    <p className="muted">Wer im Spielkalender zu- oder abgesagt hat, hier übernehmen: den Kalender-Export aus dem Addon einfügen. Das braucht eine RaidLedger-Version mit Kalenderabgleich. Eine Zusage wird zur offenen Anmeldung mit der Main-Spec, eine Absage zu „kann nicht“. An der Aufstellung ändert sich dabei nichts.</p>
     <textarea className="addon-code-export" aria-label="Kalender-Export" rows={4} value={payload} disabled={pending} placeholder="RS2;CAL;…" onChange={(e) => setPayload(e.target.value)} />
     <div className="actions">
       <button type="button" disabled={pending || !payload.trim()} onClick={() => void runPreview()}>Abgleichen</button>

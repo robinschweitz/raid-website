@@ -58,7 +58,8 @@ func (h AddonSyncHandlers) inviteExport(w http.ResponseWriter, r *http.Request) 
 		BadRequest(w, "invalid raid id")
 		return
 	}
-	text, err := h.AddonSync.InviteExport(r.Context(), raidID, r.URL.Query().Get("bench") == "1")
+	query := r.URL.Query()
+	text, err := h.AddonSync.InviteExport(r.Context(), raidID, query.Get("bench") == "1", query.Get("answers") == "1")
 	if err != nil {
 		writeAddonSyncError(w, err)
 		return

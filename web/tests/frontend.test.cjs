@@ -4588,3 +4588,14 @@ test('the calendar import needs every right its changes need (FR-20.18)', () => 
   assert.equal(actionBits.previewRoster, 2 ** 12)
   assert.equal(actionBits.importCalendar, 2 ** 0 + 2 ** 4 + 2 ** 13)
 })
+
+test('the invite list adds website answers only on request (FR-20.16)', async () => {
+  const s = setup({ id: 1, role: 'RAIDASSISTENT' })
+  const view = s.mount(s.load('components/AddonInviteExport.tsx').AddonInviteExport, { raidID: 1, rosterKey: 'a' })
+  assert.equal(s.requests[0].url, '/api/v1/raids/1/addon-invite-export')
+  assert.doesNotMatch(text(view.tree), /RaidLedger-Version mit Kalenderabgleich/)
+  nodes(view.tree, (n) => n.type === 'input' && n.props.type === 'checkbox')[1].props.onChange({ target: { checked: true } })
+  view.render()
+  assert.equal(s.requests[1].url, '/api/v1/raids/1/addon-invite-export?answers=1')
+  assert.match(text(view.tree), /RaidLedger-Version mit Kalenderabgleich/)
+})

@@ -306,9 +306,7 @@ L["CREATE EVENT (%d)"] = "TERMIN ERSTELLEN (%d)"
 L["%d invites ready: click CREATE EVENT (or /ledger calendar again) to add the event."] =
     "%d Einladungen bereit: TERMIN ERSTELLEN klicken (oder nochmal /ledger calendar), um den Termin anzulegen."
 L["The calendar event is still being created."] = "Der Kalender-Termin wird gerade erstellt."
-L["Creating the calendar event: inviting %d characters (about %d seconds)..."] =
-    "Erstelle den Kalender-Termin: lade %d Charaktere ein (etwa %d Sekunden)..."
-L["INVITING %d/%d..."] = "LADE EIN %d/%d..."
+L["Creating the calendar event: inviting %d characters..."] = "Erstelle den Kalender-Termin: lade %d Charaktere ein..."
 L["%d characters could not be invited (not found?)."] = "%d Charaktere konnten nicht eingeladen werden (nicht gefunden?)."
 L["The calendar event is in the calendar: confirmed by the server."] =
     "Der Kalender-Termin steht im Kalender: vom Server bestätigt."
@@ -321,51 +319,6 @@ L["%d characters not invited: the calendar takes 100 per event."] =
 L["/ledger calendar - calendar raid event from the invite list, everyone on it invited"] =
     "/ledger calendar - Kalender-Raidtermin aus der Einladungsliste, alle darauf eingeladen"
 
--- Calendar sync with the website (website ADR 092)
-L["signed up"] = "angemeldet"
-L["unsure"] = "unsicher"
-L["can't come"] = "kann nicht"
-L["Calendar: SYNC invites the missing, then sets the statuses."] =
-    "Kalender: ABGLEICHEN lädt Fehlende ein und setzt dann die Status."
-L["SYNC"] = "ABGLEICHEN"
-L["SYNCING..."] = "GLEICHE AB..."
-L["ANSWERS FOR THE WEBSITE"] = "ANTWORTEN FÜR WEBSEITE"
-L["The calendar is still being synced."] = "Der Kalender wird gerade abgeglichen."
-L["Looking for the calendar event..."] = "Suche den Kalender-Termin..."
-L["Inviting %s..."] = "Lade %s ein..."
-L["No calendar event for this list found: create it with CALENDAR EVENT first."] =
-    "Kein Kalender-Termin zu dieser Liste gefunden: zuerst mit KALENDER-TERMIN anlegen."
-L["The calendar event did not open; try again."] = "Der Kalender-Termin ließ sich nicht öffnen; bitte nochmal versuchen."
-L["You may not change this calendar event: ask its creator to make you a moderator."] =
-    "Du darfst diesen Kalender-Termin nicht ändern: den Ersteller bitten, dich zum Moderator zu machen."
-L["Calendar synced: %d invited, no status to set."] = "Kalender abgeglichen: %d eingeladen, kein Status zu setzen."
-L["SET STATUSES (%d)"] = "STATUS SETZEN (%d)"
-L["%d invited. Click SET STATUSES (%d) to set the statuses in the calendar event."] =
-    "%d eingeladen. STATUS SETZEN (%d) klicken, um die Status im Kalender-Termin zu setzen."
-L["Checking the statuses..."] = "Prüfe die Status..."
-L["Calendar synced: %d invited, %d of %d statuses set."] = "Kalender abgeglichen: %d eingeladen, %d von %d Status gesetzt."
-L["The game client blocked setting statuses: set them by hand in the calendar."] =
-    "Der Spielclient hat das Setzen der Status blockiert: bitte im Kalender von Hand setzen."
-L["Check the missing ones in the calendar and set them by hand if needed."] =
-    "Die fehlenden im Kalender prüfen und bei Bedarf von Hand setzen."
-L["The calendar event is no longer open: click SYNC again."] =
-    "Der Kalender-Termin ist nicht mehr geöffnet: ABGLEICHEN nochmal klicken."
-L["Declined in game: %s (export the answers for the website)."] =
-    "Im Spiel abgesagt: %s (Antworten für die Webseite exportieren)."
-L["%d invites, %d accepted, %d declined: Ctrl+C and paste into the website's calendar import."] =
-    "%d Einladungen, %d Zusagen, %d Absagen: Strg+C und auf der Webseite beim Kalender-Import einfügen."
-L["Calendar answers selected: press Ctrl+C and paste them into the raid website's calendar import."] =
-    "Kalender-Antworten markiert: Strg+C drücken und im Kalender-Import der Raid-Webseite einfügen."
-L["Invite the missing and set every status in the existing calendar event from the website list"] =
-    "Im bestehenden Kalender-Termin die Fehlenden einladen und alle Status nach der Liste der Webseite setzen"
-L["Who answered what in the calendar event, for the website's calendar import"] =
-    "Wer im Kalender-Termin was geantwortet hat, für den Kalender-Import der Webseite"
-L["/ledger calendar sync - invite the missing and set statuses in the existing calendar event"] =
-    "/ledger calendar sync - im bestehenden Kalender-Termin Fehlende einladen und Status setzen"
-L["/ledger calendar export - the calendar answers for the website"] =
-    "/ledger calendar export - die Kalender-Antworten für die Webseite"
-
--- Raid feedback 2026-10-19: token bundles, group loot, tooltips
 -- Raid feedback 2026-10-19: token bundles, tooltips
 L["WINNERS: %s"] = "GEWINNER: %s"
 L["[Loot] %dx %s won by %s."] = "[Loot] %dx %s gewonnen von %s."
@@ -445,7 +398,7 @@ L["Also invite the players the website put on the bench"] = "Auch die Spieler ei
 L["Create a calendar raid event for the list's date and time, everyone on it invited"] =
     "Einen Kalender-Raidtermin zu Datum und Uhrzeit der Liste anlegen, alle darauf eingeladen"
 L["Who was in the raid, for the website's roster import"] = "Wer im Raid war, für den Roster-Import der Webseite"
-L["Ctrl+C copies the text; paste it into the website"] = "Strg+C kopiert den Text; auf der Webseite einfügen"
+L["Ctrl+C copies the attendance; paste it into the website"] = "Strg+C kopiert die Anwesenheit; auf der Webseite einfügen"
 L["Sort the raid groups: tanks, healers, then the rest"] = "Raidgruppen sortieren: Tanks, Heiler, dann der Rest"
 
 -- Editors and addon users (SETTINGS)

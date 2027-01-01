@@ -3,11 +3,11 @@ export const appVersion = '1.0.110'
 export const changelog = [
   {
     version: appVersion,
-    title: 'Spielkalender abgleichen und ein Platz pro Spieler',
+    title: 'Ein Platz pro Spieler und Vorbereitung für den Spielkalender',
     changes: [
-      'RaidLedger 2.12.1: Die Einladungsliste bringt auch Anmeldungen, „unsicher“ und Absagen in den Spielkalender. „ABGLEICHEN“ lädt Fehlende in den Termin ein, „STATUS SETZEN“ setzt danach die Status. Eigene Antworten der Spieler bleiben dabei stehen.',
-      'RaidLedger lädt in den Kalender-Termin etwa alle 2 Sekunden einen Charakter ein, weil das Spiel schnellere Einladungen verwirft. Bei 25 Spielern dauert das etwa eine Minute.',
+      'Die Website ist für den Abgleich mit dem Spielkalender vorbereitet. Nutzbar wird er, sobald eine RaidLedger-Version ihn unterstützt.',
       'Neu im Raid unter „Aufstellung“: „Antworten aus dem Spielkalender“. Zusagen aus dem Spiel werden zu offenen Anmeldungen, Absagen zu „kann nicht“. Erst kommt eine Vorschau, dann übernimmst du die Auswahl.',
+      'Die Einladungsliste kann auf Wunsch auch Angemeldete, Unsichere und Absagen enthalten.',
       'Ein Spieler kann nicht mehr aus Versehen mit zwei Charakteren in derselben Aufstellung stehen, auch nicht auf der Ersatzbank. Die Seite nennt den Charakter, der schon drin ist.',
     ],
   },

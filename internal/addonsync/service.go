@@ -82,8 +82,9 @@ func NewService(repo *Repo, raids *raid.Repo, series *raidseries.Repo, attendanc
 // character name, because the roster snapshot keeps the name from accept time
 // and a renamed character could not be invited under it. Players without a
 // roster slot who answered on the website (pending signup, unsure, declined)
-// follow with their answer, for the game calendar event (ADR 134).
-func (s *Service) InviteExport(ctx context.Context, raidID int64, includeBench bool) (string, error) {
+// follow with their answer only when includeAnswers is set, because addons
+// without the calendar sync report these lines as unreadable (ADR 134).
+func (s *Service) InviteExport(ctx context.Context, raidID int64, includeBench, includeAnswers bool) (string, error) {
 	rd, err := s.getRaid(ctx, raidID)
 	if err != nil {
 		return "", err
@@ -103,11 +104,13 @@ func (s *Service) InviteExport(ctx context.Context, raidID int64, includeBench b
 		}
 		members = append(members, InviteMember{Name: name, Role: row.Role, Class: row.Class, IsBench: row.IsBench})
 	}
-	answers, err := s.answerMembers(ctx, raidID, rows)
-	if err != nil {
-		return "", err
+	if includeAnswers {
+		answers, err := s.answerMembers(ctx, raidID, rows)
+		if err != nil {
+			return "", err
+		}
+		members = append(members, answers...)
 	}
-	members = append(members, answers...)
 	realmStart, err := s.realmStart(ctx, rd)
 	if err != nil {
 		return "", err

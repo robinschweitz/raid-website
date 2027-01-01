@@ -221,16 +221,6 @@ function RaidLedgerPage({ addon, error }: { addon?: AddonDownload, error: string
         <Tip><strong>Gut zu wissen:</strong> Datum und Uhrzeit stehen nur bei Raids aus einer <strong>Raidserie</strong> in der Liste, in der Zeitzone der Serie (Serverzeit). Der Spielkalender nimmt nur Termine in der Zukunft und Titel bis 100 Zeichen.</Tip>
       </Feature>
 
-      <Feature title="2b. Spielkalender mit der Website abgleichen">
-        <p>Die Einladungsliste enthält nicht nur die Aufstellung: Wer auf der Website <strong>angemeldet</strong> ist, <strong>unsicher</strong> ist oder <strong>abgesagt</strong> hat und noch keinen Platz in der Aufstellung hat, steht mit dieser Antwort darunter. Diese Charaktere kommen nur in den Kalender-Termin, nie in die Raidgruppe.</p>
-        <ol>
-          <li><strong>ABGLEICHEN</strong> (im Reiter <em>RAID</em> unter der Einladungsliste, oder <code>/ledger calendar sync</code>) öffnet den bestehenden Termin und lädt Fehlende ein; nach TERMIN ERSTELLEN läuft das automatisch. Danach heißt der Knopf <strong>STATUS SETZEN (n)</strong>: Ein Klick setzt die Status (Aufstellung <em>Bestätigt</em>, Ersatzbank <em>Ersatzbank</em>, Anmeldung <em>Zugesagt</em>, Absage <em>Abgelehnt</em>) und meldet kurz danach, wie viele davon im Kalender angekommen sind.</li>
-          <li>Eine Antwort, die ein Spieler selbst im Kalender gegeben hat, wird <strong>nie überschrieben</strong>. Sagt jemand aus der Aufstellung im Spiel ab, nennt RaidLedger ihn im Chat.</li>
-          <li><strong>ANTWORTEN FÜR WEBSEITE</strong> (<code>/ledger calendar export</code>) liest alle Antworten des Termins aus. Kopiere den Text und füge ihn im Raid unter <em>Aufstellung</em> → <em>Antworten aus dem Spielkalender</em> ein: Die Website zeigt eine Vorschau, Zusagen werden zu offenen Anmeldungen mit der Main-Spec, Absagen zu „kann nicht“. An der Aufstellung ändert sich dabei nichts.</li>
-        </ol>
-        <Tip><strong>Gut zu wissen:</strong> Zum Ändern eines Termins muss man ihn erstellt haben oder Moderator sein. Der 3.3.5-Kalender kennt kein „Vorläufig“: Wer auf der Website unsicher ist, bleibt im Kalender „Eingeladen“.</Tip>
-      </Feature>
-
       <Feature title="3. Würfeln nach unseren Regeln" shot={<Shot name="raidledger-wurf-chat" caption="Ansagen im Gruppenchat: Wurfstart, Countdown, Gewinner mit bisherigen Items" width={414} height={118} />}>
         <p>Im Reiter <strong>BEUTE</strong> das Item auswählen und <strong>WÜRFELN</strong> klicken (oder <code>/ledger start</code>): Der Raid hat 30 Sekunden, einstellbar unter <strong>EINSTELLUNGEN</strong>. Zur Hälfte und zu einem Viertel der Zeit erinnert das Addon.</p>
         <ul>

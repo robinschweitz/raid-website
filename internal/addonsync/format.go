@@ -29,9 +29,8 @@ const maxEnhancedPoints = 50
 var ErrInvalidPayload = errors.New("invalid addon export")
 
 // Website answers of players without a roster slot, written as the fifth
-// field of an invite line (ADR 134). RaidLedger never invites these characters
-// into the raid group; it only puts them into the calendar event with the
-// matching status.
+// field of an invite line (ADR 134). They are meant for the calendar event only,
+// never for the raid group.
 const (
 	InviteSignup    = "SIGNUP"
 	InviteTentative = "TENTATIVE"
@@ -54,9 +53,8 @@ type InviteMember struct {
 //	RS2;INV;<raidID>;<raidName>;<raidSize>[;<YYYY-MM-DD>;<HH:MM>]
 //	<name>;<role>;<class>;<bench 0/1>[;<SIGNUP|TENTATIVE|DECLINED>]
 //
-// Roster lines keep four fields, so RaidLedger versions before the calendar
-// sync still read them; they report answer lines (five fields) as unreadable
-// and skip them. realmStart is the scheduled start already converted to realm time; RaidLedger
+// Roster lines keep four fields, so every RaidLedger version reads them.
+// Versions without the calendar sync skip answer lines (five fields). realmStart is the scheduled start already converted to realm time; RaidLedger
 // uses date and time for its calendar event. Without it the header ends after
 // the size, which RaidLedger reads as well.
 func BuildInviteExport(raidID int64, raidName string, raidSize *int, realmStart *time.Time, members []InviteMember) string {

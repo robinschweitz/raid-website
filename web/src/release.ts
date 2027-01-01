@@ -1,8 +1,16 @@
-export const appVersion = '1.0.114'
+export const appVersion = '1.0.115'
 
 export const changelog = [
   {
     version: appVersion,
+    title: 'Raidserien laufen nach Absagen weiter',
+    changes: [
+      'Wird ein Raid einer Serie abgesagt, legt die Website dafür den nächsten Termin an. Die Serie läuft nicht mehr leer.',
+      'Admins beenden eine Raidserie jetzt beim Bearbeiten mit „Serie beendet“ und können sie dort auch fortsetzen.',
+    ],
+  },
+  {
+    version: '1.0.114',
     title: 'Loot-Import: Fokus und freie BoE-Würfe',
     changes: [
       'Der Loot-Import liest jetzt Fokus-Würfe (101–200) aus RaidLedger. Sie zählen als Main-Spec und kosten keine EP.',
@@ -591,7 +599,7 @@ export const changelog = [
     ],
   },
   {
-    version: appVersion,
+    version: '1.0.24',
     title: 'Schattengram im Raid: freie Auswahl aus der Aufstellung',
     changes: [
       'Bei „Schattengram im Raid“ kann die Raidleitung jetzt auch Krieger, Paladine und Todesritter aus der Aufstellung einteilen, die nicht auf der Schattengram-Liste stehen.',

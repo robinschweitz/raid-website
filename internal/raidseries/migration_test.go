@@ -65,6 +65,8 @@ func TestSeriesMigrationPreservesLegacyHistoryWithoutDefaults(t *testing.T) {
 		if pass == 0 {
 			apply("089_ep_pools.up.sql")
 		}
+		// The same holds for the end of a series (ADR 137).
+		apply("096_raid_series_ended.up.sql")
 		for _, table := range []string{"raid_series", "raids"} {
 			var columns int
 			if err := database.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = 'ep_pool_id'", table).Scan(&columns); err != nil {

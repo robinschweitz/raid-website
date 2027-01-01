@@ -10,7 +10,7 @@ import { EpPoolsPanel } from '../components/EpPoolsPanel'
 import { useEpPools } from '../epPools'
 
 const weekdays = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag']
-const emptySchedule = { name: '', name_template: '', next_raid_number: '1', raid_leader_id: '', extra_leaders: [] as number[], weekdays: [] as number[], interval_weeks: '', start_time: '', plan_weeks_ahead: '0', catalog_instance_id: '', raid_size: '', ep_pool_id: '', ep_award: '10' }
+const emptySchedule = { name: '', name_template: '', next_raid_number: '1', raid_leader_id: '', extra_leaders: [] as number[], weekdays: [] as number[], interval_weeks: '', start_time: '', plan_weeks_ahead: '0', catalog_instance_id: '', raid_size: '', ep_pool_id: '', ep_award: '10', ended: false }
 
 export function RaidSeriesPage() {
   const { player } = useAuth()
@@ -50,7 +50,7 @@ export function RaidSeriesPage() {
     if (!isAdmin || isPending() || !isActive()) return
     ++editVersion.current
     setEditingID(row?.id ?? null)
-    setSchedule(row ? { name: row.name, name_template: row.name_template ?? '', next_raid_number: String(row.next_raid_number ?? 1), raid_leader_id: String(row.raid_leader_id), extra_leaders: (row.leader_ids ?? []).slice(1), weekdays: [...row.weekdays], interval_weeks: String(row.interval_weeks), start_time: row.start_time, plan_weeks_ahead: String(row.plan_weeks_ahead ?? 0), catalog_instance_id: row.catalog_instance_id ?? '', raid_size: row.raid_size == null ? '' : String(row.raid_size), ep_pool_id: row.ep_pool_id == null ? '0' : String(row.ep_pool_id), ep_award: String(row.ep_award ?? 10) } : emptySchedule)
+    setSchedule(row ? { name: row.name, name_template: row.name_template ?? '', next_raid_number: String(row.next_raid_number ?? 1), raid_leader_id: String(row.raid_leader_id), extra_leaders: (row.leader_ids ?? []).slice(1), weekdays: [...row.weekdays], interval_weeks: String(row.interval_weeks), start_time: row.start_time, plan_weeks_ahead: String(row.plan_weeks_ahead ?? 0), catalog_instance_id: row.catalog_instance_id ?? '', raid_size: row.raid_size == null ? '' : String(row.raid_size), ep_pool_id: row.ep_pool_id == null ? '0' : String(row.ep_pool_id), ep_award: String(row.ep_award ?? 10), ended: !!row.ended_at } : emptySchedule)
     setError('')
   }
 
@@ -65,7 +65,7 @@ export function RaidSeriesPage() {
     await submit(async () => {
       setError('')
       try {
-        const { catalog_instance_id, raid_size, name_template, next_raid_number, extra_leaders, raid_leader_id, ep_pool_id, ep_award, ...fields } = schedule
+        const { catalog_instance_id, raid_size, name_template, next_raid_number, extra_leaders, raid_leader_id, ep_pool_id, ep_award, ended, ...fields } = schedule
         const trimmedTemplate = name_template.trim()
         // The first leader comes first; the others follow once each (ADR 112).
         const firstLeader = Number(raid_leader_id)
@@ -75,6 +75,7 @@ export function RaidSeriesPage() {
           // An empty choice on a new series keeps the server default: the first pool (ADR 113).
           ...(ep_pool_id !== '' ? { ep_pool_id: Number(ep_pool_id) } : {}),
           ep_award: Number(ep_award),
+          ...(editingID !== null ? { ended } : {}),
         }
         const saved = editingID === null
           ? await api.post<RaidSeries>('/api/v1/raid-series', body)
@@ -114,7 +115,7 @@ export function RaidSeriesPage() {
       <label>Intervall in Wochen<input disabled={pending} required type="number" min="1" step="1" placeholder="Wochenintervall" value={schedule.interval_weeks} onChange={(e) => setSchedule({ ...schedule, interval_weeks: e.target.value })} /></label>
       <label>Startzeit (Serverzeit)<input disabled={pending} required type="time" value={schedule.start_time} onChange={(e) => setSchedule({ ...schedule, start_time: e.target.value })} /></label>
       <label>Automatisch im Voraus planen (Wochen, 0 = aus)<input aria-label="Wochen im Voraus" disabled={pending} required type="number" min="0" step="1" value={schedule.plan_weeks_ahead} onChange={(e) => setSchedule({ ...schedule, plan_weeks_ahead: e.target.value })} /></label>
-      <p className="muted">Hält so viele Wochen an Raids dieser Serie angelegt, mit offener Anmeldung. Aufgefüllt wird beim Speichern der Serie und bei jedem Archivieren.</p>
+      <p className="muted">Hält so viele Wochen an Raids dieser Serie angelegt, mit offener Anmeldung. Aufgefüllt wird beim Speichern der Serie, bei jedem Archivieren und bei jeder Absage. Für einen abgesagten Raid kommt hinten ein neuer Termin dazu.</p>
       <fieldset disabled={pending}><legend>Enhance Points</legend>
         <label>EP-Topf<select aria-label="EP-Topf der Serie" value={schedule.ep_pool_id} onChange={(e) => setSchedule({ ...schedule, ep_pool_id: e.target.value })}>
           {editingID === null && <option value="">Standard ({pools[0]?.name ?? 'erster EP-Topf'})</option>}
@@ -126,6 +127,10 @@ export function RaidSeriesPage() {
       </fieldset>
       {catalogError && <ErrorMessage>{catalogError}</ErrorMessage>}
       <CatalogAssociationFields catalog={catalog} instanceID={schedule.catalog_instance_id} raidSize={schedule.raid_size} disabled={pending} existingInstanceID={existing?.catalog_instance_id ?? ''} existingRaidSize={existing?.raid_size == null ? '' : String(existing.raid_size)} onChange={(instance, size) => { if (!isPending() && isActive()) setSchedule({ ...schedule, catalog_instance_id: instance, raid_size: size }) }} />
+      {editingID !== null && <fieldset disabled={pending}><legend>Serie beenden</legend>
+        <label className="check"><input type="checkbox" aria-label="Serie beendet" checked={schedule.ended} onChange={(e) => setSchedule({ ...schedule, ended: e.target.checked })} /> Serie beendet</label>
+        <p className="muted">Eine beendete Serie bekommt keine neuen Raids mehr. Schon angelegte Raids bleiben und lassen sich einzeln absagen. Ohne Häkchen läuft die Serie weiter.</p>
+      </fieldset>}
       {!associationValid && <ErrorMessage>Bitte eine verfügbare Raidgröße zur Raidinstanz auswählen.</ErrorMessage>}
       <button disabled={pending || schedule.weekdays.length === 0 || !associationValid} type="submit">Serie speichern</button>
       {editingID !== null && <button disabled={pending} type="button" onClick={() => edit(null)}>Bearbeitung abbrechen</button>}
@@ -134,16 +139,16 @@ export function RaidSeriesPage() {
   return <div>
     <p><Link to="/roster">← Gildenkonfiguration</Link></p>
     <div className="page-heading"><div><p className="eyebrow">Administration</p><h1>Raidserien</h1></div></div>
-    <p className="muted">Beim Archivieren entsteht der nächste zukünftige Termin nach dieser Konfiguration; abgesagte Termine werden übersprungen. Raids lassen sich auch auf der Raidseite im Voraus anlegen. Startzeiten sind Serverzeit (deutsche Zeit, mit Sommerzeit), nicht die Zeitzone des Browsers.</p>
+    <p className="muted">Beim Archivieren entsteht der nächste zukünftige Termin nach dieser Konfiguration; abgesagte Termine werden übersprungen. Auch nach einer Absage läuft die Serie weiter, bis du sie hier beendest. Raids lassen sich auch auf der Raidseite im Voraus anlegen. Startzeiten sind Serverzeit (deutsche Zeit, mit Sommerzeit), nicht die Zeitzone des Browsers.</p>
     {error && <ErrorMessage>{error}</ErrorMessage>}
     {notice && <p className="notice" role="status">{notice}</p>}
     {isAdmin && editingID === null && <details className="card editor-disclosure"><summary>Neue Raidserie</summary>{editorForm}</details>}
     <ul className="series-directory">{series.map((s) => <li className={`card${editingID === s.id ? ' is-editing' : ''}`} key={s.id}>
-      <h2>{s.name}</h2>
+      <h2>{s.name}{s.ended_at && <> <span className="badge">Beendet</span></>}</h2>
       {isAdmin && editingID === s.id ? editorForm : <>
         <p>{s.weekdays.map((day) => weekdays[day]).join(', ')} · {s.start_time}</p>
         <p className="muted">{s.interval_weeks === 1 ? 'Jede Woche' : `Alle ${s.interval_weeks} Wochen`}</p>
-        {!!s.plan_weeks_ahead && <p className="muted">Automatisch {s.plan_weeks_ahead === 1 ? '1 Woche' : `${s.plan_weeks_ahead} Wochen`} im Voraus geplant</p>}
+        {!!s.plan_weeks_ahead && !s.ended_at && <p className="muted">Automatisch {s.plan_weeks_ahead === 1 ? '1 Woche' : `${s.plan_weeks_ahead} Wochen`} im Voraus geplant</p>}
         {s.name_template && <p className="muted">Namensvorlage: {s.name_template} · Nächste Nummer: {s.next_raid_number}</p>}
         <p className="muted">Raidleitung: {(s.leader_ids?.length ? s.leader_ids : [s.raid_leader_id]).map(playerName).join(', ')}{s.catalog_instance_id && ` · ${catalog?.instances.find((instance) => instance.id === s.catalog_instance_id)?.name ?? `Instanz #${s.catalog_instance_id}`}${s.raid_size ? ` · ${s.raid_size} Spieler` : ''}`}</p>
         <p className="muted">{s.ep_pool_id == null || s.ep_award === 0 ? 'Keine EP beim Archivieren' : `+${s.ep_award ?? 10} EP im Topf ${poolName(s.ep_pool_id)}`}{s.ep_pool_id == null && ' · kein Enhanced-Loot'}</p>

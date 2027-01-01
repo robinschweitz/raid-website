@@ -22,7 +22,9 @@ var (
 	ErrLocalTimeNonexistent   = errors.New("local occurrence does not exist")
 	ErrLocalTimeAmbiguous     = errors.New("local occurrence is ambiguous")
 	ErrScheduleRange          = errors.New("schedule exceeds representable calendar range")
-	ErrPoolNotFound           = errors.New("ep pool not found")
+	// ErrEnded: an ended series gets no new raids (FR-9.11).
+	ErrEnded        = errors.New("raid series has ended")
+	ErrPoolNotFound = errors.New("ep pool not found")
 )
 
 // Timezone is the one timezone of every series: the realm's server time (ADR 114).
@@ -94,6 +96,8 @@ type Changes struct {
 	// EPPoolID sets the EP pool; a pointer to 0 means "no pool" (ADR 113).
 	EPPoolID *int64
 	EPAward  *int
+	// Ended ends the series (true) or resumes it (false) (ADR 137).
+	Ended *bool
 }
 
 // Configure creates or patches configuration under the same writer reservation as archival.
@@ -176,6 +180,13 @@ func ConfigureIn(ctx context.Context, repo *Repo, id int64, changes Changes) (*S
 		now := time.Now().UTC().Truncate(time.Microsecond)
 		if id == 0 {
 			series.CreatedAt = now
+		}
+		if changes.Ended != nil {
+			if !*changes.Ended {
+				series.EndedAt = nil
+			} else if series.EndedAt == nil {
+				series.EndedAt = &now
+			}
 		}
 		series.UpdatedAt = now
 		if err := repo.Save(ctx, series); err != nil {

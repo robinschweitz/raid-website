@@ -197,7 +197,7 @@ export function RaidsPage() {
         <form className="card inline-form" onSubmit={onPlan}>
           <p className="muted">Legt alle Raids der Serie bis zum gewählten Tag an, nach deren Wochentagen und Startzeit. Bereits angelegte Termine bleiben unverändert, die Anmeldung ist sofort offen.</p>
           <label>Raidserie<select aria-label="Raidserie für Vorausplanung" disabled={pending} required value={planSeriesID} onChange={(e) => { setPlanSeriesID(e.target.value); setPlanMessage('') }}>
-            <option value="">Raidserie auswählen</option>{series.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            <option value="">Raidserie auswählen</option>{series.filter((s) => !s.ended_at).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select></label>
           <label>Bis einschließlich<input aria-label="Planen bis" disabled={pending} required type="date" value={planUntil} onChange={(e) => { setPlanUntil(e.target.value); setPlanMessage('') }} /></label>
           {planMessage && <p className="success-message" role="status"><span>{planMessage}</span></p>}

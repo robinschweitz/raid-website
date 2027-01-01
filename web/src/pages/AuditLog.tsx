@@ -25,7 +25,7 @@ const fieldLabels: Record<string, string> = {
   poll_type: 'Umfrageart', priority: 'Priorität', is_enhanced: 'Enhanced', scheduled_start: 'Geplanter Start',
   scheduled_end: 'Geplantes Ende', raid_size: 'Raidgröße', cancelled_at: 'Abgesagt am', archived_at: 'Archiviert am',
   completed_at: 'Abgeschlossen am', started_at: 'Gestartet am', name_template: 'Namensvorlage', next_raid_number: 'Nächste Raidnummer',
-  weekdays: 'Wochentage', interval_weeks: 'Intervall (Wochen)', start_time: 'Startzeit', timezone: 'Zeitzone', plan_weeks_ahead: 'Wochen im Voraus geplant',
+  weekdays: 'Wochentage', interval_weeks: 'Intervall (Wochen)', start_time: 'Startzeit', timezone: 'Zeitzone', plan_weeks_ahead: 'Wochen im Voraus geplant', ended_at: 'Beendet am',
   sort_order: 'Reihenfolge', queue_position: 'Listenplatz', shards_collected: 'Gesammelte Splitter', shard_target: 'Splitterziel', next_collector: 'Nächster Sammler', neighbor: 'Getauschter Listenplatz', color: 'Farbe', username: 'Benutzername', password_changed: 'Passwort geändert',
   security_key: 'Sicherheitsschlüssel', purpose: 'Zweck', locked_at: 'Gesperrt am', used_at: 'Verwendet am',
   expired_at: 'Abgelaufen am', sent_at: 'Versendet am', revoked_at: 'Widerrufen am', expires_at: 'Gültig bis',

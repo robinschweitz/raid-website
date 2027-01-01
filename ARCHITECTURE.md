@@ -173,7 +173,7 @@ and similar notes say which specified parts the code does not have yet. All rows
 | `unclaimedloot` | Items that went to nobody | No player effect | unclaimed loot | FR-15 | SUPPORTED |
 | `enhancepoints` | EP pools, EP ledger, balances per pool, item locks | 150-EP lock threshold per pool, competing locks, ownership, unique pool names | EP pools, EP transactions, item locks | FR-16, FR-17 | SUPPORTED |
 | `raidcompletion` | Archive: EP award, lock expiry, successor, plan-ahead top-up, preview | Idempotent finalisation, exclusions, successor conflicts | (coordinator) | FR-10.6–10.15 | SUPPORTED |
-| `addonsync` | RS1/RS2 parsing, roster and loot import previews and applies, invite export | Raid-scoped request IDs, importable states | (coordinator) | FR-20 | SUPPORTED |
+| `addonsync` | RS1/RS2 parsing, roster, loot and game-calendar import previews and applies, invite export with website answers | Raid-scoped request IDs, importable states, only freshly proposed calendar actions | (coordinator) | FR-20 | SUPPORTED |
 | `addons` | Embedded addon bundles and download zips | Bundle completeness | embedded files | FR-21 | SUPPORTED |
 | `wishlist` | Wishlist items, raid interests, WL2 export | Owner-only writes | wishlist items | FR-19, FR-20.13 | SUPPORTED |
 | `shadowmourne` | Questline list and raid task choices | Eligible classes, stage choice rules | entries, raid tasks | FR-22 | SUPPORTED |
@@ -203,7 +203,9 @@ and similar notes say which specified parts the code does not have yet. All rows
    person → visitor redeems it → account, character link, and session (FR-4).
 5. **Addon exchange.** Website → invite text → person pastes it into RaidLedger. RaidLedger →
    roster or loot text → person pastes it into the website → preview (no writes) → apply through
-   the ordinary roster and loot paths (FR-20). Wishlist: website → WL2 text → RaidWishlist.
+   the ordinary roster and loot paths (FR-20). Game calendar: an addon exports the answers as
+   `RS2;CAL` (not in the bundled RaidLedger yet); `POST /api/v1/raids/{id}/addon-calendar-import/preview` and `.../addon-calendar-import`
+   apply them through `raidsignup`, never to the roster (FR-20.18, ADR 134). Wishlist: website → WL2 text → RaidWishlist.
 
 6. **Find a replacement.** Staff → read-only candidate search for one seat → request to one
    candidate (push after the answer) → the candidate accepts in the inbox → `replacement` checks

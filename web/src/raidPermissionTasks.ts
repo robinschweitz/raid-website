@@ -5,7 +5,12 @@ export type PermissionGroup = { label: string; mask: number; actions: readonly P
 
 const bit = (n: number) => 2 ** n
 
-export const actionBits = { addAttendance: bit(7) } as const
+export const actionBits = {
+  addAttendance: bit(7),
+  previewRoster: bit(12),
+  // Applying calendar answers also sets and removes absences (FR-20.18).
+  importCalendar: bit(0) + bit(4) + bit(13),
+} as const
 
 function group(label: string, actions: readonly PermissionAction[]): PermissionGroup {
   return { label, actions, mask: actions.reduce((mask, [value]) => mask + value, 0) }

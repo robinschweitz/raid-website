@@ -17,6 +17,7 @@ import { canonicalClass, useCharacterOptions } from '../characterOptions'
 import { SpecSelect } from '../components/SpecSelect'
 import { RaidQuickAdd } from '../components/RaidQuickAdd'
 import { AddonInviteExport } from '../components/AddonInviteExport'
+import { AddonCalendarImport } from '../components/AddonCalendarImport'
 import { AddonLootImport } from '../components/AddonLootImport'
 import { UnclaimedLootList } from '../components/UnclaimedLoot'
 import { RaidKills } from '../components/RaidKills'
@@ -204,6 +205,7 @@ function RaidDetail({ raidID, initialView }: Props) {
   const canRoster = !!(mask & 1) && editable
   // The replacement search needs the single action "Aufstellung ergänzen" (FR-13.15).
   const canReplace = hasPermission(mask, actionBits.addAttendance) && isActiveRaid
+  const canImportCalendar = hasPermission(mask, actionBits.previewRoster) && hasPermission(mask, actionBits.importCalendar) && isActiveRaid
   const canLoot = !!(mask & 4) && editable
   const canWrite = view === 'roster' ? canRoster : view === 'loot' ? canLoot : canRoster || canLoot
   const attNeedsReason = !!raid?.archived_at
@@ -1105,7 +1107,8 @@ function RaidDetail({ raidID, initialView }: Props) {
         {canReplace && <ReplacementSearchPanel controls={replacementSearch} raidID={raidID} attendance={attendance} declined={absenceReasons} classSpecs={classSpecs} playerName={playerName} onRosterChanged={load} />}
         <p className="muted setup-caption">Gespeicherte Aufstellung dieses Raids. Die Ersatzbank folgt derselben EP-Regel.</p>
         {raid.status !== 'CANCELLED' && <ShadowmourneRaidCard raidID={raidID} rosterKey={attendance.map((row) => row.character_id).join(',')} />}
-        {canManage && attendance.length > 0 && <AddonInviteExport raidID={raidID} rosterKey={attendance.map((row) => `${row.id}:${row.character_id}:${row.is_bench}`).join(',')} />}
+        {canManage && <AddonInviteExport raidID={raidID} rosterKey={attendance.map((row) => `${row.id}:${row.character_id}:${row.is_bench}`).join(',')} />}
+        {canImportCalendar && <AddonCalendarImport raidID={raidID} onImported={load} />}
         {canWrite && isActiveRaid && <AddonRosterImport raidID={raidID} onImported={load} onQuickAdd={(name) => { editAttendance(null); setQuickAddName(name); setQuickAdd(true) }} />}
       </section>
 

@@ -1,8 +1,18 @@
-export const appVersion = '1.0.109'
+export const appVersion = '1.0.110'
 
 export const changelog = [
   {
     version: appVersion,
+    title: 'Ein Platz pro Spieler und Vorbereitung für den Spielkalender',
+    changes: [
+      'Die Website ist für den Abgleich mit dem Spielkalender vorbereitet. Nutzbar wird er, sobald eine RaidLedger-Version ihn unterstützt.',
+      'Neu im Raid unter „Aufstellung“: „Antworten aus dem Spielkalender“. Zusagen aus dem Spiel werden zu offenen Anmeldungen, Absagen zu „kann nicht“. Erst kommt eine Vorschau, dann übernimmst du die Auswahl.',
+      'Die Einladungsliste kann auf Wunsch auch Angemeldete, Unsichere und Absagen enthalten.',
+      'Ein Spieler kann nicht mehr aus Versehen mit zwei Charakteren in derselben Aufstellung stehen, auch nicht auf der Ersatzbank. Die Seite nennt den Charakter, der schon drin ist.',
+    ],
+  },
+  {
+    version: '1.0.109',
     title: 'Eigenen GearScore setzen',
     changes: [
       'Im Charakterprofil kannst du neben den Specs jetzt auch den GearScore deines eigenen Charakters eintragen.',

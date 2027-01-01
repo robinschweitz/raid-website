@@ -4552,3 +4552,50 @@ test('visitor search limit is shown in German on registration (REQ-ACCOUNT-014)'
   await flush(view)
   assert.match(text(view.tree), /Zu viele Anfragen.*zehn Minuten/)
 })
+
+test('calendar answers are previewed first; only ticked proposals are applied (ADR 134)', async () => {
+  const s = setup({ id: 1, role: 'RAIDASSISTENT' })
+  let reloads = 0
+  const view = s.mount(s.load('components/AddonCalendarImport.tsx').AddonCalendarImport, { raidID: 8, onImported: async () => { reloads++ } })
+  const row = (id, name, answer, action, notes = []) => ({ line_number: id, name, answer, status: 'known', character_id: id, character_name: name, player_id: id, class: 'Magier', website_states: id === 21 ? ['roster'] : [], roster_character: '', action, spec: '', notes, errors: [] })
+  nodes(view.tree, (n) => n.type === 'textarea')[0].props.onChange(change('RS2;CAL;8;Leitung;1'))
+  view.render()
+  button(view, 'Abgleichen').props.onClick()
+  assert.equal(writes(s)[0].url, '/api/v1/raids/8/addon-calendar-import/preview')
+  writes(s)[0].resolve({ raid_id: 8, header_raid_id: 8, recorder: 'Leitung', warnings: [], rows: [
+    row(20, 'Zusager', 'accepted', 'signup'),
+    row(21, 'Absager', 'declined', 'decline', ['Bleibt mit Absager in der Aufstellung; dort lässt sich Ersatz suchen.']),
+    row(22, 'Still', 'invited', 'none'),
+  ] })
+  await flush(view)
+  assert.match(text(view.tree), /An der Aufstellung ändert sich dabei nichts/)
+  assert.match(text(view.tree), /Bleibt mit Absager in der Aufstellung/)
+  const boxes = nodes(view.tree, (n) => n.type === 'input' && n.props.type === 'checkbox')
+  assert.equal(boxes.length, 2, 'a row without a proposal cannot be ticked')
+  boxes[1].props.onChange({ target: { checked: false } })
+  view.render()
+  button(view, '1 Antwort übernehmen').props.onClick()
+  assert.equal(writes(s)[1].url, '/api/v1/raids/8/addon-calendar-import')
+  assert.deepEqual(writes(s)[1].body, { payload: 'RS2;CAL;8;Leitung;1', selections: [{ character_id: 20, action: 'signup' }] })
+  writes(s)[1].resolve([{ character_id: 20, character_name: 'Zusager', status: 'signed_up', code: '', message: '' }])
+  await flush(view)
+  assert.equal(reloads, 1)
+  assert.match(text(view.tree), /Zusager.*Angemeldet/)
+})
+
+test('the calendar import needs every right its changes need (FR-20.18)', () => {
+  const { actionBits } = setup().load('raidPermissionTasks.ts')
+  assert.equal(actionBits.previewRoster, 2 ** 12)
+  assert.equal(actionBits.importCalendar, 2 ** 0 + 2 ** 4 + 2 ** 13)
+})
+
+test('the invite list adds website answers only on request (FR-20.16)', async () => {
+  const s = setup({ id: 1, role: 'RAIDASSISTENT' })
+  const view = s.mount(s.load('components/AddonInviteExport.tsx').AddonInviteExport, { raidID: 1, rosterKey: 'a' })
+  assert.equal(s.requests[0].url, '/api/v1/raids/1/addon-invite-export')
+  assert.doesNotMatch(text(view.tree), /RaidLedger-Version mit Kalenderabgleich/)
+  nodes(view.tree, (n) => n.type === 'input' && n.props.type === 'checkbox')[1].props.onChange({ target: { checked: true } })
+  view.render()
+  assert.equal(s.requests[1].url, '/api/v1/raids/1/addon-invite-export?answers=1')
+  assert.match(text(view.tree), /RaidLedger-Version mit Kalenderabgleich/)
+})

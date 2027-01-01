@@ -105,6 +105,7 @@ func New(db *bun.DB, opts Options) (http.Handler, error) {
 		pushSvc = pushSvc.WithSender(opts.PushSender)
 	}
 	corrections := raidcorrection.NewService(raidcorrection.NewRepo(db)).WithExternalClient(registrationFeed)
+	signups := raidsignup.NewService(raidsignup.NewRepo(db))
 	api := v1.NewAPI(v1.Deps{
 		DB:                  db,
 		Auth:                authSvc,
@@ -124,7 +125,7 @@ func New(db *bun.DB, opts Options) (http.Handler, error) {
 		Audit:               audits,
 		Completion:          raidcompletion.NewService(raidcompletion.NewRepo(db)),
 		Corrections:         corrections,
-		Signups:             raidsignup.NewService(raidsignup.NewRepo(db)),
+		Signups:             signups,
 		Recruitment:         recruitment.NewService(db),
 		Shadowmourne:        shadowmourne.NewService(shadowmourne.NewRepo(db), chars),
 		Registration:        registrationSvc,
@@ -143,7 +144,7 @@ func New(db *bun.DB, opts Options) (http.Handler, error) {
 	unclaimed := unclaimedloot.NewService(unclaimedloot.NewRepo(db), raids, catalog)
 	v1.UnclaimedHandlers{Unclaimed: unclaimed, Corrections: corrections}.Register(mux)
 	v1.BossKillHandlers{Kills: bosskill.NewService(bosskill.NewRepo(db)), Corrections: corrections}.Register(mux)
-	v1.AddonSyncHandlers{AddonSync: addonsync.NewService(addonsync.NewRepo(db), raids, raidseries.NewRepo(db), att, chars, players, catalog, lootRepo, points, corrections, unclaimed), Roster: api}.Register(mux)
+	v1.AddonSyncHandlers{AddonSync: addonsync.NewService(addonsync.NewRepo(db), raids, raidseries.NewRepo(db), att, chars, players, catalog, lootRepo, points, corrections, unclaimed, signups), Roster: api}.Register(mux)
 	mux.HandleFunc("GET /health", v1.Health)
 	if spa, err := webui.Handler(); err == nil {
 		mux.Handle("/", spa)

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,10 +28,28 @@ var (
 	ErrInvalid   = errors.New("invalid correction")
 	ErrConflict  = errors.New("attendance already exists")
 	ErrHasLoot   = errors.New("character still holds loot in this raid")
+	// ErrPlayerInRoster means the player already has another character in the
+	// raid's roster (bench included). A player raids with one character; a
+	// different character replaces the existing slot explicitly (ADR 134).
+	ErrPlayerInRoster = errors.New("player already has another character in the roster")
 	// ErrEPShortfall means a correction would take more EP than a player has.
 	// The write is rolled back until staff confirm (FR-16.8).
 	ErrEPShortfall = errors.New("correction would take more EP than the player has")
 )
+
+// PlayerInRosterError names the character that already holds the player's
+// roster slot, so staff see which one to replace. It matches ErrPlayerInRoster.
+type PlayerInRosterError struct {
+	AttendanceID  int64
+	CharacterID   int64
+	CharacterName string
+}
+
+func (e *PlayerInRosterError) Error() string {
+	return fmt.Sprintf("%s: %s", ErrPlayerInRoster.Error(), e.CharacterName)
+}
+
+func (e *PlayerInRosterError) Unwrap() error { return ErrPlayerInRoster }
 
 // MaxAttendanceNoteLength is the longest staff note on a roster row, in characters.
 const MaxAttendanceNoteLength = 200
@@ -270,6 +289,20 @@ func (s *Service) saveAttendance(ctx context.Context, row *attendance.Attendance
 		for _, existing := range rows {
 			if existing.ID != row.ID && existing.PlayerID == row.PlayerID && existing.CharacterID == row.CharacterID {
 				return ErrConflict
+			}
+		}
+		// One roster slot per player (ADR 134). Checked only when a row is added
+		// or moves to another player, so ordinary corrections of rows that
+		// predate this rule (legacy imports, account merges) keep working.
+		if row.ID == 0 || (old != nil && old.PlayerID != row.PlayerID) {
+			for _, existing := range rows {
+				if existing.ID != row.ID && existing.PlayerID == row.PlayerID {
+					name := existing.CharacterName
+					if c, err := r.characters.Get(ctx, existing.CharacterID); err == nil {
+						name = c.Name
+					}
+					return &PlayerInRosterError{AttendanceID: existing.ID, CharacterID: existing.CharacterID, CharacterName: name}
+				}
 			}
 		}
 		var eligibilityBefore map[int64]int

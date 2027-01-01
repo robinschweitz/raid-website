@@ -20,6 +20,7 @@ import (
 	"raid-website/internal/raid"
 	"raid-website/internal/raidcorrection"
 	"raid-website/internal/raidseries"
+	"raid-website/internal/raidsignup"
 	"raid-website/internal/unclaimedloot"
 	"raid-website/internal/validation"
 )
@@ -69,18 +70,22 @@ type Service struct {
 	points      *enhancepoints.Repo
 	corrections *raidcorrection.Service
 	unclaimed   *unclaimedloot.Service
+	signups     *raidsignup.Service
 }
 
 // NewService wires the repositories the addon exchange reads and the
 // correction service that performs the actual loot writes.
-func NewService(repo *Repo, raids *raid.Repo, series *raidseries.Repo, attendanceRepo *attendance.Repo, characters *character.Repo, players *player.Repo, catalog *lootcatalog.Service, lootRepo *loot.Repo, points *enhancepoints.Repo, corrections *raidcorrection.Service, unclaimed *unclaimedloot.Service) *Service {
-	return &Service{repo: repo, raids: raids, series: series, attendance: attendanceRepo, characters: characters, players: players, catalog: catalog, loot: lootRepo, points: points, corrections: corrections, unclaimed: unclaimed}
+func NewService(repo *Repo, raids *raid.Repo, series *raidseries.Repo, attendanceRepo *attendance.Repo, characters *character.Repo, players *player.Repo, catalog *lootcatalog.Service, lootRepo *loot.Repo, points *enhancepoints.Repo, corrections *raidcorrection.Service, unclaimed *unclaimedloot.Service, signups *raidsignup.Service) *Service {
+	return &Service{repo: repo, raids: raids, series: series, attendance: attendanceRepo, characters: characters, players: players, catalog: catalog, loot: lootRepo, points: points, corrections: corrections, unclaimed: unclaimed, signups: signups}
 }
 
 // InviteExport renders the raid roster for the addon. Invites use the live
 // character name, because the roster snapshot keeps the name from accept time
-// and a renamed character could not be invited under it.
-func (s *Service) InviteExport(ctx context.Context, raidID int64, includeBench bool) (string, error) {
+// and a renamed character could not be invited under it. Players without a
+// roster slot who answered on the website (pending signup, unsure, declined)
+// follow with their answer only when includeAnswers is set, because addons
+// without the calendar sync report these lines as unreadable (ADR 134).
+func (s *Service) InviteExport(ctx context.Context, raidID int64, includeBench, includeAnswers bool) (string, error) {
 	rd, err := s.getRaid(ctx, raidID)
 	if err != nil {
 		return "", err
@@ -99,6 +104,13 @@ func (s *Service) InviteExport(ctx context.Context, raidID int64, includeBench b
 			return "", err
 		}
 		members = append(members, InviteMember{Name: name, Role: row.Role, Class: row.Class, IsBench: row.IsBench})
+	}
+	if includeAnswers {
+		answers, err := s.answerMembers(ctx, raidID, rows)
+		if err != nil {
+			return "", err
+		}
+		members = append(members, answers...)
 	}
 	realmStart, err := s.realmStart(ctx, rd)
 	if err != nil {
@@ -301,7 +313,7 @@ func (s *Service) ApplyLootImport(ctx context.Context, raidID, actorID int64, te
 func (s *Service) withTx(tx bun.Tx) *Service {
 	raids := s.raids.WithTx(tx)
 	catalog := lootcatalog.NewService(lootcatalog.NewRepo(tx))
-	return NewService(s.repo.WithTx(tx), raids, s.series.WithTx(tx), s.attendance.WithTx(tx), s.characters.WithTx(tx), s.players.WithTx(tx), catalog, s.loot.WithTx(tx), s.points.WithTx(tx), raidcorrection.NewService(raidcorrection.NewRepo(tx)), unclaimedloot.NewService(unclaimedloot.NewRepo(tx), raids, catalog))
+	return NewService(s.repo.WithTx(tx), raids, s.series.WithTx(tx), s.attendance.WithTx(tx), s.characters.WithTx(tx), s.players.WithTx(tx), catalog, s.loot.WithTx(tx), s.points.WithTx(tx), raidcorrection.NewService(raidcorrection.NewRepo(tx)), unclaimedloot.NewService(unclaimedloot.NewRepo(tx), raids, catalog), raidsignup.NewService(raidsignup.NewRepo(tx)))
 }
 
 func (s *Service) applyLootImport(ctx context.Context, raidID, actorID int64, text string, selections []LootSelection, reason string) ([]LootImportResult, error) {

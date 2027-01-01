@@ -19,6 +19,21 @@ test('Anleitung ist ohne Login erreichbar und zeigt alle Bilder', async ({ page 
     await image.scrollIntoViewIfNeeded()
     await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth)).toBe(1280)
   }
+  for (const image of await page.locator('.push-guide-screen > img').all()) {
+    await image.scrollIntoViewIfNeeded()
+    await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth)).toBe(780)
+  }
   await page.getByRole('heading', { name: 'Anleitung', level: 1 }).scrollIntoViewIfNeeded()
   await testInfo.attach('anleitung', { body: await page.screenshot(), contentType: 'image/png' })
+})
+
+// FR-28.6: the chapter has its own address, also without a session and on a phone.
+test('Das Nachrichten-Kapitel öffnet direkt und passt aufs Handy', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/#/anleitung/nachrichten')
+  await expect(page.getByRole('heading', { name: 'Nachrichten aufs Handy und am PC' })).toBeInViewport()
+  await page.getByRole('button', { name: 'Ich sitze am PC' }).click()
+  await expect(page.getByRole('heading', { name: 'Am PC', exact: true })).toBeInViewport()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+  await testInfo.attach('nachrichten', { body: await page.screenshot(), contentType: 'image/png' })
 })

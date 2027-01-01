@@ -193,7 +193,7 @@ func (a *API) revokeAbsence(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor, _ := ActorID(r)
-	if target != actor && !requireOccurrence(w, r, id, raidpermission.Roster) {
+	if target != actor && !requireOccurrence(w, r, id, raidpermission.RevokeAbsence) {
 		return
 	}
 	if err := a.Signups.Revoke(r.Context(), id, actor, target); err != nil {

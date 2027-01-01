@@ -325,6 +325,27 @@ func (a *API) configureRaidSchedule(w http.ResponseWriter, r *http.Request) {
 	if req.SeriesID != nil && p.Role != validation.RoleAdmin && !requireSeries(w, r, rp.Repo{DB: a.DB}, actor, *req.SeriesID) {
 		return
 	}
+	if req.SeriesID != nil && p.Role != validation.RoleAdmin {
+		repo := rp.Repo{DB: a.DB}
+		old, err := repo.RaidSeries(r.Context(), id)
+		if err != nil {
+			permissionError(w, err)
+			return
+		}
+		if old != *req.SeriesID {
+			for _, sid := range []int64{old, *req.SeriesID} {
+				has, err := repo.SeriesHasRules(r.Context(), sid)
+				if err != nil {
+					permissionError(w, err)
+					return
+				}
+				if has {
+					permissionError(w, rp.ErrForbidden)
+					return
+				}
+			}
+		}
+	}
 	if req.ScheduledStart != nil {
 		var raw string
 		if err := json.Unmarshal(req.ScheduledStart, &raw); err != nil {

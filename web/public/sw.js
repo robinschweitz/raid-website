@@ -7,6 +7,7 @@ const messages = {
   poll: { body: 'Es gibt eine neue Umfrage.', url: '/#/polls' },
   raid: { body: 'Es wurde ein neuer Raid geplant.', url: '/#/raids' },
   roster: { body: 'Du stehst in einer Raid-Aufstellung.', url: '/#/' },
+  replacement: { body: 'Du wirst als Ersatz angefragt.', url: '/#/' },
 }
 const fallbackMessage = { body: 'Es gibt Neuigkeiten in RAID.', url: '/#/' }
 

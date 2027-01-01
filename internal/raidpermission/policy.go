@@ -3,15 +3,56 @@ package raidpermission
 
 import "raid-website/internal/validation"
 
-// Actions represents the four independently configurable groups of staff rights.
-type Actions uint8
+// Actions is a set of individually assignable raid staff actions (FR-1.15).
+// The first four bits are the former task groups; each still names the one
+// action it kept, and migration 093 expanded stored groups into Group* sets.
+type Actions uint32
 
 const (
 	Roster Actions = 1 << iota
 	AbsenceNotes
 	LootEP
 	Planning
-	All = Roster | AbsenceNotes | LootEP | Planning
+	RevokeAbsence
+	SignupAvailability
+	AcceptSignup
+	AddAttendance
+	EditAttendance
+	RemoveAttendance
+	QuickAdd
+	AssignTask
+	PreviewRoster
+	ImportRoster
+	EditLoot
+	WithdrawLoot
+	AddKill
+	EditKill
+	RemoveKill
+	AddUnclaimed
+	RemoveUnclaimed
+	PreviewLoot
+	ImportLoot
+	ReadWishlist
+	CancelRaid
+	ReopenRaid
+	PreviewArchive
+	ArchiveRaid
+	ReadTemplate
+	WriteTemplate
+	SetLeaders
+	All = (SetLeaders << 1) - 1
+)
+
+// The former task groups, as the actions whose routes each of them guarded
+// before ADR 130. Migration 093 uses the same values.
+const (
+	GroupRoster = Roster | RevokeAbsence | SignupAvailability | AcceptSignup | AddAttendance |
+		EditAttendance | RemoveAttendance | QuickAdd | AssignTask | PreviewRoster | ImportRoster
+	GroupAbsenceNotes = AbsenceNotes
+	GroupLootEP       = LootEP | EditLoot | WithdrawLoot | AddKill | EditKill | RemoveKill |
+		AddUnclaimed | RemoveUnclaimed | PreviewLoot | ImportLoot | ReadWishlist
+	GroupPlanning = Planning | CancelRaid | ReopenRaid | PreviewArchive | ArchiveRaid |
+		ReadTemplate | WriteTemplate | SetLeaders
 )
 
 // Policy is an admin-configured ceiling. AssignedOnly uses the leaders of the

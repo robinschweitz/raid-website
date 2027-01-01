@@ -1,8 +1,34 @@
-export const appVersion = '1.0.103'
+export const appVersion = '1.0.106'
 
 export const changelog = [
   {
     version: appVersion,
+    title: 'Anleitung für Nachrichten auf Handy und PC',
+    changes: [
+      'Die Anleitung hat ein neues Kapitel „Nachrichten aufs Handy und am PC“ mit Bildern für Android, iPhone und PC.',
+      'Im Konto führt bei „Benachrichtigungen“ ein Link direkt dorthin, auf dem iPhone auch im Hinweis zum Startbildschirm.',
+    ],
+  },
+  {
+    version: '1.0.105',
+    title: 'Ersatz suchen und anfragen',
+    changes: [
+      'Unter der Aufstellung findet das Raidteam mit „Ersatz suchen“ passende Spieler für einen frei werdenden Platz und fragt sie direkt an.',
+      'Hat jemand abgesagt, führt „Ersatz finden“ direkt am Spieler zur Suche für diesen Platz. Auf die Ersatzbank kommt er weiterhin über den Stift.',
+      'Wer angefragt wird, sieht das oben auf der Website und hat 15 Minuten zum Annehmen oder Ablehnen. Mitglieder mit aktivierten Benachrichtigungen bekommen zusätzlich eine Nachricht.',
+    ],
+  },
+  {
+    version: '1.0.104',
+    title: 'Berechtigungen zentral und einzeln verwalten',
+    changes: [
+      'Unter Administration → Berechtigungen vergleichen und bearbeiten Admins die Kontorechte des Raidteams. „Nach Raid“ zeigt die wirksamen Rechte und Vertretungen für einen Termin.',
+      'Unter „Nach Serie“ ändern Admins die Leitung einer Raidserie und können einzelne Aufgaben gezielt für eine Person erlauben oder sperren, für alle Termine dieser Serie.',
+      'Raidaufgaben lassen sich einzeln vergeben, etwa Loot eintragen, aber nicht zurückziehen. Bestehende Rechte bleiben dabei genau so, wie sie waren.',
+    ],
+  },
+  {
+    version: '1.0.103',
     title: 'Klarere Meldung bei veralteten Rising-Gods-Profilen',
     changes: [
       'Zeigt die Profilseite eines Charakters bei Rising-Gods noch nicht Stufe 80, obwohl die Suche ihn schon als Stufe 80 listet, sagt die Seite das jetzt ausdrücklich.',

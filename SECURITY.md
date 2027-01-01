@@ -376,9 +376,9 @@ For FR-2.15, a support-view identifier MUST only work with the initiating authen
 
 **SC-045 - Patched Go toolchain**
 - **Status:** ACTIVE
-- **Rule:** `go.mod` MUST name a `toolchain` at least as new as the newest Go patch release that fixes every reachable `govulncheck` finding (currently `go1.26.11`), so that CI and the production build use it even when the host's Go is older. The vulnerability scan of SC-039 MUST run with that toolchain.
+- **Rule:** `go.mod` MUST name a `toolchain` at least as new as the newest Go patch release that fixes every reachable `govulncheck` finding (currently `go1.26.12`), so that CI and the production build use it even when the host's Go is older. The vulnerability scan of SC-039 MUST run with that toolchain.
 - **Enforcement:** `go.mod`; `.github/workflows/ci.yml`; the host update script (SC-037).
-- **Evidence:** `THREAT_MODEL_CODE.md` CT-001: 29 reachable standard-library vulnerabilities with `go1.26.0` were fixed in `go1.26.10`; a later reachable finding, GO-2026-6859, affects `go1.26.10` and is fixed in `go1.26.11`. `go.mod` names `toolchain go1.26.11`, CI checks that its Go is at least that version, and the update service sets `GOTOOLCHAIN=auto` (#102). Code: compliant in the repository; production compliance requires the installed unit and binary to be verified (`deploy/README.md`). Threats: T-046.
+- **Evidence:** `THREAT_MODEL_CODE.md` CT-001: 29 reachable standard-library vulnerabilities with `go1.26.0` were fixed in `go1.26.10`; a later reachable finding, GO-2026-6859, affects `go1.26.10` and is fixed in `go1.26.11`; three further reachable `net/http` findings, GO-2026-7049, GO-2026-7051, and GO-2026-7052, affect `go1.26.11` and are fixed in `go1.26.12`. `go.mod` names `toolchain go1.26.12`, CI checks that its Go is at least that version, and the update service sets `GOTOOLCHAIN=auto` (#102). Code: compliant in the repository; production compliance requires the installed unit and binary to be verified (`deploy/README.md`). Threats: T-046.
 - **Verification:** `govulncheck ./...` with the toolchain from `go.mod` reports no reachable vulnerability; `go version -m` of the production binary shows that toolchain.
 
 **SC-046 - No account hints before a valid code**
@@ -427,7 +427,7 @@ For FR-2.15, a support-view identifier MUST only work with the initiating authen
 - **Status:** ACTIVE
 - **Rule:** The service worker (`/sw.js`) MUST NOT register a `fetch` handler, MUST NOT use Cache Storage, and MUST NOT load other scripts, so no page or API response is kept on the device and every request reaches the server with its normal session and CSRF checks. Its `push` handler MUST read only the `kind` of a message and MUST show the fixed German text for that kind (FR-32.5), or a fixed fallback text for an unknown or unreadable message; it MUST NOT display any other field of the message. Its `notificationclick` handler MUST open only same-origin pages. Adding caching, other message content, or other handlers needs a new owner decision.
 - **Enforcement:** `web/public/sw.js`; `web/src/components/PWAInstall.tsx` (registration only).
-- **Evidence:** FR-28.5, FR-32.5, ADR 101, ADR 102 (owner, 2026-10-24; amended for push). Code: compliant; tests `the service worker caches nothing and handles no requests` and `a push shows only a fixed German text for its kind` in `web/tests/frontend.test.cjs`.
+- **Evidence:** FR-28.5, FR-32.5, ADR 101, ADR 102 (owner, 2026-10-24; amended for push). Code: compliant; tests `the service worker caches nothing and handles no requests` and `a push shows only a fixed German text for its kind`, including `replacement`, in `web/tests/frontend.test.cjs`.
 - **Verification:** After a visit, `caches.keys()` is empty and `sw.js` contains no `fetch` listener; a push whose payload carries extra fields shows only the fixed text.
 
 **SC-053 - Push subscriptions and delivery**

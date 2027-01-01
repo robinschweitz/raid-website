@@ -616,7 +616,6 @@ export interface AddonLootPreviewRow {
 export interface AddonLootPreview {
   missing_kills?: { boss_id: string; boss_name: string; difficulties: string[] }[]
   raid_id: number
-  header_raid_id: number
   recorder: string
   rows: AddonLootPreviewRow[]
   recipient_options: { character_id: number; character_name: string }[]
@@ -643,7 +642,6 @@ export interface AddonRosterPreviewRow {
 
 export interface AddonRosterPreview {
   raid_id: number
-  header_raid_id: number
   recorder: string
   rows: AddonRosterPreviewRow[]
   missing: string[]

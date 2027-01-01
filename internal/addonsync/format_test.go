@@ -40,7 +40,7 @@ func TestParseLootExport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	if export.RaidID != 7 || export.Recorder != "Rüdiger" || !export.StartedAt.Equal(time.Unix(1760000000, 0)) {
+	if export.Recorder != "Rüdiger" || !export.StartedAt.Equal(time.Unix(1760000000, 0)) {
 		t.Fatalf("header: %+v", export)
 	}
 	if len(export.Lines) != 9 {
@@ -103,7 +103,7 @@ func TestParseRosterExport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	if export.RaidID != 7 || export.Recorder != "Rüdiger" || !export.ExportedAt.Equal(time.Unix(1760007200, 0)) || len(export.Members) != 5 {
+	if export.Recorder != "Rüdiger" || !export.ExportedAt.Equal(time.Unix(1760007200, 0)) || len(export.Members) != 5 {
 		t.Fatalf("export: %+v", export)
 	}
 	if m := export.Members[0]; m.Name != "Shanna" || m.ClassToken != "PRIEST" || !m.FirstSeen.Equal(time.Unix(1760000000, 0)) || m.Error != "" {
@@ -118,7 +118,7 @@ func TestParseRosterExport(t *testing.T) {
 		}
 	}
 	v2, err := ParseRosterExport("RS2;ROSTER;7;Rüdiger;1760007200\nShanna;PRIEST;1760000000\nWeltchat;-;1760003600\nkaputt|x|1")
-	if err != nil || v2.RaidID != 7 || len(v2.Members) != 3 || v2.Members[0].Name != "Shanna" || v2.Members[0].ClassToken != "PRIEST" || v2.Members[1].ClassToken != "" || v2.Members[2].Error == "" {
+	if err != nil || len(v2.Members) != 3 || v2.Members[0].Name != "Shanna" || v2.Members[0].ClassToken != "PRIEST" || v2.Members[1].ClassToken != "" || v2.Members[2].Error == "" {
 		t.Fatalf("RS2 roster: %+v %v", v2, err)
 	}
 	for _, text := range []string{"", "RS1|LOOT|7|A|1", "RS1|ROSTER|x|A|1", "RS1|ROSTER|7|A", "RS2;ROSTER;7;A", "RS2;ROSTER;7;A;1;2", "RS2;INV;7;A;1"} {
@@ -152,7 +152,7 @@ func TestParseLootExportV2(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	if export.Version != "RS2" || export.RaidID != 7 || export.Recorder != "Rüdiger" || !export.StartedAt.Equal(time.Unix(1760000000, 0)) || len(export.Lines) != 16 {
+	if export.Version != "RS2" || export.Recorder != "Rüdiger" || !export.StartedAt.Equal(time.Unix(1760000000, 0)) || len(export.Lines) != 16 {
 		t.Fatalf("export: %+v", export)
 	}
 	if l := export.Lines[0]; l.Error != "" || l.State != LootGiven || l.Roll != 87 || l.Spec != SpecMain || l.RollLow != 1 || l.RollHigh != 100 || l.WinnerName != "Shanna" || l.EnhancedPoints() != 0 {

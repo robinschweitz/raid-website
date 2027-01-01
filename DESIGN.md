@@ -412,6 +412,7 @@ All controls are native HTML elements (`button`, `input`, `select`, `textarea`, 
   (Owner 2026-10-22, DQ-2, ADR 104). Unknown classes show the neutral fallback.
 - **Character chip:** name in class colour plus class emblem, owner and spec as muted
   text; `#ID` only when two names would look the same (ADR 069).
+- **Roster EP:** the balance follows the player name as "120 EP" in the key-figure colour, without the roll range (FR-13.23).
 - **Empty state:** short muted sentence; for roles that can act, it names the action to take
   (ADR 069).
 - **EP card:** balance, the shifted roll range preview and history; never a roll, spend or amount

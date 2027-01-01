@@ -10,7 +10,7 @@ import { RaidRosterBoard } from '../components/RaidRosterBoard'
 import { ReplacementSearchPanel, type ReplacementSearchControls } from '../components/ReplacementSearchPanel'
 import { RaidSignups } from '../components/RaidSignups'
 import { RaidLeadersEditor } from '../components/RaidLeadersEditor'
-import { atLeast, catalogModeLabels, catalogRaidSizes, type ArchiveResponse, type Absence, type Attendance, type AttendanceRole, type SignupOverview, type CatalogBoss, type CatalogItemDrop, type Character, type LootAward, type LootCatalog, type Player, type Raid, type RaidSeries, isDeclined } from '../types'
+import { atLeast, catalogModeLabels, catalogRaidSizes, type ArchiveResponse, type Absence, type Attendance, type AttendanceRole, type SignupOverview, type CatalogBoss, type CatalogItemDrop, type Character, type LootAward, type LootCatalog, type Player, type PublicBalance, type Raid, type RaidSeries, isDeclined } from '../types'
 import { matchesCatalogItem } from '../catalog'
 import { actionBits, has as hasPermission } from '../raidPermissionTasks'
 import { canonicalClass, useCharacterOptions } from '../characterOptions'
@@ -129,6 +129,7 @@ function RaidDetail({ raidID, initialView }: Props) {
   const { player: me } = useAuth()
   const [raid, setRaid] = useState<Raid | null>(null)
   const [attendance, setAttendance] = useState<Attendance[]>([])
+  const [epBalances, setEpBalances] = useState<Map<number, number>>(new Map())
   const [loot, setLoot] = useState<RecordedLoot[]>([])
   const [players, setPlayers] = useState<Player[]>([])
   const [leaderIDs, setLeaderIDs] = useState<number[]>([])
@@ -296,6 +297,16 @@ function RaidDetail({ raidID, initialView }: Props) {
   }, [raidID, isActive])
 
   useEffect(() => { void load() }, [load])
+
+  // The raid object is new after every load, so balances follow loot and corrections.
+  useEffect(() => {
+    let active = true
+    if (!raid?.ep_pool_id) { setEpBalances(new Map()); return }
+    api.get<PublicBalance[]>(`/api/v1/points?pool_id=${raid.ep_pool_id}`)
+      .then((rows) => { if (active) setEpBalances(new Map(rows.map((row) => [row.player_id, row.balance]))) })
+      .catch(() => { /* The roster stays usable without the balances. */ })
+    return () => { active = false }
+  }, [raid])
 
   // Staff see withdrawn awards so a withdrawal can be taken back (ADR 126);
   // reloading with the loot list keeps both in step.
@@ -1055,7 +1066,7 @@ function RaidDetail({ raidID, initialView }: Props) {
 
         </div>
         {rosterFiltered && <div className="roster-filter-result"><span className="muted" role="status">{visibleAttendance.length} von {attendance.length} Teilnehmern angezeigt.</span><button type="button" onClick={() => { setRosterSearch(''); setRosterRole(''); setRosterClass(''); setRosterBench('ALL'); setRosterIncomplete(false) }}>Filter zurücksetzen</button></div>}
-        <RaidRosterBoard onFindReplacement={canReplace ? (row) => replacementSearch.current?.findFor(row) : undefined} onBench={canWrite && isActiveRaid ? benchAttendance : undefined} absences={absenceReasons} tentative={tentativeReasons} attendance={visibleAttendance} filtered={rosterFiltered} playerName={playerName} canWrite={canWrite} pending={pending} onEdit={editAttendance} editingID={attEditing?.id} isAddOpen={quickAdd && quickAddName !== ''}>
+        <RaidRosterBoard epBalances={epBalances} onFindReplacement={canReplace ? (row) => replacementSearch.current?.findFor(row) : undefined} onBench={canWrite && isActiveRaid ? benchAttendance : undefined} absences={absenceReasons} tentative={tentativeReasons} attendance={visibleAttendance} filtered={rosterFiltered} playerName={playerName} canWrite={canWrite} pending={pending} onEdit={editAttendance} editingID={attEditing?.id} isAddOpen={quickAdd && quickAddName !== ''}>
         {canWrite && (
           <div>
             {optionsError && <ErrorMessage>{optionsError} <button type="button" onClick={reloadOptions}>Erneut laden</button></ErrorMessage>}

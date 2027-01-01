@@ -5,7 +5,7 @@ import { useSubmission } from '../useSubmission'
 
 import { Checks, PolicyFields, type PermissionPolicy as Policy } from './PermissionFields'
 import { describe } from '../raidPermissionTasks'
-const sources: Record<string, string> = { admin: 'Administrator', role: 'Kontorolle', policy: 'Vom Admin festgelegt', outside_scope: 'Nicht für diesen Termin eingeteilt', substitute: 'Vertretung für diesen Termin', series: 'Mit Aufgabenregel dieser Serie' }
+const sources: Record<string, string> = { admin: 'Administrator', role: 'Kontorolle', policy: 'Vom Admin festgelegt', outside_scope: 'Nicht für diesen Termin eingeteilt', substitute: 'Vertretung für diesen Termin', series: 'Mit Aufgabenregel dieser Serie', inactive: 'Konto ist inaktiv', invalid_policy: 'Ungültige Kontorechte' }
 type Effective = { allowed: number; source: string }
 type Overview = { rights: Effective; delegable: number; substitutes: { player_id: number; grantor_id: number; allowed: number }[]; team: { id: number; name: string; role: string; effective: Effective }[] }
 const explain = (err: unknown) => err instanceof Error ? err.message : 'Berechtigungen konnten nicht geladen werden.'
@@ -14,7 +14,7 @@ export function PlayerRaidRights({playerID}: {playerID: number}) {
   const [open, setOpen] = useState(false), [archived, setArchived] = useState(false)
   const [rows,setRows] = useState<{id:number; name:string; rights: Effective}[]>([]), [error,setError] = useState('')
   useEffect(() => {let live=true; if(open) api.get<typeof rows>(`/api/v1/players/${playerID}/raid-permissions/overview?include_archived=${archived}`).then(v=>{if(live){setRows(v);setError('')}}).catch(err=>{if(live){setRows([]);setError(explain(err))}});return ()=>{live=false}},[open,archived,playerID])
-  return <details onToggle={e=>setOpen(e.currentTarget.open)}><summary>Berechtigungen nach Raid</summary>{open && <><label className="check"><input type="checkbox" checked={archived} onChange={e=>setArchived(e.target.checked)}/> Archivierte Raids anzeigen</label>{error && <ErrorMessage>{error}</ErrorMessage>}<ul>{rows.map(r=><li key={r.id}><a href={`#/raids/${r.id}`}>{r.name}</a>: {describe(r.rights.allowed)}</li>)}</ul></>}</details>
+  return <details onToggle={e=>setOpen(e.currentTarget.open)}><summary>Berechtigungen nach Raid</summary>{open && <><label className="check"><input type="checkbox" checked={archived} onChange={e=>setArchived(e.target.checked)}/> Archivierte Raids anzeigen</label>{error && <ErrorMessage>{error}</ErrorMessage>}<ul>{rows.map(r=><li key={r.id}><a href={`#/raids/${r.id}`}>{r.name}</a>: {describe(r.rights.allowed)} <span className="muted">· {sources[r.rights.source]}</span></li>)}</ul></>}</details>
 }
 
 export function RaidPermissionPanel(props: { raidID: number; admin: boolean; onRefresh: () => Promise<void> }) {
@@ -30,7 +30,7 @@ export function Manager({ raidID, admin, onRefresh }: { raidID: number; admin: b
   useEffect(() => { let live = true; api.get<Overview>(`/api/v1/raids/${raidID}/permissions`).then(v => { if (live) { setData(v); setError('') } }).catch(err => { if (live) setError(explain(err)) }); return () => { live = false } }, [raidID, version])
   return <section>{error && <ErrorMessage>{error}</ErrorMessage>}{data && <>
     <p>Deine Rechte in diesem Raid: <strong>{describe(data.rights.allowed)}</strong> · {sources[data.rights.source]}</p>
-    {!!data.team.length && <><ul>{data.team.map(p => <li key={p.id}><strong>{p.name}</strong>: {describe(p.effective.allowed)}</li>)}</ul>
+    {!!data.team.length && <><ul>{data.team.map(p => <li key={p.id}><strong>{p.name}</strong>: {describe(p.effective.allowed)} <span className="muted">· {sources[p.effective.source]}</span></li>)}</ul>
       <label>Teammitglied <select value={target} onChange={e => setTarget(Number(e.target.value))}><option value={0}>Bitte wählen</option>{data.team.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
       {!!target && <Editor key={`${raidID}:${target}`} raidID={raidID} target={target} admin={admin} data={data} afterSave={async () => {setVersion(v => v + 1); await onRefresh()}} />}
     </>}

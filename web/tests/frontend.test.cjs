@@ -4650,3 +4650,24 @@ test('the EP standing finds a player by player or character name and keeps the r
   assert.match(visitor.find('anna')[0], /^1 Anna/)
   assert.equal(visitor.find('frost').length, 0)
 })
+
+test('raid rights name their source by raid and by player (FR-1.12)', async () => {
+  const s = setup()
+  const { Manager, PlayerRaidRights } = s.load('components/RaidPermissionPanel.tsx')
+  const byRaid = s.mount(Manager, { raidID: 1, admin: false, onRefresh: async () => {} })
+  s.requests.find((r) => r.url === '/api/v1/raids/1/permissions').resolve({ rights: { allowed: 1, source: 'admin' }, delegable: 0, substitutes: [], team: [
+    { id: 2, name: 'Mira', role: 'RAIDASSISTENT', effective: { allowed: 4, source: 'substitute' } },
+    { id: 3, name: 'Carl', role: 'RAIDLEADER', effective: { allowed: 0, source: 'outside_scope' } },
+  ] })
+  await flush(byRaid)
+  const lines = nodes(byRaid.tree, (n) => n.type === 'li').map((n) => text(n))
+  assert.match(lines[0], /Mira.*Vertretung für diesen Termin/)
+  assert.match(lines[1], /Carl.*Nicht für diesen Termin eingeteilt/)
+
+  const byPlayer = s.mount(PlayerRaidRights, { playerID: 2 })
+  byPlayer.tree.props.onToggle({ currentTarget: { open: true } })
+  byPlayer.render()
+  s.requests.find((r) => r.url.startsWith('/api/v1/players/2/raid-permissions/overview')).resolve([{ id: 1, name: 'ICC', rights: { allowed: 4, source: 'series' } }])
+  await flush(byPlayer)
+  assert.match(text(byPlayer.tree), /ICC.*Mit Aufgabenregel dieser Serie/)
+})

@@ -1,8 +1,15 @@
-export const appVersion = '1.0.111'
+export const appVersion = '1.0.112'
 
 export const changelog = [
   {
     version: appVersion,
+    title: 'Herkunft der Raidrechte',
+    changes: [
+      'Die Rechteansicht zeigt jetzt pro Raid und pro Spieler auch, woher ein Recht kommt: Kontorolle, Kontorechte, Serienregel oder Vertretung.',
+    ],
+  },
+  {
+    version: '1.0.111',
     title: 'EP in der Aufstellung und Suche im EP-Stand',
     changes: [
       'In der Raidaufstellung steht neben jedem Spieler sein aktueller EP-Stand im Topf des Raids.',

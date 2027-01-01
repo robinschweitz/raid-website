@@ -67,7 +67,8 @@ events:SetScript("OnEvent", function()
     end
 end)
 
-ns.commands.minimap = function(rest)
+local commands, help = {}, {}   -- registered at the end (FR-RL-060)
+commands.minimap = function(rest)
     rest = ns.lower(ns.trim(rest))
     if rest ~= "on" and rest ~= "off" then
         ns.say(L["usage: /ledger minimap on|off"])
@@ -77,4 +78,6 @@ ns.commands.minimap = function(rest)
     place()
     ns.say(rest == "on" and L["minimap button shown."] or L["minimap button hidden; /ledger minimap on brings it back."])
 end
-table.insert(ns.help, L["/ledger minimap on|off - show or hide the minimap button"])
+table.insert(help, L["/ledger minimap on|off - show or hide the minimap button"])
+
+RaidLedger:RegisterModule("Minimap", { commands = commands, help = help })   -- FR-RL-060

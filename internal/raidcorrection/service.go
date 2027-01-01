@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"raid-website/internal/attendance"
 	"raid-website/internal/audit"
@@ -30,6 +31,9 @@ var (
 	// The write is rolled back until staff confirm (FR-16.8).
 	ErrEPShortfall = errors.New("correction would take more EP than the player has")
 )
+
+// MaxAttendanceNoteLength is the longest staff note on a roster row, in characters.
+const MaxAttendanceNoteLength = 200
 
 // Shortfall names a player whose EP deduction the zero floor limits (FR-16.6).
 type Shortfall struct {
@@ -120,6 +124,10 @@ func (s *Service) ownership(ctx context.Context, r *Repo, playerID int64, charac
 }
 
 func (s *Service) log(ctx context.Context, r *Repo, entity string, id, actor int64, reason string, before, after any) error {
+	return s.logAction(ctx, r, entity, "correction", id, actor, reason, before, after)
+}
+
+func (s *Service) logAction(ctx context.Context, r *Repo, entity, action string, id, actor int64, reason string, before, after any) error {
 	b, err := json.Marshal(before)
 	if err != nil {
 		return err
@@ -128,7 +136,7 @@ func (s *Service) log(ctx context.Context, r *Repo, entity string, id, actor int
 	if err != nil {
 		return err
 	}
-	return r.audit.Insert(ctx, &audit.Log{ActorID: &actor, EntityType: entity, EntityID: strconv.FormatInt(id, 10), Action: "correction", BeforeJSON: string(b), AfterJSON: string(a), Reason: strings.TrimSpace(reason), CreatedAt: time.Now().UTC()})
+	return r.audit.Insert(ctx, &audit.Log{ActorID: &actor, EntityType: entity, EntityID: strconv.FormatInt(id, 10), Action: action, BeforeJSON: string(b), AfterJSON: string(a), Reason: strings.TrimSpace(reason), CreatedAt: time.Now().UTC()})
 }
 
 // SnapshotPatch distinguishes omitted defaults from explicitly blank snapshot values.
@@ -235,6 +243,13 @@ func (s *Service) saveAttendance(ctx context.Context, row *attendance.Attendance
 				return ErrInvalid
 			}
 		}
+		// Only a new or changed note is checked, so older long notes stay editable otherwise.
+		if old == nil || old.Notes != row.Notes {
+			row.Notes = strings.TrimSpace(row.Notes)
+			if utf8.RuneCountInString(row.Notes) > MaxAttendanceNoteLength {
+				return ErrInvalid
+			}
+		}
 		rows, err := r.attendance.ListByRaid(ctx, row.RaidID)
 		if err != nil {
 			return err
@@ -324,6 +339,61 @@ func (s *Service) RemoveAttendance(ctx context.Context, raidID, id, actor int64)
 			return err
 		}
 		return r.audit.Insert(ctx, &audit.Log{ActorID: &actor, EntityType: "attendance", EntityID: strconv.FormatInt(row.ID, 10), Action: "remove", BeforeJSON: string(before), AfterJSON: "null", CreatedAt: time.Now().UTC()})
+	})
+}
+
+// RemoveAttendanceForReplacement removes a candidate's bench row through the
+// owning raid-correction service. Unwithdrawn loot blocks the transfer; quick-add
+// receipts are repointed to the final seat so their idempotency keys remain valid.
+func (s *Service) RemoveAttendanceForReplacement(ctx context.Context, raidID, benchID, targetAttendanceID, actor int64, reason string) error {
+	return s.repo.InTransaction(ctx, func(r *Repo) error {
+		if actor <= 0 {
+			return ErrReason
+		}
+		if _, err := r.players.Get(ctx, actor); err != nil {
+			return referenceError(err)
+		}
+		rd, err := r.raids.Get(ctx, raidID)
+		if err != nil {
+			return referenceError(err)
+		}
+		if rd.ArchivedAt != nil || (rd.Status != validation.RaidStatusPlanned && rd.Status != validation.RaidStatusOpen) {
+			return ErrRaidState
+		}
+		bench, err := r.attendance.Get(ctx, benchID)
+		if err != nil {
+			return referenceError(err)
+		}
+		if bench.RaidID != raidID || !bench.IsBench {
+			return ErrInvalid
+		}
+		target, err := r.attendance.Get(ctx, targetAttendanceID)
+		if err != nil || target.RaidID != raidID || target.IsBench {
+			return ErrInvalid
+		}
+		awards, err := r.loot.ListByRaid(ctx, raidID)
+		if err != nil {
+			return err
+		}
+		for _, award := range awards {
+			if award.WithdrawnAt != nil {
+				continue
+			}
+			if award.AwardedToCharacterID != nil && *award.AwardedToCharacterID == bench.CharacterID {
+				return ErrHasLoot
+			}
+			if award.AwardedToCharacterID == nil && award.AwardedToPlayerID == bench.PlayerID {
+				return ErrHasLoot
+			}
+		}
+		if err := r.repointQuickAddRequests(ctx, bench.ID, target.ID); err != nil {
+			return err
+		}
+		if err := r.attendance.Delete(ctx, bench.ID); err != nil {
+			return err
+		}
+		return s.logAction(ctx, r, "attendance", "replacement_bench_removed", bench.ID, actor,
+			reason, bench, nil)
 	})
 }
 
@@ -517,6 +587,50 @@ func (s *Service) WithdrawLoot(ctx context.Context, raidID, id, actor int64, rea
 	return row, err
 }
 
+// RestoreLoot takes back a withdrawal (ADR 126). The award returns unchanged,
+// so its recipient must still stand in the roster; in a completed raid the EP
+// eligibility change is booked like any other correction (FR-16.5, FR-16.6).
+// The withdrawal never refunded an enhanced cost, so the restore debits nothing.
+func (s *Service) RestoreLoot(ctx context.Context, raidID, id, actor int64, reason string) (*loot.Award, error) {
+	row := &loot.Award{}
+	err := s.repo.InTransaction(ctx, func(r *Repo) error {
+		old, err := r.loot.Get(ctx, id)
+		if err != nil {
+			return referenceError(err)
+		}
+		if old.RaidID != raidID || old.Source != "manual" || old.WithdrawnAt == nil {
+			return ErrInvalid
+		}
+		completed, err := s.check(ctx, r, raidID, actor, reason)
+		if err != nil {
+			return err
+		}
+		if err := loot.ValidateRecipient(ctx, r.loot, old); err != nil {
+			return err
+		}
+		var eligibilityBefore map[int64]int
+		if completed {
+			eligibilityBefore, err = s.pointEligibility(ctx, r, raidID)
+			if err != nil {
+				return err
+			}
+		}
+		*row = *old
+		row.WithdrawnAt, row.WithdrawnByPlayerID, row.WithdrawnReason = nil, nil, nil
+		row.UpdatedAt = time.Now().UTC()
+		if err := r.loot.Update(ctx, row); err != nil {
+			return err
+		}
+		if completed {
+			if err := s.reconcilePoints(ctx, r, raidID, actor, reason, eligibilityBefore); err != nil {
+				return err
+			}
+		}
+		return s.logAction(ctx, r, "loot_award", "restore", row.ID, actor, reason, old, row)
+	})
+	return row, err
+}
+
 func sameCharacter(a, b *int64) bool {
 	if a == nil || b == nil {
 		return a == nil && b == nil
@@ -529,6 +643,14 @@ func (s *Service) pointEligibility(ctx context.Context, r *Repo, raidID int64) (
 	if err != nil {
 		return nil, err
 	}
+	// A raid without a pool, or with award 0, owes nobody points (FR-16.2, ADR 113).
+	poolID, award, err := r.points.RaidEP(ctx, raidID)
+	if err != nil {
+		return nil, err
+	}
+	if poolID == nil {
+		award = 0
+	}
 	desired := make(map[int64]int)
 	for _, row := range rows {
 		if _, exists := desired[row.PlayerID]; exists {
@@ -540,7 +662,7 @@ func (s *Service) pointEligibility(ctx context.Context, r *Repo, raidID int64) (
 			return nil, err
 		}
 		if !hasLoot {
-			desired[row.PlayerID] = 10
+			desired[row.PlayerID] = award
 		}
 	}
 	return desired, nil
@@ -563,6 +685,13 @@ func (s *Service) reconcilePoints(ctx context.Context, r *Repo, raidID, actor in
 	sort.Slice(playerIDs, func(i, j int) bool { return playerIDs[i] < playerIDs[j] })
 	confirmed, _ := ctx.Value(confirmKey{}).(bool)
 	var shortfalls []Shortfall
+	poolID, _, err := r.points.RaidEP(ctx, raidID)
+	if err != nil {
+		return err
+	}
+	if poolID == nil {
+		return nil
+	}
 	// Apply only the eligibility change, never backfill historical raid awards.
 	for _, playerID := range playerIDs {
 		amount := after[playerID] - before[playerID]
@@ -572,7 +701,7 @@ func (s *Service) reconcilePoints(ctx context.Context, r *Repo, raidID, actor in
 		var notTaken int
 		if amount < 0 {
 			// A deduction never takes a balance below 0 and the rest is not taken later (FR-16.6).
-			balance, err := r.points.Balance(ctx, playerID)
+			balance, err := r.points.Balance(ctx, playerID, *poolID)
 			if err != nil {
 				return err
 			}
@@ -587,7 +716,7 @@ func (s *Service) reconcilePoints(ctx context.Context, r *Repo, raidID, actor in
 			}
 		}
 		if amount != 0 {
-			if err := r.points.InsertTransaction(ctx, &enhancepoints.Transaction{PlayerID: playerID, RaidID: &raidID, Amount: amount, Type: "correction_no_mainspec_loot", Reason: strings.TrimSpace(reason), RefType: "raid", RefID: strconv.FormatInt(raidID, 10), ActorID: actor, CreatedAt: time.Now().UTC()}); err != nil {
+			if err := r.points.InsertTransaction(ctx, &enhancepoints.Transaction{PlayerID: playerID, PoolID: *poolID, RaidID: &raidID, Amount: amount, Type: "correction_no_mainspec_loot", Reason: strings.TrimSpace(reason), RefType: "raid", RefID: strconv.FormatInt(raidID, 10), ActorID: actor, CreatedAt: time.Now().UTC()}); err != nil {
 				return err
 			}
 		}

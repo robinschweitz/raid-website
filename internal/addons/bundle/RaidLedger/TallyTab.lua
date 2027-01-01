@@ -134,6 +134,8 @@ local function counts(name)
 end
 
 local function drawList()
+    -- Counted items (FR-RL-039, Rules.lua), e.g. Shadowfrost Shards, only when awarded.
+    list.heading:SetText(L["TALLY THIS RAID"] .. (ns.rules and ns.rules.countedSuffix(core.current()) or ""))
     local names = players()
     playerOffset = math.max(0, math.min(playerOffset, table.getn(names) - table.getn(playerRows)))
     for i, row in ipairs(playerRows) do

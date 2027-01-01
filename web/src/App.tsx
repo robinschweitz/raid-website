@@ -8,6 +8,7 @@ import { LoginPage } from './pages/Login'
 import { DashboardPage } from './pages/Dashboard'
 import { RaidDetailPage } from './pages/RaidDetail'
 import { PlayersPage } from './pages/Players'
+import { PermissionsPage } from './pages/Permissions'
 import { PlayerDetailPage } from './pages/PlayerDetail'
 import { CharacterDetailPage } from './pages/CharacterDetail'
 import { RosterPage } from './pages/Roster'
@@ -18,11 +19,13 @@ import { StatisticsPage } from './pages/Statistics'
 import { PointsPage } from './pages/Points'
 import { GuildCrest } from './components/GuildCrest'
 import { NavIcon } from './components/NavIcon'
+import { ReplacementRequestInbox } from './components/ReplacementRequestInbox'
 import { LootCatalogPage } from './pages/LootCatalog'
 import { RegistrationRequestsPage } from './pages/RegistrationRequests'
 import { ChangelogPage } from './pages/Changelog'
 import { AuditLogPage } from './pages/AuditLog'
 import { WishlistPage } from './pages/Wishlist'
+import { GearManagerPage } from './pages/GearManager'
 import { PrivacyPage } from './pages/Privacy'
 import { GuidePage } from './pages/Guide'
 import { ShadowmournePage } from './pages/Shadowmourne'
@@ -40,6 +43,9 @@ function RedirectHome() {
   return null
 }
 
+// The guide and its chapters: /anleitung and /anleitung/<chapter>.
+const isGuide = (path: string) => path === '/anleitung' || path.startsWith('/anleitung/')
+
 function Routes() {
   const path = useRoute()
   const { player } = useAuth()
@@ -49,6 +55,7 @@ function Routes() {
   }
   if (parts[0] === 'login') return <RedirectHome />
   if (parts[0] === 'wishlist') return <WishlistPage />
+  if (parts[0] === 'gear-manager' && player) return <GearManagerPage key={`${player.id}:${path}`} initialID={Number(parts[1])} />
   if (parts[0] === 'raids' && parts[1] === 'current') return <CurrentRaidPage />
   if (parts[0] === 'raids' && parts[1]) {
     return <RaidDetailPage raidID={Number(parts[1])} initialView={parts[2] === 'anmeldungen' ? 'signups' : undefined} />
@@ -69,6 +76,7 @@ function Routes() {
     return <RosterPage />
   }
   if (parts[0] === 'raid-series') return <RaidSeriesPage />
+  if (parts[0] === 'berechtigungen') return player?.role === 'ADMIN' && !supportSession() ? <PermissionsPage /> : <p>Nur Admins können Berechtigungen verwalten.</p>
   if (parts[0] === 'statistics') return <StatisticsPage />
   if (parts[0] === 'punkte') return <PointsPage />
   if (parts[0] === 'loot-catalog') return <LootCatalogPage />
@@ -79,7 +87,7 @@ function Routes() {
   if (parts[0] === 'audit-log') return <AuditLogPage />
   if (parts[0] === 'changelog') return <ChangelogPage />
   if (parts[0] === 'datenschutz') return <PrivacyPage />
-  if (parts[0] === 'anleitung') return <GuidePage />
+  if (parts[0] === 'anleitung') return <GuidePage chapter={parts[1]} />
   if (parts[0] === 'schattengram') return <ShadowmournePage />
   if (parts[0] === 'addons') return <AddonsPage addonID={parts[1]} />
   if (parts[0] === 'passwort-zuruecksetzen') return <ResetPasswordPage />
@@ -121,13 +129,15 @@ function Layout() {
           {player && <Link className={path === '/loot-catalog' ? 'nav-link active' : 'nav-link'} to="/loot-catalog"><NavIcon name="loot" />Beute</Link>}
           {player && <Link className={path === '/schattengram' ? 'nav-link active' : 'nav-link'} to="/schattengram"><NavIcon name="sword" />Schattengram</Link>}
           {player && atLeast(player.role, 'MEMBER') && <Link className={path === '/wishlist' ? 'nav-link active' : 'nav-link'} to="/wishlist"><NavIcon name="heart" />Meine Wunschliste</Link>}
+          {player && <Link className={path.startsWith('/gear-manager') ? 'nav-link active' : 'nav-link'} to="/gear-manager"><NavIcon name="loot" />BiS-Gear-Manager</Link>}
           <Link className={path.startsWith('/addons') ? 'nav-link active' : 'nav-link'} to="/addons"><NavIcon name="download" />Addons</Link>
-          <Link className={path === '/anleitung' ? 'nav-link active' : 'nav-link'} to="/anleitung"><NavIcon name="info" />Anleitung</Link>
+          <Link className={isGuide(path) ? 'nav-link active' : 'nav-link'} to="/anleitung"><NavIcon name="info" />Anleitung</Link>
           {player && atLeast(player.role, 'RAIDASSISTENT') && <>
             <p className="sidebar-caption">Administration</p>
             <Link className={path.startsWith('/players') ? 'nav-link admin-nav active' : 'nav-link admin-nav'} to="/players"><NavIcon name="players" />Spieler</Link>
           </>}
           {player && atLeast(player.role, 'ADMIN') && <>
+            {!supportSession() && <Link className={path === '/berechtigungen' ? 'nav-link admin-nav active' : 'nav-link admin-nav'} to="/berechtigungen"><NavIcon name="settings" />Berechtigungen</Link>}
             <Link className={path === '/roster' ? 'nav-link admin-nav active' : 'nav-link admin-nav'} to="/roster"><NavIcon name="settings" />Gildenkonfiguration</Link>
             <Link className={path === '/raid-series' ? 'nav-link admin-nav active' : 'nav-link admin-nav'} to="/raid-series"><NavIcon name="series" />Raidserien</Link>
             <Link className={path === '/registration-requests' ? 'nav-link admin-nav active' : 'nav-link admin-nav'} to="/registration-requests"><NavIcon name="players" />Registrierung</Link>
@@ -147,6 +157,7 @@ function Layout() {
       </header>
       {path !== '/kontosicherheit' && <MFAReminderBanner isSignedIn={player !== null} adminID={player?.role === 'ADMIN' ? player.id : undefined} path={path} />}
       <PWAInstall />
+      {player && !supportSession() && <ReplacementRequestInbox />}
       <main id="main-content" className={path === '/' ? undefined : 'secondary-page'} tabIndex={-1}>
         {error && <ErrorMessage>{error}</ErrorMessage>}
         <Routes />
@@ -163,7 +174,8 @@ function Layout() {
         {player && <Link className={path === '/schattengram' ? 'active' : ''} to="/schattengram"><NavIcon name="sword" />Schattengram</Link>}
         {player && atLeast(player.role, 'MEMBER') && <Link className={path === '/wishlist' ? 'active' : ''} to="/wishlist"><NavIcon name="heart" />Wunschliste</Link>}
         {player && atLeast(player.role, 'RAIDASSISTENT') && <Link className={path.startsWith('/players') ? 'active' : ''} to="/players"><NavIcon name="players" />Spieler</Link>}
-        <Link className={path === '/anleitung' ? 'active' : ''} to="/anleitung"><NavIcon name="info" />Hilfe</Link>
+        <Link className={isGuide(path) ? 'active' : ''} to="/anleitung"><NavIcon name="info" />Hilfe</Link>
+        {player?.role === 'ADMIN' && !supportSession() && <Link className={path === '/berechtigungen' ? 'active' : ''} to="/berechtigungen"><NavIcon name="settings" />Berechtigungen</Link>}
       </nav>
     </div>
   )
@@ -191,7 +203,7 @@ function Gate() {
   }
   // The guide, the addons pages and the account-security page must be readable before an
   // account exists (ADR 083, ADR 085, ADR 092); so must the statistics and the EP standing (FR-1.4).
-  if (!player && path !== '/' && path !== '/anleitung' && path !== '/kontosicherheit' && path !== '/addons' && !path.startsWith('/addons/') && path !== '/statistics' && path !== '/punkte' && path !== '/passwort-zuruecksetzen' && path !== '/datenschutz') {
+  if (!player && path !== '/' && !isGuide(path) && path !== '/kontosicherheit' && path !== '/addons' && !path.startsWith('/addons/') && path !== '/statistics' && path !== '/punkte' && path !== '/passwort-zuruecksetzen' && path !== '/datenschutz') {
     return <LoginPage />
   }
   return <Layout />
@@ -200,7 +212,9 @@ function Gate() {
 export default function App() {
   return (
     <AuthProvider>
-      <Gate />
+      {supportSession() ? <><SupportBanner /><Gate /></> : <Gate />}
     </AuthProvider>
   )
 }
+import { SupportBanner } from './components/SupportView'
+import { supportSession } from './supportSession'

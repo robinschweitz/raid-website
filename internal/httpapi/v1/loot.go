@@ -3,6 +3,7 @@ package v1
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"sort"
 	"time"
 
@@ -129,6 +130,7 @@ func (a *API) listLoot(w http.ResponseWriter, r *http.Request) {
 	}
 	// In the Admin-set boss order (ADR 088): the raid page groups loot by boss
 	// in the order the rows arrive. Loot without a catalog boss stays last.
+	awards = slices.DeleteFunc(awards, func(award loot.Award) bool { return award.WithdrawnAt != nil })
 	ranks, err := a.LootRepo.Catalog().BossRanks(r.Context())
 	if err != nil {
 		WriteError(w, http.StatusInternalServerError, "internal", "could not list loot")
@@ -246,4 +248,52 @@ func (a *API) withdrawLoot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"data": row})
+}
+
+// restoreLoot takes back a withdrawal of a manual award (ADR 126).
+func (a *API) restoreLoot(w http.ResponseWriter, r *http.Request) {
+	actor, _ := ActorID(r)
+	raidID, ok := pathID(r, "id")
+	if !ok {
+		BadRequest(w, "invalid raid id")
+		return
+	}
+	id, ok := pathID(r, "recordID")
+	if !ok {
+		BadRequest(w, "invalid loot id")
+		return
+	}
+	var req withdrawLootRequest
+	if err := DecodeJSON(r, &req); err != nil {
+		BadRequest(w, "malformed json body")
+		return
+	}
+	row, err := a.Corrections.RestoreLoot(epConfirm(r, req.ConfirmEPShortfall), raidID, id, actor, req.Reason)
+	if err != nil {
+		writeCorrectionError(w, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, map[string]any{"data": row})
+}
+
+// listWithdrawnLoot shows staff the withdrawn awards of a raid, newest first,
+// so a withdrawal can be taken back (ADR 126).
+func (a *API) listWithdrawnLoot(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		BadRequest(w, "invalid raid id")
+		return
+	}
+	awards, err := a.LootRepo.ListByRaid(r.Context(), id)
+	if err != nil {
+		WriteError(w, http.StatusInternalServerError, "internal", "could not list loot")
+		return
+	}
+	awards = slices.DeleteFunc(awards, func(award loot.Award) bool { return award.WithdrawnAt == nil })
+	sort.SliceStable(awards, func(i, j int) bool { return awards[i].WithdrawnAt.After(*awards[j].WithdrawnAt) })
+	if err := a.LootRepo.FillCharacterNames(r.Context(), awards); err != nil {
+		WriteError(w, http.StatusInternalServerError, "internal", "could not list loot")
+		return
+	}
+	writeListJSON(w, lootAwardResponses(awards))
 }

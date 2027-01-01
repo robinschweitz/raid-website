@@ -25,6 +25,7 @@ import (
 	"raid-website/internal/raidsignup"
 	"raid-website/internal/recruitment"
 	"raid-website/internal/registration"
+	"raid-website/internal/replacement"
 	"raid-website/internal/roster"
 	"raid-website/internal/shadowmourne"
 	"raid-website/internal/validation"
@@ -33,30 +34,31 @@ import (
 
 // Deps holds the dependencies shared by the v1 HTTP handlers.
 type Deps struct {
-	DB                *bun.DB
-	Auth              *auth.Service
-	CookieSecure      bool
-	TrustProxyHeaders bool
-	PublicOrigin      string
-	Players           *player.Repo
-	Characters        *character.Repo
-	Raids             *raid.Repo
-	RaidSeries        *raidseries.Repo
-	Attendance        *attendance.Repo
-	Loot              *loot.Service
-	LootRepo          *loot.Repo
-	Points            *enhancepoints.Repo
-	Polls             *poll.Repo
-	Roster            *roster.Repo
-	Audit             *audit.Repo
-	Completion        *raidcompletion.Service
-	Corrections       *raidcorrection.Service
-	Signups           *raidsignup.Service
-	Recruitment       *recruitment.Service
-	Shadowmourne      *shadowmourne.Service
-	Registration      *registration.Service
-	AccountMerge      *accountmerge.Service
-	Push              *push.Service
+	DB                  *bun.DB
+	Auth                *auth.Service
+	CookieSecure        bool
+	TrustProxyHeaders   bool
+	PublicOrigin        string
+	Players             *player.Repo
+	Characters          *character.Repo
+	Raids               *raid.Repo
+	RaidSeries          *raidseries.Repo
+	Attendance          *attendance.Repo
+	Loot                *loot.Service
+	LootRepo            *loot.Repo
+	Points              *enhancepoints.Repo
+	Polls               *poll.Repo
+	Roster              *roster.Repo
+	Audit               *audit.Repo
+	Completion          *raidcompletion.Service
+	Corrections         *raidcorrection.Service
+	Signups             *raidsignup.Service
+	Recruitment         *recruitment.Service
+	Shadowmourne        *shadowmourne.Service
+	Registration        *registration.Service
+	AccountMerge        *accountmerge.Service
+	Push                *push.Service
+	ReplacementRequests *replacement.RequestService
 }
 
 // API holds the dependencies shared by the v1 HTTP handlers.
@@ -70,6 +72,10 @@ func NewAPI(d Deps) *API {
 }
 
 func (a *API) Register(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/v1/support/start", RequireRole(validation.RoleAdmin, a.startSupport))
+	mux.HandleFunc("POST /api/v1/support/write", RequireRole(validation.RoleAdmin, a.changeSupport))
+	mux.HandleFunc("POST /api/v1/support/end", RequireRole(validation.RoleAdmin, a.changeSupport))
+	a.registerRaidPermissions(mux)
 	mux.HandleFunc("GET /api/v1/health", Health)
 	mux.HandleFunc("GET /api/v1/auth/csrf", a.csrfToken)
 	mux.HandleFunc("POST /api/v1/auth/login", a.login)
@@ -107,6 +113,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/v1/raids/{id}/shadowmourne/{task}", RequireRole(validation.RoleRaidassistent, a.assignRaidShadowmourneTask))
 	mux.HandleFunc("GET /api/v1/player-accounts", RequireRole(validation.RoleAdmin, a.listPlayerAccounts))
 	mux.HandleFunc("POST /api/v1/characters/claim-requests", RequireAuth(a.createCharacterClaimRequest))
+	mux.HandleFunc("POST /api/v1/characters/claim", RequireAuth(a.claimCharacter))
 	mux.HandleFunc("POST /api/v1/characters/claim-with-code", RequireAuth(a.claimCharacterWithCode))
 
 	mux.HandleFunc("GET /api/v1/players", a.listPlayers)
@@ -140,6 +147,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/raids/{id}/leaders", a.getRaidLeaders)
 	mux.HandleFunc("PUT /api/v1/raids/{id}/leaders", RequireRole(validation.RoleRaidassistent, a.setRaidLeaders))
 	mux.HandleFunc("POST /api/v1/raids/{id}/cancel", RequireRole(validation.RoleRaidassistent, a.cancelRaid))
+	mux.HandleFunc("POST /api/v1/raids/{id}/uncancel", RequireRole(validation.RoleRaidassistent, a.uncancelRaid))
 	mux.HandleFunc("GET /api/v1/raids/{id}/archive-preview", RequireRole(validation.RoleRaidassistent, a.archivePreview))
 	mux.HandleFunc("POST /api/v1/raids/{id}/archive", RequireRole(validation.RoleRaidassistent, a.archiveRaid))
 	mux.HandleFunc("GET /api/v1/raid-series", RequireAuth(a.listRaidSeries))
@@ -148,6 +156,13 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/raid-series/{id}/plan", RequireRole(validation.RoleRaidassistent, a.planRaidSeries))
 
 	mux.HandleFunc("GET /api/v1/raids/{id}/attendance", a.listAttendance)
+	mux.HandleFunc("GET /api/v1/raids/{id}/attendance/replacement-candidates", RequireRole(validation.RoleRaidassistent, a.getReplacementCandidates))
+	mux.HandleFunc("POST /api/v1/raids/{id}/attendance/replacement-requests", RequireRole(validation.RoleRaidassistent, a.createReplacementRequest))
+	mux.HandleFunc("POST /api/v1/raids/{id}/attendance/replacement-manual", RequireRole(validation.RoleRaidassistent, a.assignManualReplacement))
+	mux.HandleFunc("GET /api/v1/raids/{id}/attendance/replacement-requests", RequireRole(validation.RoleRaidassistent, a.listReplacementRequests))
+	mux.HandleFunc("POST /api/v1/raids/{id}/attendance/replacement-requests/{requestID}/decision", RequireRole(validation.RoleRaidassistent, a.decideReplacementRequest))
+	mux.HandleFunc("GET /api/v1/replacement-requests/mine", RequireAuth(a.listMyReplacementRequests))
+	mux.HandleFunc("POST /api/v1/replacement-requests/{requestID}/respond", RequireAuth(a.respondReplacementRequest))
 	mux.HandleFunc("GET /api/v1/raids/{id}/recruitment-template", RequireRole(validation.RoleRaidassistent, a.getRecruitmentTemplate))
 	mux.HandleFunc("PUT /api/v1/raids/{id}/recruitment-template", RequireRole(validation.RoleRaidassistent, a.saveRecruitmentTemplate))
 	mux.HandleFunc("GET /api/v1/raids/{id}/signups", RequireAuth(a.getSignups))
@@ -165,9 +180,14 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/raids/{id}/loot", RequireRole(validation.RoleRaidassistent, a.createLoot))
 	mux.HandleFunc("PATCH /api/v1/raids/{id}/loot/{recordID}", RequireRole(validation.RoleRaidassistent, a.correctLoot))
 	mux.HandleFunc("POST /api/v1/raids/{id}/loot/{recordID}/withdraw", RequireRole(validation.RoleRaidassistent, a.withdrawLoot))
+	mux.HandleFunc("GET /api/v1/raids/{id}/loot/withdrawn", RequireRole(validation.RoleRaidassistent, a.listWithdrawnLoot))
+	mux.HandleFunc("POST /api/v1/raids/{id}/loot/{recordID}/restore", RequireRole(validation.RoleRaidassistent, a.restoreLoot))
 
 	mux.HandleFunc("GET /api/v1/players/{id}/points", RequireAuth(a.getPoints))
 	mux.HandleFunc("GET /api/v1/points", a.listPublicPoints)
+	mux.HandleFunc("GET /api/v1/ep-pools", a.listPools)
+	mux.HandleFunc("POST /api/v1/ep-pools", RequireRole(validation.RoleAdmin, a.createPool))
+	mux.HandleFunc("PATCH /api/v1/ep-pools/{id}", RequireRole(validation.RoleAdmin, a.updatePool))
 	mux.HandleFunc("GET /api/v1/players/{id}/loot", RequireAuth(a.listPlayerLoot))
 
 	mux.HandleFunc("GET /api/v1/players/{id}/locks", RequireAuth(a.listLocks))

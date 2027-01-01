@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -42,7 +43,13 @@ func (s *Service) AddNewCharacter(ctx context.Context, raidID, actor int64, inpu
 		external = registration.RisingGodsClient{}
 	}
 	profile, raw, err := external.LoadCharacter(ctx, input.ProfileID)
-	if err != nil || profile.ProfileID == "" || profile.Name == "" || profile.Class == "" || profile.MainSpec == "" {
+	if err != nil {
+		err = registration.ResyncOutdatedProfile(ctx, external, input.ProfileID, err)
+		// Keep the cause so the handler can tell an outdated profile and an
+		// unreachable Rising-Gods apart from an unusable character.
+		return nil, fmt.Errorf("load rising-gods profile: %w: %w", registration.ErrProfileUnusable, err)
+	}
+	if profile.ProfileID == "" || profile.Name == "" || profile.Class == "" || profile.MainSpec == "" {
 		return nil, registration.ErrProfileUnusable
 	}
 	var result *attendance.Attendance

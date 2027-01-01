@@ -376,6 +376,18 @@ Depth comes from glass, not from stacked shadows.
 
 ## Components
 
+The Gear-Manager stays inside the signed-in site layout with its own active navigation entry. The profile picker precedes the themed inventory and 3D preview. Each identifiable missing item offers a wishlist action beside its checkbox.
+Directly below the page title, thank Beseliania (Dennis) for creating the original Gear-Manager.
+The item search and filters sit immediately above the item list, below the 3D preview.
+The list ends without the standalone planner's expandable data notes.
+Hovering over an open item does not signal an error or repeat the item name, slot and spreadsheet provenance in a tooltip.
+In the item list, each equipment slot has a heading and a small written status. Give item names the available width, keep ownership and wishlist controls distinct, and render database references as secondary links. Cards stack on narrow screens.
+Group visible equipment cards by item count, smallest groups of alternatives first, preserving slot order within each count. Start a new row for each count. Only cards on the same row share a height (ADR 120). Use the site's system font and body, control, heading and small-text sizes. Show a source only once per item and link the item name instead of repeating database links and numeric IDs.
+A wished variant has a highlighted star and a visible remove action. Pending removal and a brief success confirmation replace the action in the same variant slot. Show the add action again after confirmation, never alongside it. Leave the wished indicator in place if the request fails.
+The planner fits its content height, including after filtering, so that only the surrounding raid page scrolls vertically.
+Its outer frame uses the same border and corner radius as a site card.
+Scrolling over the character keeps its camera distance fixed and scrolls the page. Dragging still rotates the model.
+
 All controls are native HTML elements (`button`, `input`, `select`, `textarea`, `table`,
 `dialog`-free confirmation). No UI or component library is used (ADR 026, ADR 068).
 
@@ -419,13 +431,29 @@ All controls are native HTML elements (`button`, `input`, `select`, `textarea`, 
   device's state ("aktiv"/"aus"), and one ordinary button "Benachrichtigungen aktivieren" or
   "… abschalten". On iPhone/iPad outside the installed app it shows only the install note; a
   blocked permission is explained, not hidden. It is not shown when the server has no VAPID
-  key (FR-32, ADR 102). Notifications themselves use the title "RAID", the 192px app icon,
+  key (FR-32, ADR 102). A text link leads to the guide chapter (FR-28.6). Notifications themselves use the title "RAID", the 192px app icon,
   and a fixed German sentence (FR-32.5).
+- **Guide chapter on notifications:** phone screenshots come from the docs tour with the control to
+  tap outlined in `warning`; phone and PC system screens and the notification cards are simple
+  drawings in CSS, named as drawn in their text alternative, and use no operating-system artwork (FR-28.6).
 - **New screens:** the boss kill list and difficulty prompt (FR-29), the privacy page and the
   anonymise action (FR-30), the EP-floor warning (FR-16.8), the forced Admin MFA setup (FR-3.10), and the password reset
   with a code (FR-5.8) are designed in their own
   implementation issue, built only from the components above, and reviewed through the
   screenshots in the pull request (Owner 2026-10-22, DQ-4).
+
+- **Replacement search (FR-13.15–13.21):** a collapsed "Ersatz suchen" subcard directly below the
+  roster, only for staff who may use it. A declined player's roster row has the ordinary button
+  "Ersatz finden", which scrolls to the subcard with the seat chosen and the results loaded. The search button is its one primary action; "Anfragen" and
+  "Direkt übernehmen" on each candidate are ordinary buttons. The seat list marks players who
+  declined; for any other seat a hint says "hat nicht abgesagt". Candidates show class emblem, class
+  colour, fit and source badges, gear score, recent raids, and new raid effects; the complete list
+  of possible effects is folded. A candidate of the other damage group carries an amber hint. Open
+  requests show the time left, answered ones their result.
+- **Request inbox:** a card above the page content on every page, with a green left edge, shown only
+  while a request is open or was just answered. "Annehmen" is the primary action, "Ablehnen" an
+  ordinary button. It never flashes while checking for new requests. On narrow screens the buttons
+  take the full width.
 
 ## Do's and Don'ts
 
@@ -465,7 +493,7 @@ Target: WCAG 2.2 level AA.
 
 - **Text only:** names, notes, poll answers, Rising-Gods data, and addon lines appear as plain
   text, never as formatted HTML (rule: SC-022).
-- **Confirmations:** cancelling or archiving a raid, withdrawing loot, removing a roster row,
+- **Confirmations:** cancelling or archiving a raid, taking back a cancellation, withdrawing loot or taking back a withdrawal, removing a roster row, putting a replacement directly into the roster,
   merging accounts or characters, moving a character, and finishing or removing a Shadowmourne
   entry ask for confirmation first; declining
   sends nothing (ADR 069, ADR 076). The archive dialog shows the EP preview before it commits

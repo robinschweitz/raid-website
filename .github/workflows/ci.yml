@@ -44,7 +44,7 @@ jobs:
         run: python3 -m unittest discover -s deploy -p 'test_*.py'
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: 1.26.x
+          go-version: 1.26.12
           cache: true
       - name: Check Go toolchain
         shell: bash
@@ -85,7 +85,9 @@ jobs:
         run: go test ./...
 
   e2e:
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest moved to 26.04, where Playwright has no
+    # chromium-headless-shell build yet (run 42425085192, 2026-11-07).
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -98,7 +100,7 @@ jobs:
       # cache counts against the account's Actions cache download limit.
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: 1.26.x
+          go-version: 1.26.12
           cache: false
       - name: Install frontend dependencies
         working-directory: web

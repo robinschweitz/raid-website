@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page, type TestInfo } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -127,8 +127,8 @@ test.beforeAll(async ({ request }) => {
   const byName = (pattern: RegExp) => drops.find((row: { name: string }) => pattern.test(row.name))
   const axe = byName(/Bryntroll/) ?? drops[0]
   const second = drops.find((row: { item_id: string }) => row.item_id !== axe.item_id)
-  await api.post(`/api/v1/raids/${past.id}/loot`, { catalog_boss_id: axe.boss_id, item_id: axe.item_id, award_method: 'MAIN', awarded_to_player_id: ids.Eisenfaust, awarded_to_character_id: chars.Eisenfaust })
-  await api.post(`/api/v1/raids/${past.id}/loot`, { catalog_boss_id: second.boss_id, item_id: second.item_id, award_method: 'SECOND', awarded_to_player_id: ids.Funkenflug, awarded_to_character_id: chars.Funkenflug })
+  await api.post(`/api/v1/raids/${past.id}/loot`, { catalog_boss_id: axe.boss_id, item_id: axe.item_id, award_method: 'MAIN', difficulty: axe.mode ?? 'NORMAL', awarded_to_player_id: ids.Eisenfaust, awarded_to_character_id: chars.Eisenfaust })
+  await api.post(`/api/v1/raids/${past.id}/loot`, { catalog_boss_id: second.boss_id, item_id: second.item_id, award_method: 'SECOND', difficulty: (second.boss_id === axe.boss_id ? axe.mode : second.mode) ?? 'NORMAL', awarded_to_player_id: ids.Funkenflug, awarded_to_character_id: chars.Funkenflug })
   await api.post(`/api/v1/raid-series/${series.id}/plan`, { until: thursday(3).toISOString().slice(0, 10) })
   await api.post(`/api/v1/raids/${past.id}/archive`, {})
   const raids = (await (await request.get('/api/v1/raids')).json()).data
@@ -240,6 +240,91 @@ test('Mitglied', async ({ page, context }, testInfo) => {
   await shot(page, testInfo, '22-umfragen')
 })
 
+// Phone pictures of the notification chapter. The control to tap is outlined in the
+// page itself, so the mark stays right when the layout changes.
+async function phoneShot(page: Page, testInfo: TestInfo, name: string, target: Locator) {
+  await target.evaluate((element: HTMLElement) => {
+    element.style.outline = '3px solid #ffd27a'
+    element.style.outlineOffset = '3px'
+    element.scrollIntoView({ block: 'center' })
+  })
+  await page.mouse.move(0, 0)
+  await shot(page, testInfo, name)
+}
+
+test('Nachrichten am Handy', async ({ browser, baseURL }, testInfo) => {
+  const phone = { baseURL, locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: { width: 390, height: 420 }, deviceScaleFactor: 2 }
+  const iPhone = await browser.newContext({ ...phone, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' })
+  const safari = await iPhone.newPage()
+  await safari.goto('/#/')
+  await phoneShot(safari, testInfo, '24-handy-iphone-hinweis', safari.locator('.install-hint'))
+  await iPhone.close()
+
+  const android = await browser.newContext(phone)
+  // Headless Chromium always reports "denied"; a real phone has not been asked yet.
+  await android.addInitScript(() => Object.defineProperty(Notification, 'permission', { get: () => 'default' }))
+  const page = await android.newPage()
+  // The test server has no VAPID key; only the opt-in card is shown, nothing is subscribed.
+  await page.route('**/api/v1/push/config', (route) => route.fulfill({ json: { data: { enabled: true, public_key: 'nur-fuer-das-bild' } } }))
+  await signInAs(page, 'Sternfall')
+  await phoneShot(page, testInfo, '25-handy-name', page.locator(`a[href="#/players/${ids.Sternfall}"]`).first())
+  await page.goto(`/#/players/${ids.Sternfall}`)
+  const account = page.getByRole('button', { name: 'Konto', exact: true })
+  await phoneShot(page, testInfo, '26-handy-konto', account)
+  await account.click()
+  await phoneShot(page, testInfo, '27-handy-benachrichtigungen', page.getByRole('button', { name: 'Benachrichtigungen aktivieren' }))
+  await android.close()
+})
+
+test('Berechtigungsmanager', async ({ page }, testInfo) => {
+  await signIn(page, admin)
+  await page.getByRole('navigation', { name: 'Hauptnavigation', exact: true }).getByRole('link', {name:'Berechtigungen'}).click()
+  const mira = page.getByRole('row').filter({hasText:'Mira'})
+  await mira.getByRole('button', {name:'Kontorechte für Mira bearbeiten'}).click()
+  await page.getByLabel('Geltungsbereich').selectOption('assigned')
+  await page.getByRole('button',{name:'Kontorechte speichern'}).click()
+  await expect(mira).toContainText('Eigene Termine und Vertretungen')
+  await shot(page,testInfo,'33c-rechtezentrale','Teamübersicht')
+  await page.getByRole('button', { name: 'Nach Serie', exact: true }).click()
+  const seriesRow = page.getByRole('row').filter({hasText:'ICC25 Donnerstag'})
+  await seriesRow.getByRole('button').click()
+  await page.getByLabel('Leitung hinzufügen').selectOption({label:'Mira'})
+  await page.getByRole('button', {name:'Serienleitung speichern'}).click()
+  await expect(seriesRow).toContainText('Thorgrim, Mira')
+  await page.getByLabel('Serie für Aufgabenrechte').selectOption({label:'ICC25 Donnerstag'})
+  await page.getByRole('button',{name:'Serienrechte für Mira bearbeiten'}).click()
+  await page.getByRole('combobox',{name:/^Loot vergeben/}).selectOption('allow')
+  await page.getByRole('combobox',{name:/^Absagenotizen lesen/}).selectOption('deny')
+  await page.getByRole('button',{name:'Serienrechte speichern'}).click()
+  const taskRow = page.getByRole('table',{name:'Rechte in ICC25 Donnerstag'}).getByRole('row').filter({hasText:'Mira'})
+  await expect(taskRow).toContainText('Serie: 1 erlaubt')
+  await expect(taskRow).toContainText('Serie: 1 gesperrt')
+  await shot(page,testInfo,'33d-serienleitung','Aufgaben für ICC25 Donnerstag')
+  await taskRow.getByRole('button').click()
+  await page.getByRole('combobox',{name:/^Loot vergeben/}).selectOption('inherit')
+  await page.getByRole('combobox',{name:/^Absagenotizen lesen/}).selectOption('inherit')
+  await page.getByRole('button',{name:'Serienrechte speichern'}).click()
+  await expect(taskRow).not.toContainText('Serie:')
+  await seriesRow.getByRole('button').click()
+  await page.getByRole('listitem').filter({hasText:'Mira'}).getByRole('button',{name:'Entfernen'}).click()
+  await page.getByRole('button', {name:'Serienleitung speichern'}).click()
+  await expect(seriesRow).not.toContainText('Mira')
+  await page.getByRole('button',{name:'Nach Raid'}).click()
+  await page.getByLabel('Raid auswählen').selectOption(String(futureRaid))
+  await expect(page.getByRole('combobox', {name:'Teammitglied'})).toBeVisible()
+  await page.goto(`/#/raids/${futureRaid}`)
+  await page.getByRole('button', { name: 'Planung & Details' }).click()
+  await page.getByText('Berechtigungen und Vertretung', { exact: true }).click()
+  await page.getByLabel('Teammitglied').selectOption({label:'Mira'})
+  const scope = page.getByLabel('Geltungsbereich')
+  await scope.selectOption('assigned')
+  await page.getByRole('button', {name:'Kontorechte speichern'}).click()
+  await expect(page.getByRole('status').filter({hasText:'Berechtigungen gespeichert.'})).toBeVisible()
+  await shot(page,testInfo,'33b-berechtigungen','Berechtigungen und Vertretung')
+  await scope.selectOption('all')
+  await page.getByRole('button', {name:'Kontorechte speichern'}).click()
+})
+
 test('Raidleitung', async ({ page }, testInfo) => {
   await signInAs(page, 'Thorgrim')
   await page.goto('/#/raids')
@@ -260,6 +345,13 @@ test('Raidleitung', async ({ page }, testInfo) => {
   await page.getByRole('button', { name: /^Aufstellung/ }).click()
   await page.waitForTimeout(600)
   await shot(page, testInfo, '34-aufstellung')
+  const search = page.locator('.replacement-search')
+  await search.locator('summary').first().click()
+  await search.getByLabel('Frei werdender Platz').selectOption({ label: 'Eisenfaust · Nahkampf · Eisenfaust' })
+  await search.getByLabel('Auch im Spielerverzeichnis suchen').fill('Klingensturm')
+  await search.getByRole('button', { name: 'Ersatz suchen' }).click()
+  await expect(search.getByText('Klingensturm', { exact: true }).first()).toBeVisible()
+  await shot(page, testInfo, '34b-ersatz-suchen', 'Wähle den Platz, der frei wird')
   await page.locator('button[title="Teilnahme korrigieren"]').first().click()
   await page.waitForTimeout(300)
   await shot(page, testInfo, '35-aufstellung-bearbeiten')
@@ -288,6 +380,23 @@ test('Raidleitung', async ({ page }, testInfo) => {
   await page.getByRole('button', { name: /^Loot/ }).click()
   await page.waitForTimeout(600)
   await shot(page, testInfo, '39-archivierter-raid-loot')
+})
+
+test('Admin-Stellvertretung', async ({ page }, testInfo) => {
+  await signIn(page, admin)
+  await page.goto(`/#/players/${ids.Sternfall}`)
+  await page.getByRole('button', { name: 'Konto', exact: true }).click()
+  await page.getByRole('button', { name: 'Als Spieler ansehen' }).click()
+  const banner = page.getByRole('complementary', { name: 'Admin-Stellvertretung' })
+  await expect(banner).toContainText('Nur ansehen: Sternfall')
+  await expect(page.getByRole('heading', { name: 'Meine nächsten Raids' })).toBeVisible()
+  await page.getByRole('button', { name: 'Als Spieler handeln' }).click()
+  await expect(banner).toContainText('Du handelst für Sternfall')
+  await shot(page, testInfo, '52b-spieleransicht')
+  await page.getByRole('button', { name: 'Zurück zum Admin' }).click()
+  await expect(banner).toHaveCount(0)
+  await page.getByRole('button', { name: 'Konto', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Als Spieler ansehen' })).toBeVisible()
 })
 
 test('Admin', async ({ page }, testInfo) => {

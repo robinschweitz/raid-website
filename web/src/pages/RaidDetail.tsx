@@ -7,10 +7,12 @@ import { Link } from '../router'
 import { RaidLootList } from '../components/RaidLootList'
 import { RaidBanner } from '../components/RaidBanner'
 import { RaidRosterBoard } from '../components/RaidRosterBoard'
+import { ReplacementSearchPanel, type ReplacementSearchControls } from '../components/ReplacementSearchPanel'
 import { RaidSignups } from '../components/RaidSignups'
 import { RaidLeadersEditor } from '../components/RaidLeadersEditor'
 import { atLeast, catalogModeLabels, catalogRaidSizes, type ArchiveResponse, type Absence, type Attendance, type AttendanceRole, type SignupOverview, type CatalogBoss, type CatalogItemDrop, type Character, type LootAward, type LootCatalog, type Player, type Raid, type RaidSeries, isDeclined } from '../types'
 import { matchesCatalogItem } from '../catalog'
+import { actionBits, has as hasPermission } from '../raidPermissionTasks'
 import { canonicalClass, useCharacterOptions } from '../characterOptions'
 import { SpecSelect } from '../components/SpecSelect'
 import { RaidQuickAdd } from '../components/RaidQuickAdd'
@@ -79,7 +81,6 @@ function raidError(err: unknown, fallback: string): string {
     schedule_not_editable: 'Die Planung eines abgeschlossenen, abgesagten oder archivierten Raids kann nicht mehr geändert werden. Bitte neu laden.',
     name_required: 'Bitte einen Raidnamen eintragen.',
     attendance_has_loot: 'Dieser Charakter hat in diesem Raid schon Loot erhalten. Bitte zuerst den Loot zurückziehen.',
-    name_not_editable: 'Raidnamen aus einer Raidserie können nicht direkt geändert werden.',
     invalid_scheduled_start: 'Bitte einen gültigen geplanten Start angeben.',
     difficulty_required: 'Bitte die Schwierigkeit des Boss-Kills wählen.',
     kill_difficulty_conflict: 'Die gespeicherte Schwierigkeit des Boss-Kills hat sich geändert. Bitte neu laden.',
@@ -154,6 +155,7 @@ function RaidDetail({ raidID, initialView }: Props) {
   const [attEditing, setAttEditing] = useState<Attendance | null>(null)
   const [attDetails, setAttDetails] = useState({ is_bench: false, late_join: false, early_leave: false })
   const [attReason, setAttReason] = useState('')
+  const [attNotes, setAttNotes] = useState('')
   const [attSnapshot, setAttSnapshot] = useState<{ character_name?: string; class?: string; spec?: string }>({})
   const [rosterSearch, setRosterSearch] = useState('')
   const [rosterRole, setRosterRole] = useState<AttendanceRole | ''>('')
@@ -183,8 +185,14 @@ function RaidDetail({ raidID, initialView }: Props) {
   const [catalogSearch, setCatalogSearch] = useState('')
   const [catalogDifficulty, setCatalogDifficulty] = useState('')
   const [catalogStatus, setCatalogStatus] = useState('')
+  const [associationReason, setAssociationReason] = useState('')
+  const [withdrawnLoot, setWithdrawnLoot] = useState<RecordedLoot[]>([])
+  const [restoreReason, setRestoreReason] = useState('')
 
-  const canManage = me ? atLeast(me.role, 'RAIDASSISTENT') : false
+  const staff = !!me && atLeast(me.role, 'RAIDASSISTENT')
+  const mask = staff ? (raid?.staff_actions ?? 15) : 0
+  const canManage = !!(mask & 8)
+  const replacementSearch = useRef<ReplacementSearchControls>(null)
   // Members come to a raid to sign up, so their first tab is "Anmeldungen" (ADR 081).
   useEffect(() => {
     if (viewDefaulted.current || !raid) return
@@ -192,9 +200,17 @@ function RaidDetail({ raidID, initialView }: Props) {
     if (!canManage && !raid.archived_at && (raid.status === 'PLANNED' || raid.status === 'OPEN')) setView('signups')
   }, [raid, canManage])
   const isActiveRaid = !!raid && !raid.archived_at && (raid.status === 'PLANNED' || raid.status === 'OPEN')
-  const canWrite = canManage && !!raid && (isActiveRaid || raid.status === 'COMPLETED')
+  const editable = !!raid && (isActiveRaid || raid.status === 'COMPLETED')
+  const canRoster = !!(mask & 1) && editable
+  // The replacement search needs the single action "Aufstellung ergänzen" (FR-13.15).
+  const canReplace = hasPermission(mask, actionBits.addAttendance) && isActiveRaid
+  const canLoot = !!(mask & 4) && editable
+  const canWrite = view === 'roster' ? canRoster : view === 'loot' ? canLoot : canRoster || canLoot
   const attNeedsReason = !!raid?.archived_at
   const lootNeedsReason = !!raid?.archived_at
+  // A completed raid without a catalog association can still get one, so loot can be
+  // recorded there afterwards (ADR 126).
+  const associationEditable = !!raid && (isActiveRaid || (raid.status === 'COMPLETED' && !(raid.catalog_instance_id && raid.raid_size != null)))
   const renderedCharacterVersion = characterVersion.current
   const renderedLootVersion = lootFormVersion.current
   const renderedLootEditorVersion = lootEditorVersion.current
@@ -214,7 +230,8 @@ function RaidDetail({ raidID, initialView }: Props) {
   const hasLootRecipient = !!lootRecipient || unchangedLootRecipient
   const unchangedLootIdentity = !!lootEditing && catalogBoss === (lootEditing.catalog_boss_id ?? '') && lootItemID === lootEditing.item_id && lootItem === lootEditing.item_name && lootBoss === lootEditing.boss
   const selectedDrop = catalogItems.find((item) => dropKey(item) === catalogItem && item.boss_id === catalogBoss && item.item_id === lootItemID && item.raid_size === raid?.raid_size && item.mode === catalogDifficulty)
-  const hasCatalogIdentity = (!!lootEditing && unchangedLootIdentity && unchangedLootRecipient)
+  // The recipient is not part of the item identity: a correction keeps boss and item (ADR 126).
+  const hasCatalogIdentity = (!!lootEditing && unchangedLootIdentity)
     || (associated && catalogSourcesAvailable && !!selectedDrop && catalogBosses.some((boss) => boss.id === catalogBoss && boss.instance_id === raid?.catalog_instance_id))
   const catalogDifficulties = (Object.keys(catalogModeLabels) as (keyof typeof catalogModeLabels)[]).filter((mode) => catalogItems.some((item) => item.mode === mode))
   const modeCatalogItems = catalogItems.filter((item) => item.mode === catalogDifficulty)
@@ -277,6 +294,20 @@ function RaidDetail({ raidID, initialView }: Props) {
   }, [raidID, isActive])
 
   useEffect(() => { void load() }, [load])
+
+  // Staff see withdrawn awards so a withdrawal can be taken back (ADR 126);
+  // reloading with the loot list keeps both in step.
+  useEffect(() => {
+    if (!canLoot) {
+      setWithdrawnLoot([])
+      return
+    }
+    let obsolete = false
+    api.get<RecordedLoot[]>(`/api/v1/raids/${raidID}/loot/withdrawn`).then((rows) => {
+      if (!obsolete && isActive()) setWithdrawnLoot(rows)
+    }).catch(() => undefined)
+    return () => { obsolete = true }
+  }, [canLoot, raidID, loot, isActive])
 
   useEffect(() => {
     let obsolete = false
@@ -395,6 +426,7 @@ function RaidDetail({ raidID, initialView }: Props) {
       late_join: row?.late_join ?? false, early_leave: row?.early_leave ?? false,
     })
     setAttReason('')
+    setAttNotes(row?.notes ?? '')
     setAttSnapshot(row ? { character_name: row.character_name || undefined, class: row.class || undefined, spec: row.spec || undefined } : {})
   }
 
@@ -434,6 +466,7 @@ function RaidDetail({ raidID, initialView }: Props) {
         setAttRole('DD')
         setAttDetails({ is_bench: false, late_join: false, early_leave: false })
         setAttReason('')
+        setAttNotes('')
         setAttSnapshot({})
         setMessage(`${name} wurde aus dem Raid entfernt.`)
         await load()
@@ -546,6 +579,7 @@ function RaidDetail({ raidID, initialView }: Props) {
           character_id: Number(attCharacter),
           role: attRole,
           ...attDetails,
+          ...(attNotes.trim() !== (attEditing?.notes ?? '').trim() ? { notes: attNotes.trim() } : {}),
           ...snapshotChanges,
           ...(attNeedsReason ? { reason: attReason.trim() } : {}),
           ...(confirmShortfall ? { confirm_ep_shortfall: true } : {}),
@@ -564,6 +598,7 @@ function RaidDetail({ raidID, initialView }: Props) {
         setAttRole('DD')
         setAttDetails({ is_bench: false, late_join: false, early_leave: false })
         setAttReason('')
+        setAttNotes('')
         setAttSnapshot({})
         focusAttendanceInput.current = !attEditing
         setMessage(attEditing ? 'Teilnahme-Korrektur gespeichert.' : 'Teilnahme hinzugefügt.')
@@ -582,7 +617,7 @@ function RaidDetail({ raidID, initialView }: Props) {
       return
     }
     if (!hasCatalogIdentity) {
-      setError('Bitte Boss und Item passend zur gespeicherten Raidinstanz wählen. Historische Identitäten können bei unverändertem Empfänger erhalten bleiben.')
+      setError('Bitte Boss und Item passend zur gespeicherten Raidinstanz wählen. Bei einer Korrektur bleiben Boss und Item erhalten, solange sie nicht geändert werden.')
       return
     }
     if (!lootItem.trim() || (needsLootCharacter && !hasLootRecipient) || (!isUnclaimedMethod && !Object.keys(awardLabels).includes(lootMethod))) {
@@ -675,10 +710,32 @@ function RaidDetail({ raidID, initialView }: Props) {
     })
   }
 
+  const uncancel = async () => {
+    if (!canManage || !raid || raid.archived_at || raid.status !== 'CANCELLED') return
+    if (!window.confirm('Absage rückgängig machen? Der Raid wird wieder geplant; verfallene Item-Locks bleiben verfallen.')) return
+    await submit(async () => {
+      setError('')
+      setMessage('')
+      try {
+        const result = await api.post<Raid>(`/api/v1/raids/${raidID}/uncancel`)
+        if (!isActive()) return
+        ++characterVersion.current
+        ++lootFormVersion.current
+        ++lootEditorVersion.current
+        ++catalogVersion.current
+        setRaid(result)
+        setMessage('Absage rückgängig gemacht. Item-Locks müssen neu gesetzt werden.')
+        await load()
+      } catch (err) {
+        if (isActive()) setError(raidError(err, 'Absage konnte nicht rückgängig gemacht werden'))
+      }
+    })
+  }
+
   const action = async (name: 'cancel' | 'archive') => {
     if (!canManage || !raid || raid.archived_at || raid.status === 'CANCELLED' || (name !== 'archive' && !isActiveRaid)) return
     if (name === 'archive' && isActiveRaid && (!raid.series_id || !raid.scheduled_start)) return
-    if (name === 'cancel' && !window.confirm('Raid wirklich absagen? Es werden keine EP vergeben.')) return
+    if (name === 'cancel' && !window.confirm('Raid wirklich absagen? Es werden keine EP vergeben und Item-Locks verfallen. Die Absage lässt sich rückgängig machen.')) return
     if (name === 'archive' && isActiveRaid && !archiveReview) {
       await submit(async () => {
         setError('')
@@ -728,7 +785,7 @@ function RaidDetail({ raidID, initialView }: Props) {
   const saveSchedule = async () => {
     if (!canManage || !isActiveRaid || !raid || (raid.series_id && !seriesID)) return
     const changes: { name?: string; series_id?: number; scheduled_start?: string } = {}
-    if (!raid.series_id && !seriesID && raidName.trim() !== raid.name) {
+    if (raidName.trim() !== raid.name) {
       if (!raidName.trim()) { setError('Bitte einen Raidnamen eintragen.'); return }
       changes.name = raidName.trim()
     }
@@ -768,11 +825,12 @@ function RaidDetail({ raidID, initialView }: Props) {
   }
 
   const saveAssociation = async () => {
-    if (!canManage || !isActiveRaid || !raid || !isActive() || renderedAssociationVersion !== associationVersion.current
-      || !associationChanged || !associationValid) return
+    if (!canManage || !associationEditable || !raid || !isActive() || renderedAssociationVersion !== associationVersion.current
+      || !associationChanged || !associationValid || (raid.archived_at && !associationReason.trim())) return
     const changes = {
       ...(associationInstance !== raid.catalog_instance_id ? { catalog_instance_id: associationInstance } : {}),
       ...(Number(associationSize) !== raid.raid_size ? { raid_size: Number(associationSize) } : {}),
+      ...(raid.archived_at ? { reason: associationReason.trim() } : {}),
     }
     await submit(async () => {
       setError('')
@@ -789,9 +847,34 @@ function RaidDetail({ raidID, initialView }: Props) {
         setRaid(updated)
         setAssociationInstance(updated.catalog_instance_id ?? '')
         setAssociationSize(updated.raid_size == null ? '' : String(updated.raid_size))
+        setAssociationReason('')
         setMessage('Raidinstanz und Größe gespeichert.')
       } catch (err) {
         if (isActive()) setError(raidError(err, 'Raidinstanz und Größe speichern fehlgeschlagen.'))
+      }
+    })
+  }
+
+  const restoreLoot = async (row: RecordedLoot, confirmShortfall = false) => {
+    if (!canLoot || (lootNeedsReason && !restoreReason.trim())) return
+    if (!confirmShortfall && !window.confirm(`Rücknahme von „${row.item_name}“ rückgängig machen? Die Vergabe zählt dann wieder, EP werden ausgeglichen.`)) return
+    await submit(async () => {
+      setError('')
+      setMessage('')
+      setEpWarning(null)
+      try {
+        await api.post<LootAward>(`/api/v1/raids/${raidID}/loot/${row.id}/restore`, {
+          ...(lootNeedsReason ? { reason: restoreReason.trim() } : {}),
+          ...(confirmShortfall ? { confirm_ep_shortfall: true } : {}),
+        })
+        if (!isActive()) return
+        setRestoreReason('')
+        setMessage(`„${row.item_name}“ zählt wieder.`)
+        await load()
+      } catch (err) {
+        const shortfalls = epShortfalls(err)
+        if (shortfalls && isActive()) setEpWarning({ shortfalls, retry: () => void restoreLoot(row, true) })
+        else if (isActive()) setError(raidError(err, 'Rücknahme konnte nicht rückgängig gemacht werden.'))
       }
     })
   }
@@ -864,6 +947,7 @@ function RaidDetail({ raidID, initialView }: Props) {
       {isActiveRaid && canManage && <section id="raid-recruitment" hidden={view !== 'recruitment'} className="raid-recruitment" aria-label="Raidgesuchtext">{view === 'recruitment' && <RaidRecruitment raidID={raidID} seriesID={raid.series_id} attendance={attendance} />}</section>}
       <section id="raid-planning" hidden={view !== 'planning'} className="card raid-summary" aria-label="Raidübersicht">
       <h2>Planung & Details</h2>
+      {staff && view === 'planning' && <RaidPermissionPanel key={raidID} raidID={raidID} admin={me?.role === 'ADMIN'} onRefresh={load} />}
       {canManage && raid.status !== 'CANCELLED' && (!raid.archived_at || raid.status === 'COMPLETED') && leaderIDs.length > 0 && <RaidLeadersEditor key={leaderIDs.join(',')} raidID={raidID} leaderIDs={leaderIDs} players={players} requiresReason={!!raid.archived_at} onSaved={(saved) => { setLeaderIDs(saved); setMessage('Raidleitung gespeichert.') }} />}
       {raid.archived_at && <p className="muted">Archivierte Historie: Änderungen erfordern eine Begründung und werden protokolliert.</p>}
       {raid.previous_raid_id && <p><Link to={`/raids/${raid.previous_raid_id}`}>Vorheriger Raid</Link></p>}
@@ -874,21 +958,21 @@ function RaidDetail({ raidID, initialView }: Props) {
 
       {canManage && isActiveRaid && <section className="card">
         <h2>Raidplanung</h2>
-        {!raid.series_id && <label>Raidname
+        <label>Raidname
           <input aria-label="Raidname" disabled={pending} value={raidName} onChange={(e) => setRaidName(e.target.value)} required />
-        </label>}
+        </label>
         <select aria-label="Raidserie zuordnen" disabled={pending} value={seriesID} onChange={(e) => setSeriesID(e.target.value)}>
-          <option value="">Serie auswählen</option>{series.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.start_time}, {s.timezone})</option>)}
+          <option value="">Serie auswählen</option>{series.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.start_time})</option>)}
         </select>
         <label>Geplanter Start ({Intl.DateTimeFormat().resolvedOptions().timeZone}, wird als UTC gespeichert)
           <input aria-label="Geplanter Start" disabled={pending} required={!raid.scheduled_start} type="datetime-local" value={scheduled} onChange={(e) => setScheduled(e.target.value)} />
         </label>
-        <button className="primary-action" disabled={pending || (!!raid.series_id && !seriesID) || (!raid.series_id && !raidName.trim()) || (Number(seriesID) === (raid.series_id ?? 0) && scheduled === localStart(raid.scheduled_start) && (!!raid.series_id || !!seriesID || raidName.trim() === raid.name))} onClick={saveSchedule}>Planung speichern</button>
+        <button className="primary-action" disabled={pending || (!!raid.series_id && !seriesID) || !raidName.trim() || (Number(seriesID) === (raid.series_id ?? 0) && scheduled === localStart(raid.scheduled_start) && raidName.trim() === raid.name)} onClick={saveSchedule}>Planung speichern</button>
         {!raid.series_id && <p className="muted">Vor dem Archivieren muss eine Serie zugeordnet sein.</p>}
         {!raid.scheduled_start && <p className="muted">Vor dem Archivieren muss ein geplanter Start eingetragen und gespeichert sein.</p>}
         <p className="muted">Nur geänderte Werte werden gespeichert. Vorhandene Werte können nicht geleert werden.</p>
       </section>}
-      {canManage && isActiveRaid && <section className="subcard" aria-label="Raidinstanz und Größe">
+      {canManage && associationEditable && <section className="subcard" aria-label="Raidinstanz und Größe">
         <h3>Raidinstanz und Größe</h3>
         <p className="muted">Instanz und Größe zuerst ausdrücklich speichern. Die Loot-Auswahl verwendet ausschließlich die gespeicherten Werte, nicht diesen Entwurf. Bestehende Werte können nicht geleert werden.</p>
         <label>Raidinstanz<select aria-label="Raidinstanz" disabled={pending || !catalogSourcesAvailable} value={associationInstance} onChange={(e) => {
@@ -910,8 +994,15 @@ function RaidDetail({ raidID, initialView }: Props) {
           {associationSize && !sizes.includes(Number(associationSize)) && <option value={associationSize}>{associationSize} Spieler (derzeit nicht verfügbar)</option>}
           {sizes.map((size) => <option key={size} value={size}>{size} Spieler</option>)}
         </select></label>
-        <button className="primary-action" type="button" disabled={pending || !associationChanged || !associationValid} onClick={saveAssociation}>Raidinstanz und Größe speichern</button>
+        {raid.archived_at && <label>Begründung (Archiv)<input aria-label="Begründung für Raidinstanz und Größe" disabled={pending} value={associationReason} onChange={(e) => setAssociationReason(e.target.value)} /></label>}
+        <button className="primary-action" type="button" disabled={pending || !associationChanged || !associationValid || (!!raid.archived_at && !associationReason.trim())} onClick={saveAssociation}>Raidinstanz und Größe speichern</button>
       </section>}
+      {canManage && !raid.archived_at && raid.status === 'CANCELLED' && (
+        <section aria-label="Absage">
+          <p className="muted">Dieser Raid ist abgesagt. Rückgängig machen stellt den Status vor der Absage wieder her; verfallene Item-Locks bleiben verfallen.</p>
+          <div className="actions"><button disabled={pending} onClick={uncancel}>Absage rückgängig machen</button></div>
+        </section>
+      )}
       {canManage && !raid.archived_at && raid.status !== 'CANCELLED' && (
         <section>
         <p className="muted">{isActiveRaid ? 'Archivieren beendet den Raid endgültig: +10 EP pro Teilnehmer ohne Main-Spec-Loot, ungenutzte Locks verfallen und der nächste zukünftige Serientermin wird angelegt. Spätere Korrekturen erfordern eine Begründung.' : 'Dieser historische abgeschlossene Raid wird nur archiviert. Keine erneute EP-Vergabe und kein Nachfolger.'}</p>
@@ -962,7 +1053,7 @@ function RaidDetail({ raidID, initialView }: Props) {
 
         </div>
         {rosterFiltered && <div className="roster-filter-result"><span className="muted" role="status">{visibleAttendance.length} von {attendance.length} Teilnehmern angezeigt.</span><button type="button" onClick={() => { setRosterSearch(''); setRosterRole(''); setRosterClass(''); setRosterBench('ALL'); setRosterIncomplete(false) }}>Filter zurücksetzen</button></div>}
-        <RaidRosterBoard onBench={canWrite && isActiveRaid ? benchAttendance : undefined} absences={absenceReasons} tentative={tentativeReasons} attendance={visibleAttendance} filtered={rosterFiltered} playerName={playerName} canWrite={canWrite} pending={pending} onEdit={editAttendance} editingID={attEditing?.id} isAddOpen={quickAdd && quickAddName !== ''}>
+        <RaidRosterBoard onFindReplacement={canReplace ? (row) => replacementSearch.current?.findFor(row) : undefined} onBench={canWrite && isActiveRaid ? benchAttendance : undefined} absences={absenceReasons} tentative={tentativeReasons} attendance={visibleAttendance} filtered={rosterFiltered} playerName={playerName} canWrite={canWrite} pending={pending} onEdit={editAttendance} editingID={attEditing?.id} isAddOpen={quickAdd && quickAddName !== ''}>
         {canWrite && (
           <div>
             {optionsError && <ErrorMessage>{optionsError} <button type="button" onClick={reloadOptions}>Erneut laden</button></ErrorMessage>}
@@ -1000,6 +1091,7 @@ function RaidDetail({ raidID, initialView }: Props) {
                   setAttDetails((previous) => ({ ...previous, [key]: checked }))
                 }} /> {label}
               </label>)}</fieldset>
+              <label>Notiz<input aria-label="Teilnahme-Notiz" disabled={pending} maxLength={200} placeholder={attDetails.is_bench ? 'z. B. kann mit Twink Eisblock mit, hilft beim Auffüllen' : 'z. B. kommt 20 Minuten später'} value={attNotes} onChange={(e) => setAttNotes(e.target.value)} /></label>
               {attNeedsReason && <label>Begründung (Pflicht)<input disabled={pending} placeholder="Teilnahme-Begründung" value={attReason} onChange={(e) => setAttReason(e.target.value)} required /></label>}
               {attEditing && error && <ErrorMessage>{error}</ErrorMessage>}
               {!pending && (!hasAttCharacter ? <p className="field-hint">Zuerst einen Charakter wählen.</p> : attNeedsReason && !attReason.trim() ? <p className="field-hint">Begründung eintragen.</p> : null)}
@@ -1010,6 +1102,7 @@ function RaidDetail({ raidID, initialView }: Props) {
           </div>
         )}
         </RaidRosterBoard>
+        {canReplace && <ReplacementSearchPanel controls={replacementSearch} raidID={raidID} attendance={attendance} declined={absenceReasons} classSpecs={classSpecs} playerName={playerName} onRosterChanged={load} />}
         <p className="muted setup-caption">Gespeicherte Aufstellung dieses Raids. Die Ersatzbank folgt derselben EP-Regel.</p>
         {raid.status !== 'CANCELLED' && <ShadowmourneRaidCard raidID={raidID} rosterKey={attendance.map((row) => row.character_id).join(',')} />}
         {canManage && attendance.length > 0 && <AddonInviteExport raidID={raidID} rosterKey={attendance.map((row) => `${row.id}:${row.character_id}:${row.is_bench}`).join(',')} />}
@@ -1064,7 +1157,7 @@ function RaidDetail({ raidID, initialView }: Props) {
               {lootEditing && <p>Gespeicherte Identität: {lootBoss || 'Boss historisch nicht gespeichert'} · {lootItem} · Item-ID {lootItemID || 'historisch nicht gespeichert'}</p>}
               </>}
               <label>Vergabemethode<select aria-label="Loot-Vergabemethode" disabled={pending} value={lootMethod} onChange={(e) => changeLoot(() => setLootMethod(e.target.value as LootMethod))}>
-                {Object.entries(awardLabels).map(([method, label]) => <option key={method} value={method}>{label}</option>)}
+                {Object.entries(awardLabels).filter(([method]) => method !== 'ENHANCED' || raid?.ep_pool_id !== null || lootMethod === 'ENHANCED').map(([method, label]) => <option key={method} value={method}>{label}</option>)}
                 {!lootEditing && Object.entries(unclaimedMethods).map(([method, label]) => <option key={method} value={method}>{label}</option>)}
               </select></label>
               {needsLootCharacter && <>
@@ -1083,6 +1176,7 @@ function RaidDetail({ raidID, initialView }: Props) {
               </>}
               {isUnclaimedMethod && <p className="muted">Zählt für keinen Spieler als Loot und kostet keine EP.</p>}
               {isUnclaimedMethod && !isDisenchanting && <label>Bei (optional)<input aria-label="Loot-Verbleib bei" disabled={pending} value={lootHolder} placeholder="Wer hat das Item?" onChange={(e) => changeLoot(() => setLootHolder(e.target.value))} /></label>}
+              {raid?.ep_pool_id === null && !isUnclaimedMethod && <p className="muted">Dieser Raid gibt keine EP: Enhanced-Loot ist nicht möglich.</p>}
               {lootMethod === 'ENHANCED' && <p className="muted">Betrag wird aus dem aktuellen EP-Stand ermittelt, maximal 50 EP; nur der Gewinner zahlt. Ein positiver EP-Stand ist erforderlich. Der Server prüft und bucht atomar beim Speichern.</p>}
               {lootEditing && <p className="muted">Unveränderter Enhanced-Gewinner behält seine historischen Kosten. Ein Methoden- oder Empfängerwechsel wird vom Server samt EP, abgeleiteter Token-Sicht und Audit atomar ausgeglichen.</p>}
               <label>Notizen<input disabled={pending} placeholder="Loot-Notizen" value={lootNotes} onChange={(e) => changeLoot(() => setLootNotes(e.target.value))} /></label>
@@ -1098,8 +1192,21 @@ function RaidDetail({ raidID, initialView }: Props) {
         </RaidLootList>
         <RaidKills version={`${loot.length}:${unclaimedVersion}`} raidID={raidID} canWrite={canWrite} needsReason={lootNeedsReason} bosses={catalogBosses} catalog={catalog} raidSize={raid.raid_size ?? null} />
         <UnclaimedLootList raidID={raidID} canWrite={canWrite} needsReason={lootNeedsReason} version={unclaimedVersion} />
-        {canManage && isActiveRaid && associated && <AddonLootImport raidID={raidID} onImported={async () => { await load(); setUnclaimedVersion((value) => value + 1) }} />}
+        {canLoot && withdrawnLoot.length > 0 && <section className="subcard" aria-label="Zurückgezogener Loot">
+          <h3>Zurückgezogener Loot ({withdrawnLoot.length})</h3>
+          <p className="muted">Zurückgezogene Vergaben zählen nicht. „Rückgängig“ stellt die Vergabe unverändert wieder her; EP werden wie bei einer Korrektur ausgeglichen. Danach lässt sich der Empfänger normal korrigieren.</p>
+          {lootNeedsReason && <label>Begründung (Archiv)<input aria-label="Begründung für Rückgängig" disabled={pending} value={restoreReason} onChange={(e) => setRestoreReason(e.target.value)} /></label>}
+          <ul>
+            {withdrawnLoot.map((row) => <li key={row.id}>
+              {row.item_name} · {row.boss} → {row.awarded_to_character_name || playerName(row.awarded_to_player_id)}
+              {row.withdrawn_at && <span className="muted"> · zurückgezogen am {new Date(row.withdrawn_at).toLocaleString()}{row.withdrawn_reason ? ` (${row.withdrawn_reason})` : ''}</span>}
+              {' '}<button type="button" disabled={pending || (lootNeedsReason && !restoreReason.trim())} onClick={() => void restoreLoot(row)}>Rückgängig</button>
+            </li>)}
+          </ul>
+        </section>}
+        {canLoot && isActiveRaid && associated && <AddonLootImport raidID={raidID} onImported={async () => { await load(); setUnclaimedVersion((value) => value + 1) }} />}
       </section>
     </div>
   )
 }
+import { RaidPermissionPanel } from '../components/RaidPermissionPanel'

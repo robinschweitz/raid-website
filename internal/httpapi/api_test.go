@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -129,6 +130,14 @@ type fakeRegistrationFeed struct {
 	characters map[string]registration.ExternalCharacter
 	searchErr  error
 	loadErr    error
+	resyncs    *int32
+}
+
+func (f fakeRegistrationFeed) RequestResync(ctx context.Context, profileID string) error {
+	if f.resyncs != nil {
+		atomic.AddInt32(f.resyncs, 1)
+	}
+	return nil
 }
 
 func (f fakeRegistrationFeed) SearchCharacters(ctx context.Context, query string) ([]registration.ExternalCharacter, error) {
@@ -349,7 +358,7 @@ func TestRaidLifecycleAndPoints(t *testing.T) {
 
 	tokenBoss, tokenItem, ordinaryBoss, ordinaryItem := bundledICCDrops(t, bdb)
 	instance, size := "631", 25
-	series := &raidseries.Series{Name: "ICC", CatalogInstanceID: &instance, RaidSize: &size, RaidLeaderID: leader, Weekdays: []int{int(now.Weekday())}, IntervalWeeks: 1, StartTime: "20:00", Timezone: "UTC"}
+	series := &raidseries.Series{Name: "ICC", CatalogInstanceID: &instance, RaidSize: &size, RaidLeaderID: leader, Weekdays: []int{int(now.Weekday())}, IntervalWeeks: 1, StartTime: "20:00", Timezone: "Europe/Berlin"}
 	if err := raidseries.NewService(raidseries.NewRepo(bdb)).Save(ctx, series); err != nil {
 		t.Fatalf("create series: %v", err)
 	}
@@ -407,7 +416,7 @@ func TestRaidLifecycleAndPoints(t *testing.T) {
 	if status != http.StatusCreated || !bytes.Contains(body, []byte(`"token_award":true`)) {
 		t.Fatalf("create token loot: status %d body %s", status, body)
 	}
-	balanceBefore, err := enhancepoints.NewRepo(bdb).Balance(ctx, plain)
+	balanceBefore, err := enhancepoints.NewRepo(bdb).Balance(ctx, plain, 1)
 	if err != nil || balanceBefore != 0 {
 		t.Fatalf("EP must wait for archive: balance %d error %v", balanceBefore, err)
 	}
@@ -477,7 +486,7 @@ func TestRaidLifecycleAndPoints(t *testing.T) {
 	if status != http.StatusNotFound {
 		t.Fatalf("removed roll endpoint: want 404 got %d %s", status, body)
 	}
-	balanceAfter, err := enhancepoints.NewRepo(bdb).Balance(ctx, plain)
+	balanceAfter, err := enhancepoints.NewRepo(bdb).Balance(ctx, plain, 1)
 	if err != nil || balanceAfter != 10 {
 		t.Fatalf("removed roll changed balance: %d %v", balanceAfter, err)
 	}
@@ -572,7 +581,7 @@ func TestPointsAndLocksSelfServiceOwnership(t *testing.T) {
 			t.Fatalf("guest own %s: want 403, got %d %s", action, status, body)
 		}
 	}
-	balance, err := points.Balance(ctx, ownerID)
+	balance, err := points.Balance(ctx, ownerID, 1)
 	if err != nil || balance != 150 {
 		t.Fatalf("denied calls changed balance: %d, err %v", balance, err)
 	}
@@ -595,7 +604,7 @@ func TestPointsAndLocksSelfServiceOwnership(t *testing.T) {
 			t.Fatalf("invalid created lock: %+v", out.Data)
 		}
 	}
-	balance, err = points.Balance(ctx, ownerID)
+	balance, err = points.Balance(ctx, ownerID, 1)
 	if err != nil || balance != 150 {
 		t.Fatalf("locks must not debit: %d, err %v", balance, err)
 	}

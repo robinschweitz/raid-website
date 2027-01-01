@@ -2,8 +2,10 @@
 
 This file owns the security posture: secure-coding rules, controls, trust-boundary enforcement,
 and open security decisions. All security controls are written here; other files reference the
-`SC-###` and `OD-###` IDs. It reflects the code of v1.0.27 and the deployment templates in
-`deploy/` as of 2026-10-22. Each rule says in its **Evidence** whether the current code complies.
+`SC-###` and `OD-###` IDs. It was reviewed against the code at `d0f67d6` (v1.0.87) and the
+deployment templates in `deploy/` on 2026-11-11. Each rule says in its **Evidence** whether the
+current repository code complies; live production state is identified separately where it cannot
+be verified from the repository.
 
 ## Secure-Coding Inputs
 
@@ -53,8 +55,8 @@ chapter level only; requirement IDs are not cited until each is verified against
 
 **SC-002 - Self-service actions bound to the session actor**
 - **Status:** ACTIVE
-- **Rule:** The domain service of every self-service write (own locks FR-17.1, own wishlist FR-19.1, own signups and absences FR-12, own vote FR-24.3, own password and MFA FR-2.7, FR-3, own character specs and profile reload FR-6.15, FR-6.16) MUST compare the target player with the session's player and reject a mismatch, unless a staff or Admin requirement allows it.
-- **Enforcement:** `enhancepoints`, `wishlist`, `raidsignup`, `poll`, `auth`, `character` (`SetOwnSpecs`), `registration` (`ReloadLinkedCharacter`) services.
+- **Rule:** The domain service of every self-service write (own locks FR-17.1, own wishlist FR-19.1, own signups and absences FR-12, own vote FR-24.3, own password and MFA FR-2.7, FR-3, own character specs and profile reload FR-6.15, FR-6.16, own character claim FR-4.6) MUST compare the target player with the session's player and reject a mismatch, unless a staff or Admin requirement allows it.
+- **Enforcement:** `enhancepoints`, `wishlist`, `raidsignup`, `poll`, `auth`, `character` (`SetOwnSpecs`), `registration` (`ReloadLinkedCharacter`, `ClaimCharacter`) services.
 - **Evidence:** FR-17.1, FR-19.1, ADR 020. Code: compliant.
 - **Verification:** A MEMBER request for another player's lock, wishlist, or absence returns 403 and changes nothing.
 
@@ -67,7 +69,7 @@ chapter level only; requirement IDs are not cited until each is verified against
 
 **SC-004 - Public data stays minimal**
 - **Status:** ACTIVE
-- **Rule:** Only the reads in FR-1.2 may be served without a session (paths: `ARCHITECTURE.md` "Public interface"). Unauthenticated responses MUST be built from dedicated public DTOs that contain only the fields FR-1.3, FR-16.9, FR-27.2, and FR-30.1 allow, never from the authenticated DTOs.
+- **Rule:** Only the reads in FR-1.2 may be served without a session (paths: `ARCHITECTURE.md` "Public interface"). Unauthenticated responses MUST be built from dedicated public DTOs that contain only the fields FR-1.3, FR-16.9 (balances and the pool list: ID and name), FR-27.2, and FR-30.1 allow, never from the authenticated DTOs.
 - **Enforcement:** DTOs of the public endpoints; `GET /api/v1/statistics`.
 - **Evidence:** FR-1.2, FR-1.3, FR-27.2, ADR 067. Code: compliant for existing endpoints. Threats: T-023.
 - **Verification:** HTTP tests compare the exact field set of each public response.
@@ -241,9 +243,9 @@ chapter level only; requirement IDs are not cited until each is verified against
 
 **SC-027 - Rising-Gods egress**
 - **Status:** ACTIVE
-- **Rule:** Outbound requests MUST go only to `https://db.rising-gods.de` or the configured HTTPS Worker origin, with query values escaped, a 20-second timeout, and a 5 MiB response cap. Responses MUST be parsed as untrusted data, and a chosen profile MUST be reloaded and filtered before it is stored.
+- **Rule:** Outbound requests MUST go only to `https://db.rising-gods.de` or the configured HTTPS Worker origin, with query values escaped, a 20-second timeout, and a 5 MiB response cap. They MUST be GET, except the profiler resync of FR-7.7: `POST /?profile=resync&id=<digits>`, sent only for a signed-in user, at most once per profile in 15 minutes and at most 20 times in one hour (counted in memory, DR-9); a failed resync keeps its slot and is logged with the profile ID only. Responses MUST be parsed as untrusted data, and a chosen profile MUST be reloaded and filtered before it is stored.
 - **Enforcement:** `internal/registration/rising_gods.go`.
-- **Evidence:** FR-7.1–7.4, ADR 044, ADR 048. Code: compliant; pasted URLs are accepted only for host `db.rising-gods.de`. Threats: T-016.
+- **Evidence:** FR-7.1–7.4, FR-7.7, ADR 044, ADR 048, ADR 127. Code: compliant; pasted URLs are accepted only for host `db.rising-gods.de`; resync limits in `registration.RisingGodsClient.RequestResync` (tests `TestRequestResync*`, `TestOutdatedProfileResyncOnlyForSignedInUsers`). Threats: T-016.
 - **Verification:** A pasted URL with another host is rejected without an outbound request.
 
 **SC-028 - Visitor lookup limit**
@@ -255,7 +257,7 @@ chapter level only; requirement IDs are not cited until each is verified against
 
 **SC-029 - Worker access**
 - **Status:** ACTIVE
-- **Rule:** The Worker MUST accept only `GET /` with the shared token header and forward only the query to the fixed origin. The token MUST live only in Cloudflare secrets and the server environment file, never in the repository or logs.
+- **Rule:** The Worker MUST accept only `GET /` and `POST /?profile=resync&id=<digits>` (FR-7.7, ADR 127) with the shared token header and forward only the query to the fixed origin. The token MUST live only in Cloudflare secrets and the server environment file, never in the repository or logs.
 - **Enforcement:** `workers/rising-gods-proxy.js`, `internal/config`.
 - **Evidence:** ADR 048, ADR 053, ADR 054. Code: compliant. Threats: T-015.
 - **Verification:** Requests without the token or with another method or path are rejected.
@@ -336,6 +338,8 @@ chapter level only; requirement IDs are not cited until each is verified against
 - **Verification:** A direct push to `main` is rejected; a pull request with a failing test or a known vulnerable dependency cannot merge.
 
 **SC-040 - MFA required for Admins**
+
+For FR-2.15, a support-view identifier MUST only work with the initiating authenticated MFA Admin session. The server MUST check the live target and the allowed route and write mode, and record the real actor and represented player for delegated mutations. (ADR 123)
 - **Status:** ACTIVE
 - **Rule:** An ADMIN account without enabled TOTP or a security key MUST be sent to MFA setup after login, and every other Admin-only request MUST be rejected with HTTP 403 `mfa_setup_required` until MFA is enabled. This includes the bootstrap Admin and a player who is newly given the ADMIN role. Responses shared with other roles MUST NOT show such an Admin the Admin-only fields of other players (login name, role, account timestamps); the Admin sees them like a RAIDLEADER (ADR 103). Other roles stay optional (FR-3.1).
 - **Enforcement:** `auth` login flow; `RequireRole(ADMIN)` route guard.
@@ -353,7 +357,7 @@ chapter level only; requirement IDs are not cited until each is verified against
 - **Status:** ACTIVE
 - **Rule:** A password reset MUST use a single-use reset code that an Admin creates for a player and sends in game to that player's main character, with the same randomness, hashing, and revocation as registration codes (SC-013) and a lifetime of 72 hours. Redeeming it MUST set a new password (SC-005), MUST remove the player's TOTP settings, recovery codes, and security keys, and MUST end all sessions of the player (SC-017), in one audited transaction. An Admin MUST NOT set another player's password directly for a reset. Creating a reset code MUST revoke any earlier unused reset code of the same player. Failed redemptions of reset and registration codes MUST count against the per-address limit of SC-043. Creating and redeeming a reset code MUST be logged as security events (SC-041). The in-game message is the only notification channel; a player who did not ask for the reset notices because their old password stops working (accepted: the site stores no e-mail). A reset of an ADMIN is followed by SC-040.
 - **Enforcement:** reset-code workflow in `registration`, on the registration-code infrastructure (owner 2026-10-23, backlog #48); `auth`.
-- **Evidence:** FR-5.8, OD-014, OD-018 (owner, 2026-10-23). Code: Admin code creation, 72-hour expiry, hash-only storage, replacement revocation and the prohibition on directly setting another player's password are built in #81. Redemption is built in #82: one transaction changes the password, consumes the code, removes MFA and all sessions, revokes push delivery and records counts without secrets. Reset and registration redemptions share the per-address failed-attempt budget. The operator command is tracked in #83. Threats: T-026.
+- **Evidence:** FR-5.8, OD-014, OD-018 (owner, 2026-10-23). Code: Admin code creation, 72-hour expiry, hash-only storage, replacement revocation and the prohibition on directly setting another player's password are built in #81. Redemption is built in #82: one transaction changes the password, consumes the code, removes MFA and all sessions, revokes push delivery and records counts without secrets. Reset and registration redemptions share the per-address failed-attempt budget. The operator command is built in #83. Threats: T-026.
 - **Verification:** A redeemed code works once; afterwards old sessions return 401, MFA is off, and the new password logs in; a second code revokes the first; the 31st failed redemption from one address in 15 minutes is rejected; a code older than 72 hours is rejected.
 
 **SC-043 - Login limit per client address**
@@ -367,21 +371,21 @@ chapter level only; requirement IDs are not cited until each is verified against
 - **Status:** ACTIVE
 - **Rule:** `deploy/README.md` MUST contain an incident plan with these steps: end all sessions (the documented database command that deletes every session row), rotate `ADMIN_PASSWORD`, the Worker token, the Cloudflare API token, the TOTP key, and the VAPID key (SC-054), pause automatic deploys (stop `raid-website-update.timer`), and restore from a verified snapshot. There is no in-app "log everyone out" action. The owner is the only person who acts (T-040 accepted).
 - **Enforcement:** `deploy/README.md`.
-- **Evidence:** OD-015 (owner, 2026-10-23). Code: plan written in `deploy/README.md` ("Incident plan and secret rotation", #108): detection, containment, rotation, restore, review. The TOTP key step says SC-014 is not built, and the Admin password step notes that the env variable does not change an existing account (FR-2.10) and refers to `cmd/reset-code` (SC-051, not built). Owner dry run still pending. Threats: T-040, T-041.
+- **Evidence:** OD-015 (owner, 2026-10-23). The plan is documented in `deploy/README.md` ("Incident plan and secret rotation", #108). TOTP encryption/key rotation (SC-014) and the server-side Admin reset command (SC-051) are implemented; the runbook documents their use. Changing `ADMIN_PASSWORD` alone still does not change an existing account (FR-2.10). The owner dry run remains to be verified. Threats: T-040, T-041.
 - **Verification:** Each step was carried out once on a test setup and old session cookies returned 401 afterwards.
 
 **SC-045 - Patched Go toolchain**
 - **Status:** ACTIVE
-- **Rule:** `go.mod` MUST name a `toolchain` at least as new as the newest Go patch release that fixes every reachable `govulncheck` finding (today `go1.26.10`), so that CI and the production build use it even when the host's Go is older. The vulnerability scan of SC-039 MUST run with that toolchain.
+- **Rule:** `go.mod` MUST name a `toolchain` at least as new as the newest Go patch release that fixes every reachable `govulncheck` finding (currently `go1.26.12`), so that CI and the production build use it even when the host's Go is older. The vulnerability scan of SC-039 MUST run with that toolchain.
 - **Enforcement:** `go.mod`; `.github/workflows/ci.yml`; the host update script (SC-037).
-- **Evidence:** `THREAT_MODEL_CODE.md` CT-001: 29 reachable standard-library vulnerabilities with `go1.26.0`, all fixed in `go1.26.10`; `go.mod` now names `toolchain go1.26.10`, CI checks that its Go is at least that version, and the update service sets `GOTOOLCHAIN=auto` (#102). Code: compliant in the repository; production compliant once the updated unit is installed (`deploy/README.md`). Threats: T-046.
+- **Evidence:** `THREAT_MODEL_CODE.md` CT-001: 29 reachable standard-library vulnerabilities with `go1.26.0` were fixed in `go1.26.10`; a later reachable finding, GO-2026-6859, affects `go1.26.10` and is fixed in `go1.26.11`; three further reachable `net/http` findings, GO-2026-7049, GO-2026-7051, and GO-2026-7052, affect `go1.26.11` and are fixed in `go1.26.12`. `go.mod` names `toolchain go1.26.12`, CI checks that its Go is at least that version, and the update service sets `GOTOOLCHAIN=auto` (#102). Code: compliant in the repository; production compliance requires the installed unit and binary to be verified (`deploy/README.md`). Threats: T-046.
 - **Verification:** `govulncheck ./...` with the toolchain from `go.mod` reports no reachable vulnerability; `go version -m` of the production binary shows that toolchain.
 
 **SC-046 - No account hints before a valid code**
 - **Status:** ACTIVE
 - **Rule:** Public endpoints that take a registration or reset code MUST validate the code before they reveal anything about accounts; with an invalid code they MUST answer `registration_code_invalid` whatever the username. The username check MUST run inside the code transaction, and a duplicate username there MUST map to `409 username_taken`, not to a server error.
 - **Enforcement:** `registration.RedeemNewAccount`; the reset-code flow (SC-042).
-- **Evidence:** `THREAT_MODEL_CODE.md` CT-003. Code: compliant for `registration.RedeemNewAccount` since #75 — the username check runs inside the code transaction after the code is validated, and a duplicate answers `409 username_taken` (`TestReqAccount010_*`); the reset-code flow still has to follow (SC-042). Threats: T-042.
+- **Evidence:** `THREAT_MODEL_CODE.md` CT-003. Code: compliant for `registration.RedeemNewAccount` since #75 — the username check runs inside the code transaction after the code is validated, and a duplicate answers `409 username_taken` (`TestReqAccount010_*`); the reset-code redemption (#82, `registration.RedeemResetCode`) takes no username, so it cannot reveal one: it checks the code first and answers `400 reset_code_invalid` for any invalid code. Threats: T-042.
 - **Verification:** With an invalid code, a taken and a free username get the same answer.
 
 **SC-047 - The last Admin stays an Admin**
@@ -415,7 +419,7 @@ chapter level only; requirement IDs are not cited until each is verified against
 **SC-051 - Server-side reset code for a locked-out Admin**
 - **Status:** ACTIVE
 - **Rule:** A command `cmd/reset-code`, run on the server as the application user, MUST create a reset code (SC-042) for a named player and print it once. It MUST open the database directly, MUST NOT be reachable over HTTP, MUST write an audit entry with the actor "server operator", and MUST be logged as a security event (SC-041). It MUST NOT set a password or remove MFA itself; that happens only when the code is redeemed.
-- **Enforcement:** `cmd/reset-code` (new) using the `registration` reset-code service.
+- **Enforcement:** `cmd/reset-code` using the `registration` reset-code service.
 - **Evidence:** FR-3.11, OD-019 (owner, 2026-10-23). Code: built in #83: `cmd/reset-code` uses the shared reset service, audits as "server operator", logs a security event without the code and prints it once. Threats: T-049.
 - **Verification:** Running the command for the only Admin prints a code that works once within 72 hours; the audit log shows the operator entry; no HTTP route reaches the command.
 
@@ -423,7 +427,7 @@ chapter level only; requirement IDs are not cited until each is verified against
 - **Status:** ACTIVE
 - **Rule:** The service worker (`/sw.js`) MUST NOT register a `fetch` handler, MUST NOT use Cache Storage, and MUST NOT load other scripts, so no page or API response is kept on the device and every request reaches the server with its normal session and CSRF checks. Its `push` handler MUST read only the `kind` of a message and MUST show the fixed German text for that kind (FR-32.5), or a fixed fallback text for an unknown or unreadable message; it MUST NOT display any other field of the message. Its `notificationclick` handler MUST open only same-origin pages. Adding caching, other message content, or other handlers needs a new owner decision.
 - **Enforcement:** `web/public/sw.js`; `web/src/components/PWAInstall.tsx` (registration only).
-- **Evidence:** FR-28.5, FR-32.5, ADR 101, ADR 102 (owner, 2026-10-24; amended for push). Code: compliant; tests `the service worker caches nothing and handles no requests` and `a push shows only a fixed German text for its kind` in `web/tests/frontend.test.cjs`.
+- **Evidence:** FR-28.5, FR-32.5, ADR 101, ADR 102 (owner, 2026-10-24; amended for push). Code: compliant; tests `the service worker caches nothing and handles no requests` and `a push shows only a fixed German text for its kind`, including `replacement`, in `web/tests/frontend.test.cjs`.
 - **Verification:** After a visit, `caches.keys()` is empty and `sw.js` contains no `fetch` listener; a push whose payload carries extra fields shows only the fixed text.
 
 **SC-053 - Push subscriptions and delivery**
@@ -483,3 +487,7 @@ Decided by the owner on 2026-10-25 (review fixes):
 - All message text is untrusted, rendered as plain text, never HTML.
 - Create/edit require server-side RAIDASSISTENT authorization; drafts are available only from staff endpoint.
 - Confirmation takes player ID exclusively from authenticated session.
+## Gear-Manager (ADR 117)
+
+All planner requests, including direct asset reads, require the normal session check. Serve only allowlisted regular files beneath a dedicated operator-controlled directory, with private/no-store caching. No public static alias. The viewer document alone may start blob workers and display blob textures; no external scripts or inline script execution are allowed.
+Only the planner document may be framed by the same origin (ADR 118); the SPA keeps its anti-framing policy.

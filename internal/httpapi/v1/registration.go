@@ -32,6 +32,16 @@ type claimCodeRequest struct {
 	Code string `json:"code"`
 }
 
+// writeProfileOutdated explains a Rising-Gods profile page that still shows an
+// older snapshot below level 80, and whether a resync is already queued (FR-7.7).
+func writeProfileOutdated(w http.ResponseWriter, err error) {
+	message := "Das Rising-Gods-Profil dieses Charakters ist veraltet: Die Profilseite zeigt noch nicht Stufe 80. Bitte das Profil bei Rising-Gods aktualisieren lassen und es danach erneut versuchen."
+	if errors.Is(err, registration.ErrResyncRequested) {
+		message = "Das Rising-Gods-Profil dieses Charakters ist veraltet: Die Profilseite zeigt noch nicht Stufe 80. Die Aktualisierung bei Rising-Gods ist angestoßen. Bitte in ein bis zwei Minuten erneut versuchen."
+	}
+	WriteError(w, http.StatusUnprocessableEntity, "profile_outdated", message)
+}
+
 func registrationError(w http.ResponseWriter, err error) {
 	if writePasswordBusy(w, err) {
 		return
@@ -63,6 +73,8 @@ func registrationError(w http.ResponseWriter, err error) {
 		WriteError(w, http.StatusNotFound, "not_found", "Eintrag nicht gefunden.")
 	case errors.Is(err, registration.ErrExternalUnavailable):
 		WriteError(w, http.StatusBadGateway, "rising_gods_unavailable", "Die Rising-Gods-Charaktersuche ist vorübergehend nicht erreichbar. Bitte versuche es später erneut.")
+	case errors.Is(err, registration.ErrExternalOutdated):
+		writeProfileOutdated(w, err)
 	case errors.Is(err, registration.ErrInvalid), errors.Is(err, registration.ErrProfileRequired), errors.Is(err, registration.ErrProfileUnusable):
 		WriteError(w, http.StatusBadRequest, "registration_invalid", "Bitte einen aktiven Rising-Gods-Charakter auswählen.")
 	case errors.Is(err, auth.ErrWeakPassword):
@@ -124,6 +136,31 @@ func (a *API) createCharacterClaimRequest(w http.ResponseWriter, r *http.Request
 		return
 	}
 	WriteJSON(w, http.StatusCreated, map[string]any{"data": created})
+}
+
+// claimCharacter gives a free character to a MEMBER or higher at once and
+// otherwise creates a claim request for an Admin (FR-4.6, ADR 116).
+func (a *API) claimCharacter(w http.ResponseWriter, r *http.Request) {
+	actorID, ok := ActorID(r)
+	if !ok {
+		WriteError(w, http.StatusUnauthorized, "unauthenticated", "login required")
+		return
+	}
+	var req profileRequest
+	if err := DecodeJSON(r, &req); err != nil {
+		BadRequest(w, "malformed json body")
+		return
+	}
+	result, err := a.Registration.ClaimCharacter(r.Context(), actorID, req.ProfileID)
+	if err != nil {
+		registrationError(w, err)
+		return
+	}
+	status := http.StatusCreated
+	if result.IsClaimed {
+		status = http.StatusOK
+	}
+	WriteJSON(w, status, map[string]any{"data": result})
 }
 
 func (a *API) listRegistrationRequests(w http.ResponseWriter, r *http.Request) {

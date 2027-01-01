@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { useAuth } from '../auth'
+import { PushGuide } from '../components/PushGuide'
 import { Link } from '../router'
 import type { Role } from '../types'
 
@@ -60,6 +61,7 @@ const contents: { id: string, title: string, audience: Audience }[] = [
   { id: 'anmelden', title: 'Anmelden, absagen, unsicher', audience: 'mitglieder' },
   { id: 'wunschliste', title: 'Wunschliste und Addon-Export', audience: 'mitglieder' },
   { id: 'ep', title: 'EP, Item-Locks, Konto und Umfragen', audience: 'mitglieder' },
+  { id: 'nachrichten', title: 'Nachrichten aufs Handy und am PC', audience: 'mitglieder' },
   { id: 'schattengram', title: 'Schattengram: Questreihe und Reihenfolge', audience: 'alle' },
   { id: 'raids-anlegen', title: 'Raids anlegen und vorausplanen', audience: 'raidleitung' },
   { id: 'aufstellung', title: 'Anmeldungen, Aufstellung und Gesuchtext', audience: 'raidleitung' },
@@ -68,8 +70,12 @@ const contents: { id: string, title: string, audience: Audience }[] = [
   { id: 'fragen', title: 'Häufige Fragen', audience: 'alle' },
 ]
 
-export function GuidePage() {
+export function GuidePage({ chapter }: { chapter?: string }) {
   const { player } = useAuth()
+  // /anleitung/<chapter> opens the guide at that chapter, so other pages can link to it.
+  useEffect(() => {
+    if (chapter) document.getElementById(chapter)?.scrollIntoView({ block: 'start' })
+  }, [chapter])
   const mine = player ? roleAudience[player.role] : 'alle'
   return <div className="guide-page" id="anleitung-start">
     <div className="page-heading">
@@ -187,7 +193,7 @@ export function GuidePage() {
       <h3>Absagen: „Kann nicht“</h3>
       <ol>
         <li>Klicke auf der Karte auf <strong>Kann nicht</strong>.</li>
-        <li>Schreib optional einen Grund dazu, z. B. <em>Familienfeier</em>.</li>
+        <li>Schreib optional einen Grund dazu, z. B. <em>Familienfeier</em>. Bei „Abgesagt“ und „Unsicher“ sehen nur Raidassistenten, Raidleiter und Admins den gespeicherten Text. Andere Spieler sehen den Status.</li>
         <li>Klicke auf <strong>Absage senden</strong>.</li>
       </ol>
       <Shot name="12-absage-mit-grund" caption="Absage mit Grund" />
@@ -196,6 +202,7 @@ export function GuidePage() {
       <Shot name="13-angemeldet-und-unsicher" caption="Links angemeldet, in der Mitte als unsicher gemeldet" />
       <Tip><strong>Tipp:</strong> Du kannst deinen Status ändern, solange die Anmeldung offen ist. Eine Absage oder „unsicher“ löscht deine Anmeldung nicht. Die Raidleitung entscheidet, wer mitkommt.</Tip>
       <h3>Mit Twink oder anderem Spec anmelden</h3>
+      <p>Fehlt dein Twink noch, übernimm ihn in deinem Profil unter <strong>Charakter beanspruchen</strong>: suchen, auswählen, <strong>Charakter übernehmen</strong>. Gibt es ihn auf der Seite noch nicht, ist er sofort deiner. Gehört er schon einem anderen Spieler, entsteht eine Anfrage: Melde dich dann bei einem Admin, er schickt dir ingame einen Code.</p>
       <ol>
         <li>Klicke auf der Karte auf <strong>Anderer Charakter oder Spec</strong>.</li>
         <li>Setze unter <em>Meine Charaktere anmelden / Spec ändern</em> ein Häkchen bei jedem Charakter, den du anbieten willst.</li>
@@ -241,7 +248,8 @@ export function GuidePage() {
       <p>Dein Profil öffnest du mit einem Klick auf deinen Namen oben rechts. Dort gibt es die Reiter <strong>EP</strong>, <strong>Loot</strong>, <strong>Charaktere</strong>, <strong>Item-Locks</strong> und <strong>Konto</strong>.</p>
       <h3>EP (Enhance Points)</h3>
       <ul>
-        <li>Wird ein Raid archiviert, bekommt jeder Teilnehmer <strong>ohne Main-Spec-Item +10 EP</strong>.</li>
+        <li>Wird ein Raid archiviert, bekommt jeder Teilnehmer <strong>ohne Main-Spec-Item EP</strong>, meist +10. Wie viele, legt die Raidserie fest; manche Raids geben keine EP.</li>
+        <li>Es kann mehrere <strong>EP-Töpfe</strong> geben, zum Beispiel einen für ICC und einen für Ulduar. EP aus einem Topf zählen nur in Raids dieses Topfs. Gibt es mehrere, wählst du beim EP-Stand und im Profil den Topf aus.</li>
         <li>Bei einem <strong>Enhanced</strong>-Wurf würfelst du <strong>1+X bis 100+X</strong>. X ist dein EP-Stand, höchstens 50.</li>
         <li><strong>Nur der Gewinner zahlt.</strong> Verlorene Würfe kosten nichts.</li>
       </ul>
@@ -258,7 +266,7 @@ export function GuidePage() {
       <Shot name="20-item-locks" caption="Item-Locks: aktiver Lock und Formular" />
       <h3>Konto</h3>
       <p>Im Reiter <strong>Konto</strong> änderst du dein Passwort. Freiwillig kannst du eine Authenticator-App oder einen Sicherheitsschlüssel als zweiten Faktor einrichten. Warum sich das lohnt, steht unter <Link to="/kontosicherheit">Kontosicherheit</Link>.</p>
-      <p>Ebenfalls freiwillig: Unter <strong>Benachrichtigungen</strong> schaltest du für dein Gerät Meldungen bei neuen Umfragen, neuen Raids und deinem Platz in einer Aufstellung ein. Der Browser fragt erst nach, wenn du auf den Knopf drückst. Auf iPhone und iPad geht das nur mit RAID auf dem Home-Bildschirm (ab iOS 16.4). Die Meldungen bleiben auf diesem Gerät eingeschaltet, auch wenn du dich später neu anmeldest. Sie enden, wenn du dich abmeldest, wenn sich jemand anderes auf dem Gerät anmeldet und, nach einer Passwortänderung, auf deinen anderen Geräten.</p>
+      <p>Ebenfalls freiwillig: Unter <strong>Benachrichtigungen</strong> schaltest du für dein Gerät Meldungen bei neuen Umfragen, neuen Raids, deinem Platz in einer Aufstellung und Ersatzanfragen ein. Wie das auf Handy und PC geht, steht mit Bildern im Kapitel <Link to="/anleitung/nachrichten">Nachrichten aufs Handy und am PC</Link>.</p>
       <Shot name="21-konto" caption="Konto: Passwort und Zwei-Faktor" />
       <h3>Passwort vergessen</h3>
       <p>Bitte einen Admin ingame um einen Reset-Code für deinen Main-Charakter. Öffne <Link to="/passwort-zuruecksetzen">Passwort zurücksetzen</Link>, gib den Code und ein neues Passwort ein. Danach meldest du dich neu an und richtest deinen zweiten Faktor wieder ein.</p>
@@ -267,6 +275,10 @@ export function GuidePage() {
       <p>Unter <Link to="/polls">Umfragen</Link> Antwort wählen und <strong>Abstimmen</strong> klicken.</p>
       <p>Die Raidleitung kann eine Umfrage mit <strong>Bearbeiten</strong> nachträglich ändern: Titel, Beschreibung, Ende, Antworten, und eine geschlossene Umfrage wieder öffnen. Eine umbenannte Antwort behält ihre Stimmen; eine Antwort, für die schon jemand gestimmt hat, lässt sich nicht entfernen.</p>
       <Shot name="22-umfragen" caption="Eine Umfrage" />
+    </Section>
+
+    <Section id="nachrichten" audience="mitglieder" title="Nachrichten aufs Handy und am PC">
+      <PushGuide />
     </Section>
 
     <Section id="schattengram" audience="alle" title="Schattengram: Questreihe und Reihenfolge">
@@ -283,7 +295,8 @@ export function GuidePage() {
       <h3>Einen Raid anlegen</h3>
       <ol>
         <li>Klicke auf <strong>Neuer Raid</strong>.</li>
-        <li>Wähle die <strong>Raidserie</strong>, z. B. <em>ICC25 Donnerstag</em>. Raidleiter, Instanz, Größe und Name (z. B. <em>ICC25-6</em>) werden übernommen.</li>
+        <li>Wähle die <strong>Raidserie</strong>, z. B. <em>ICC25 Donnerstag</em>. Raidleiter, EP-Topf, EP, Instanz und Größe werden vorausgefüllt; der Name kommt aus der Namensvorlage (z. B. <em>ICC25-6</em>).</li>
+        <li>Ändere bei Bedarf Raidleiter, EP-Topf oder EP für diesen Raid, oder trage einen eigenen <strong>Namen</strong> ein.</li>
         <li>Wähle den <strong>Start</strong> und klicke auf <strong>Anlegen</strong>.</li>
       </ol>
       <Shot name="30-raids-neuer-raid" caption="Neuer Raid aus einer Raidserie" />
@@ -297,8 +310,8 @@ export function GuidePage() {
       <p><strong>Beispiel:</strong> Serie <em>ICC25 Donnerstag</em> bis 12.11. ergibt ICC25-2 bis ICC25-5. Alle Mitglieder sehen sie sofort unter <em>Meine nächsten Raids</em>.</p>
       <Shot name="31-raids-voraus-planen" caption="Termine im Voraus anlegen und der Raidkalender" />
       <Tip>Beim Archivieren entsteht der nächste Termin der Serie automatisch. Admins können pro Serie einstellen, wie viele Wochen immer im Voraus geplant bleiben.</Tip>
-      <h3>Verschieben oder absagen</h3>
-      <p>Im Raid unter <strong>Planung &amp; Details</strong> den Start ändern und <strong>Planung speichern</strong>. Fällt der Raid aus, weiter unten <strong>Absagen</strong>.</p>
+      <h3>Umbenennen, verschieben oder absagen</h3>
+      <p>Im Raid unter <strong>Planung &amp; Details</strong> den Raidnamen oder den Start ändern und <strong>Planung speichern</strong>. Fällt der Raid aus, weiter unten <strong>Absagen</strong>. War die Absage ein Versehen, holt <strong>Absage rückgängig machen</strong> den Raid zurück; Item-Locks müssen danach neu gesetzt werden.</p>
       <Shot name="38-planung-details" caption="Planung & Details" />
     </Section>
 
@@ -312,12 +325,29 @@ export function GuidePage() {
       </ul>
       <Shot name="32-raid-anmeldungen-leitung" caption="Anmeldungen aus Sicht der Raidleitung" />
       <h3>In die Aufstellung übernehmen</h3>
-      <p>In der <strong>Anmeldeliste</strong> steht jeder Spieler in einer Zeile, offene Anmeldungen zuerst. Jeder Charakter zeigt Klassensymbol, Klasse und Spec. Bei <em>Ausstehend</em> klickst du <strong>In Aufstellung übernehmen</strong>; hat der Spieler mehrere Specs angekreuzt, wählst du daneben vorher den Spec. Mit <strong>Auf diesen Charakter wechseln</strong> tauschst du den Charakter. Pro Spieler kommt nur ein Charakter in den Raid.</p>
+      <p>Unter <strong>Planung &amp; Details → Berechtigungen und Vertretung</strong> siehst du deine Aufgaben für den Termin. Als eingetragener Raidleiter kannst du einen aktiven Raidassistenten oder Raidleiter als Vertretung für genau diesen Raid einteilen. Admins stellen dort auch die Kontorechte ein. Bei „Nur eigene Termine und Vertretungen“ zählt die Leiterliste des konkreten Raids. Im Spielerprofil unter „Konto“ sehen Admins die Rechte des Spielers nach Raid.</p>
+      <Shot name="33b-berechtigungen" caption="Aufgaben und Zuständigkeit eines Teammitglieds festlegen" />
+      <p>Als Admin öffnest du <strong>Administration → Berechtigungen</strong>. Die <strong>Teamübersicht</strong> zeigt pro Person den Geltungsbereich und für jeden Aufgabenbereich, wie viele seiner Einzelaktionen erlaubt sind (<em>Alle</em>, <em>Keine</em> oder z. B. <em>3 von 11</em>). Mit <strong>Bearbeiten</strong> hakst du einzelne Aktionen an, etwa nur „Loot vergeben“ ohne „Loot zurückziehen“, auch ohne Raidtermin. Unter <strong>Nach Raid</strong> prüfst du die wirksamen Rechte für einen Termin und verwaltest dessen Vertretungen.</p>
+      <Shot name="33c-rechtezentrale" caption="Zentrale Teamübersicht: Wer darf welche Aufgabe übernehmen?" />
+      <p>Unter <strong>Nach Serie</strong> siehst du alle Raidserien mit ihrer Leitung. Mit <strong>Bearbeiten</strong> änderst du die Leiterliste für neu angelegte Termine. Bereits geplante Termine bearbeitest du einzeln im jeweiligen Raid.</p>
+      <p>Wähle unter <strong>Serie für Aufgabenrechte</strong> die gewünschte Serie. Pro Teammitglied und Einzelaktion kannst du den Standard übernehmen oder eine ausdrückliche Erlaubnis oder Sperre setzen. Diese Serienrechte gelten auch für bestehende Termine. Beispiel: Mira darf donnerstags Loot vergeben, obwohl ihr Konto das sonst nicht erlaubt.</p>
+      <Shot name="33d-serienleitung" caption="Aufgabenrechte je Teammitglied für die Donnerstagsserie" />
+      <p>In der <strong>Anmeldeliste</strong> steht jeder Spieler in einer Zeile, offene Anmeldungen zuerst. Bei <em>Ausstehend</em> wählst du <strong>In Aufstellung übernehmen</strong> oder <strong>Spieler absagen</strong>. Die Absage gilt für alle angemeldeten Charaktere des Spielers in diesem Raid. Mit <strong>Absage zurücknehmen</strong> machst du sie rückgängig. Hat der Spieler mehrere Specs angekreuzt, wählst du vor der Übernahme den Spec. Mit <strong>Auf diesen Charakter wechseln</strong> tauschst du den Charakter. Pro Spieler kommt nur ein Charakter in den Raid.</p>
       <Shot name="33-anmeldungen-uebernehmen" caption="Anmeldeliste nach Status" />
       <h3>Die Aufstellung</h3>
-      <p>Der Reiter <strong>Aufstellung</strong> sortiert nach Tanks, Heilung, Nahkampf und Fernkampf, dazu die Ersatzbank. Mit <strong>Teilnahme hinzufügen</strong> trägst du jemanden ohne Anmeldung ein. Mit dem <strong>Stift</strong> änderst du Charakter und Spec oder nimmst jemanden mit <strong>Entfernen</strong> heraus.</p>
+      <p>Der Reiter <strong>Aufstellung</strong> sortiert nach Tanks, Heilung, Nahkampf und Fernkampf, dazu die Ersatzbank. Mit <strong>Teilnahme hinzufügen</strong> trägst du jemanden ohne Anmeldung ein. Mit dem <strong>Stift</strong> änderst du Charakter und Spec, schreibst eine <strong>Notiz</strong> dazu (etwa bei der Ersatzbank, mit welchem Twink jemand auffüllen kann) oder nimmst jemanden mit <strong>Entfernen</strong> heraus.</p>
       <Shot name="34-aufstellung" caption="Raidaufstellung nach Rollen" />
       <Shot name="35-aufstellung-bearbeiten" caption="Teilnehmer bearbeiten oder entfernen" />
+      <h3>Ersatz suchen</h3>
+      <p>Hat jemand abgesagt, klickst du in der Aufstellung bei ihm auf <strong>Ersatz finden</strong>. Für jeden anderen Platz klappst du unter der Aufstellung <strong>Ersatz suchen</strong> auf. Dafür brauchst du das Recht „Aufstellung ergänzen“.</p>
+      <ol>
+        <li>Prüfe oder wähle den <strong>frei werdenden Platz</strong>. Klasse und Spec sind vorbelegt, du kannst sie ändern und einen Mindest-Gearscore setzen.</li>
+        <li><strong>Ersatz suchen</strong> zeigt Spieler von der Ersatzbank und aus den Anmeldungen, die besten Treffer zuerst: gleiche Klasse und Spec, neue Raid-Effekte, wenige Einsätze in letzter Zeit. Bei Schadensplätzen stehen Nahkämpfer für Nahkampf und Fernkämpfer für Fernkampf oben. Mit einem Namen durchsuchst du auch das Spielerverzeichnis.</li>
+        <li>Mit <strong>Anfragen</strong> hat der Spieler 15 Minuten zum Annehmen oder Ablehnen. Nimmt er an, übernimmt er den Platz sofort.</li>
+        <li>Kommt keine Antwort, suchst du jemand anderen oder beendest die Anfrage.</li>
+      </ol>
+      <p>Spieler ohne Login setzt du mit <strong>Direkt übernehmen</strong> selbst ein. Wer in diesem Raid schon Beute erhalten hat, kann nicht ausgetauscht werden.</p>
+      <Shot name="34b-ersatz-suchen" caption="Ersatz für einen Platz suchen und anfragen" />
       <h3>Gesuchtext</h3>
       <ol>
         <li>Oben steht das Wunsch-Setup (ICC-Idealsetup vorbelegt). Pro Platz wählst du einen Spec, „Irgendein …“ oder „Leer“.</li>
@@ -348,7 +378,7 @@ export function GuidePage() {
 
       <div className="table-scroll">
         <table className="table">
-          <thead><tr><th>Vergabeart</th><th>Bedeutung</th><th>+10 EP beim Archivieren?</th></tr></thead>
+          <thead><tr><th>Vergabeart</th><th>Bedeutung</th><th>EP beim Archivieren?</th></tr></thead>
           <tbody>
             <tr><td><strong>Main-Spec</strong></td><td>Für den Haupt-Spec</td><td>Nein</td></tr>
             <tr><td><strong>Enhanced</strong></td><td>Mit EP-Wurf gewonnen, EP werden automatisch abgezogen</td><td>Nein</td></tr>
@@ -365,7 +395,7 @@ export function GuidePage() {
       <h3>Beute ohne Empfänger</h3>
       <p>Items, die entzaubert wurden, in die Gildenbank gehen oder die niemand wollte, gehören keinem Spieler. Die Raidleitung trägt sie im Reiter <strong>Loot</strong> unter <strong>Loot erfassen</strong> ein: Boss, Schwierigkeit und Item wählen, bei <strong>Vergabemethode</strong> <em>Entzaubern</em>, <em>Gildenbank</em> oder <em>Wollte niemand</em> nehmen. Beim Entzaubern wählst du den Charakter aus dem Raidroster, der entzaubert hat, sonst optional, bei wem es liegt. Fehlt der Kill des Bosses noch, wird er dabei mit eingetragen. Alle sehen sie danach in der Liste <strong>Beute ohne Empfänger</strong>. Sie zählen für niemanden und kosten keine EP. Der Addon-Import übernimmt Zeilen, die RaidLedger als <em>DE</em> oder <em>BANK</em> vergeben hat, automatisch dorthin.</p>
       <h3>Archivieren nach dem Raid</h3>
-      <p>Archivieren beendet den Raid endgültig. Teilnehmer ohne Main-Spec-Loot bekommen +10 EP, ungenutzte Locks verfallen, und der nächste Serientermin entsteht.</p>
+      <p>Archivieren beendet den Raid endgültig. Teilnehmer ohne Main-Spec-Loot bekommen die EP der Serie (meist +10), ungenutzte Locks verfallen, und der nächste Serientermin entsteht.</p>
       <ol>
         <li>Reiter <strong>Planung &amp; Details</strong> öffnen und nach unten scrollen.</li>
         <li>Die <strong>EP-Übersicht vor dem Archivieren</strong> prüfen.</li>
@@ -374,7 +404,7 @@ export function GuidePage() {
       </ol>
       <p><strong>Beispiel:</strong> Thorgrim hat 10 EP und bekommt kein Main-Spec-Item. Danach hat er 20 EP.</p>
       <Shot name="38b-archivieren-pruefen" caption="Prüfen vor dem Archivieren" />
-      <p>Auch archivierte Raids lassen sich korrigieren, z. B. mit <strong>Loot korrigieren</strong>. Dann ist immer eine Begründung nötig, und EP werden automatisch ausgeglichen.</p>
+      <p>Auch archivierte Raids lassen sich korrigieren, z. B. mit <strong>Loot korrigieren</strong>. Dann ist immer eine Begründung nötig, und EP werden automatisch ausgeglichen. Um nur den Empfänger zu ändern, musst du Boss und Item nicht neu wählen. Die Lootliste zeigt und zählt pro Boss nur aktive Vergaben. Zurückgezogene Vergaben stehen darunter unter <strong>Zurückgezogener Loot</strong> und lassen sich mit <strong>Rückgängig</strong> wiederherstellen. Fehlen einem abgeschlossenen Raid Instanz und Größe, trägst du sie unter <strong>Planung &amp; Details</strong> nach, um Loot nachzutragen.</p>
       <Shot name="39-archivierter-raid-loot" caption="Archivierter Raid: Loot korrigieren" />
     </Section>
 
@@ -392,6 +422,7 @@ export function GuidePage() {
       <p>Ein alter Registrierungscode ist nicht wiederherstellbar. Unter „Details“ prüfst du Status und Gültigkeit. Stelle bei Verlust einen neuen Code aus, kopiere ihn zur Weitergabe und widerrufe den alten Code.</p>
       <Shot name="53-registrierung" caption="Verlauf: welcher Code welchem Spieler zugeordnet wurde" />
       <h3>Wer hat schon ein Konto?</h3>
+      <p>Für Support öffnest du im Spielerprofil den Reiter <strong>Konto</strong> und wählst <strong>Als Spieler ansehen</strong>. Der Balken zeigt das Zielkonto. Erst mit <strong>Als Spieler handeln</strong> kannst du Anmeldungen, Absagen, Wunschliste, Item-Locks oder die eigenen Charakterspecs bearbeiten. Abstimmungen, Kontosicherheit und Verwaltungsaktionen sind gesperrt. Mit <strong>Zurück zum Admin</strong> beendest du die Ansicht.</p>
       <p>Unter <strong>Spieler</strong> sehen Admins zu jedem Spieler seine <strong>Charaktere</strong>, das <strong>Konto</strong> und die <strong>Rolle</strong>. Oben steht, wie viele Spieler schon ein Konto haben. Wurde ein Charakter versehentlich dem falschen Spieler zugeordnet, öffne beim bisherigen Spieler den Reiter „Charaktere“, klicke beim Charakter auf <strong>Verschieben</strong> und wähle den richtigen Spieler. Die Raid-Aufstellungen zeigen danach den richtigen Spieler; Loot und EP bleiben unverändert.</p>
       <Shot name="52b-charakter-verschieben" caption="Charakter dem richtigen Spieler zuordnen" />
       <ul>
@@ -407,10 +438,13 @@ export function GuidePage() {
       <p>Unter <strong>Spieler</strong> auf den Namen klicken, Reiter <strong>Konto</strong>. Dort Rolle wählen (z. B. <code>MEMBER</code>), <strong>Speichern</strong>. Für ein vergessenes Passwort erstellst du darunter einen <strong>Reset-Code</strong> und sendest ihn ingame an den Main-Charakter. Der Code gilt 72 Stunden, wird nur einmal angezeigt und ersetzt ältere unbenutzte Codes.</p>
       <p><strong>Beispiel:</strong> Ein älteres Konto ist noch <code>GUEST</code>. Du stellst <code>MEMBER</code> ein und speicherst. Ab sofort kann er sich für Raids anmelden.</p>
       <Shot name="52-spieler-konto-admin" caption="Spielerkonto als Admin" />
+      <Shot name="52b-spieleransicht" caption="Aktive Stellvertretung mit Rückkehr zum Admin" />
       <p>Für Auskunftsanfragen über den Datenschutzkontakt öffnest du im Konto-Tab <strong>Persönliche Daten exportieren</strong> und wählst <strong>Daten als JSON herunterladen</strong>. Der Export enthält die gespeicherte Spielhistorie ohne Passwörter, MFA-Geheimnisse oder Sitzungsschlüssel; der Zugriff wird protokolliert.</p>
       <p>Hat jemand zwei Accounts, nutze <strong>Konto zusammenführen</strong> mit einem Grund. Unter <strong>Spieler</strong> → <strong>Neuer Spieler</strong> legst du jemanden ohne Login an.</p>
       <h3>Raidserien</h3>
       <p>Eine Raidserie ist ein fester Raid wie <em>ICC25 Donnerstag</em>: Wochentag, Uhrzeit, Rhythmus, Namensvorlage (<code>{'ICC25-{number}'}</code>), Raidleitung, Instanz und Größe. Unter <strong>Weitere Raidleiter</strong> trägst du Co-Leiter ein; jeder neue Raid der Serie bekommt sie mit. Dort stellst du auch ein, wie viele Wochen automatisch im Voraus geplant werden.</p>
+      <p>Unter <strong>Enhance Points</strong> wählst du den <strong>EP-Topf</strong> der Serie und wie viele EP das Archivieren gibt (0 bis 100). Mit <strong>Keine EP</strong> gibt die Serie weder EP noch Enhanced-Loot oder Locks, etwa für einen Spaßraid. Mehrere Serien können sich einen Topf teilen, zum Beispiel ICC und Rubinsanktum. Neue Töpfe legst du darunter bei <strong>EP-Töpfe</strong> an. Änderst du Topf oder EP, übernehmen alle geplanten und offenen Raids der Serie die neue Einstellung; nur Raids, in denen schon EP gebucht oder Locks gesetzt sind, behalten die alte, und die Seite nennt sie dir.</p>
+      <p><strong>Beispiel:</strong> Du legst den Topf <em>Ulduar</em> an und stellst die Serie <em>Ulduar Mittwoch</em> auf diesen Topf mit 10 EP. Wer dort ohne Main-Spec-Item dabei ist, bekommt 10 EP im Ulduar-Topf; sein ICC-Stand bleibt gleich.</p>
       <Shot name="50-raidserien" caption="Raidserien" />
       <h3>Boss-Reihenfolge</h3>
       <p>Unten auf der Seite <strong>Beute</strong> stellst du pro Instanz die Reihenfolge der Bosse ein: mit <strong>↑ / ↓</strong> verschieben, dann <strong>Reihenfolge speichern</strong>. Sie gilt für die Boss-Auswahl beim Loot-Eintragen und für die Boss-Gruppen in der Beuteliste eines Raids.</p>

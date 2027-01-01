@@ -139,7 +139,7 @@ function text(tree) {
 }
 const button = (view, label) => nodes(view.tree, (n) => n.type === 'button' && text(n) === label)[0]
 const form = (view, index = 0) => nodes(view.tree, (n) => n.type === 'form')[index]
-const input = (view, placeholder) => nodes(view.tree, (n) => n.type === 'input' && n.props.placeholder === placeholder)[0]
+const input = (view, placeholder) => nodes(view.tree, (n) => n.type === 'input' && (n.props.placeholder === placeholder || n.props['aria-label'] === placeholder))[0]
 const labelled = (view, label) => nodes(view.tree, (n) => n.type === 'input' && n.props['aria-label'] === label)[0]
 const select = (view, label) => nodes(view.tree, (n) => (n.type === 'select' || n.type === 'input') && n.props['aria-label'] === label)[0]
 const suggestions = (view, label) => nodes(view.tree, (n) => n.type === 'datalist' && n.props.id === select(view, label)?.props.list)[0]
@@ -1253,6 +1253,10 @@ test('archived attendance additions require trimmed reason and send all form fie
   input(view, 'Teilnahme-Begründung').props.onChange(change('  missed participant  '))
   checkbox(view, 'Ersatzbank').props.onChange({ target: { checked: true } })
   view.render()
+  assert.match(input(view, 'Teilnahme-Notiz').props.placeholder, /hilft beim Auffüllen/)
+  assert.equal(input(view, 'Teilnahme-Notiz').props.maxLength, 200)
+  input(view, 'Teilnahme-Notiz').props.onChange(change('  kann mit Twink mit  '))
+  view.render()
   const submit = form(view).props.onSubmit
   const first = submit(event)
   await submit(event)
@@ -1263,7 +1267,7 @@ test('archived attendance additions require trimmed reason and send all form fie
   assert.equal(write.body.reason, 'missed participant')
   assert.equal(write.body.character_id, 20)
   assert.equal(write.body.is_bench, true)
-  assert.equal('notes' in write.body, false)
+  assert.equal(write.body.notes, 'kann mit Twink mit')
   assert.equal('is_substitute' in write.body, false)
   write.reject(new Error('offline'))
   await first
@@ -1280,6 +1284,7 @@ test('archived attendance edits in place, prefills saved values and PATCHes with
   assert.equal(select(view, 'Teilnahme-Rolle').props.value, 'HEAL')
   assert.equal(checkbox(view, 'Ersatzbank').props.checked, false)
   assert.equal(input(view, 'Teilnahme-Begründung').props.value, '')
+  assert.equal(input(view, 'Teilnahme-Notiz').props.value, 'old attendance note')
   await flush(view)
   assert.match(select(view, 'Teilnahme-Charakter').props.value, /Char 11/)
   assert.doesNotMatch(select(view, 'Teilnahme-Charakter').props.value, /#11/)
@@ -1842,9 +1847,9 @@ test('attendance correction keeps the saved class locked and changes only the sp
 test('raid list includes archived raids, filters history and creates with configured leader and UTC start', async () => {
   const s = setup()
   const view = s.mount(s.load('pages/Raids.tsx').RaidsPage)
-  s.requests.forEach((r) => r.resolve(r.url === '/api/v1/loot-catalog' ? catalogFixture() : r.url === '/api/v1/raid-series' ? [{ ...seriesRow, name_template: 'ICC-{number}', next_raid_number: 7 }] : r.url === '/api/v1/players' ? [player(1), player(2)] : [raid(1), { ...raid(2), archived_at: '2026-10-04T19:00:00Z' }]))
+  s.requests.forEach((r) => r.resolve(r.url === '/api/v1/loot-catalog' ? catalogFixture() : r.url === '/api/v1/raid-series' ? [{ ...seriesRow, name_template: 'ICC-{number}', next_raid_number: 7, ep_pool_id: 1, ep_award: 10 }] : r.url === '/api/v1/ep-pools' ? [{ id: 1, name: 'ICC' }, { id: 2, name: 'Ulduar' }] : r.url === '/api/v1/players' ? [player(1), player(2)] : [raid(1), { ...raid(2), archived_at: '2026-10-04T19:00:00Z' }]))
   await flush(view)
-  assert.equal(s.requests[0].url, '/api/v1/raids?include_archived=true')
+  assert.ok(s.requests.some((r) => r.url === '/api/v1/raids?include_archived=true'))
   assert.match(text(view.tree), /Raid 2/)
   select(view, 'Raid-Ansicht').props.onChange(change('upcoming'))
   view.render()
@@ -1857,13 +1862,22 @@ test('raid list includes archived raids, filters history and creates with config
   nodes(view.tree, (n) => n.type === 'input' && n.props.type === 'datetime-local')[0].props.onChange(change('2026-10-05T20:00'))
   view.render()
   assert.equal(select(view, 'Neuer Raidleiter').props.value, '2')
-  assert.match(text(view.tree), /Name wird aus der Namensvorlage abgeleitet:\s+ICC-7/)
+  assert.match(text(view.tree), /Namen aus der Namensvorlage:\s+ICC-7/)
   const nameInput = nodes(view.tree, (n) => n.type === 'input' && n.props['aria-label'] === 'Neuer Raidname')[0]
-  assert.equal(nameInput, undefined)
+  assert.equal(nameInput.props.required, false)
+  assert.equal(nameInput.props.placeholder, 'ICC-7')
+  assert.equal(select(view, 'EP-Topf des Raids').props.value, '1', 'the series pool is preselected')
+  select(view, 'EP-Topf des Raids').props.onChange(change('2'))
+  labelled(view, 'EP beim Archivieren').props.onChange(change('20'))
+  select(view, 'Weiteren Raidleiter hinzufügen').props.onChange(change('1'))
+  view.render()
   const first = form(view).props.onSubmit(event)
   assert.equal(writes(s)[0].body.name, '')
   assert.equal(writes(s)[0].body.series_id, 3)
   assert.equal(writes(s)[0].body.raid_leader_id, 2)
+  assert.deepEqual(writes(s)[0].body.leader_ids, [2, 1])
+  assert.equal(writes(s)[0].body.ep_pool_id, 2)
+  assert.equal(writes(s)[0].body.ep_award, 20)
   assert.equal(writes(s)[0].body.scheduled_start, new Date('2026-10-05T20:00').toISOString())
   writes(s)[0].resolve(raid(3))
   await first
@@ -1873,7 +1887,7 @@ test('raid list includes archived raids, filters history and creates with config
 test('raid assistants plan series raids ahead up to a date', async () => {
   const s = setup(player(1, 'RAIDASSISTENT'))
   const view = s.mount(s.load('pages/Raids.tsx').RaidsPage)
-  s.requests.forEach((r) => r.resolve(r.url === '/api/v1/loot-catalog' ? catalogFixture() : r.url === '/api/v1/raid-series' ? [seriesRow] : r.url === '/api/v1/players' ? [player(1), player(2)] : [raid(1)]))
+  s.requests.forEach((r) => r.resolve(r.url === '/api/v1/loot-catalog' ? catalogFixture() : r.url === '/api/v1/raid-series' ? [seriesRow] : r.url === '/api/v1/ep-pools' ? [{ id: 1, name: 'ICC' }, { id: 2, name: 'Ulduar' }] : r.url === '/api/v1/players' ? [player(1), player(2)] : [raid(1)]))
   await flush(view)
   const planForm = () => nodes(view.tree, (n) => n.type === 'form')[1]
   assert.equal(nodes(planForm(), (n) => n.type === 'button')[0].props.disabled, true, 'needs series and date')
@@ -1901,7 +1915,7 @@ test('raid assistants plan series raids ahead up to a date', async () => {
 test('members do not see raid planning', async () => {
   const s = setup(player(1, 'MEMBER'))
   const view = s.mount(s.load('pages/Raids.tsx').RaidsPage)
-  s.requests.forEach((r) => r.resolve(r.url === '/api/v1/loot-catalog' ? catalogFixture() : r.url === '/api/v1/raid-series' ? [seriesRow] : r.url === '/api/v1/players' ? [player(1)] : [raid(1)]))
+  s.requests.forEach((r) => r.resolve(r.url === '/api/v1/loot-catalog' ? catalogFixture() : r.url === '/api/v1/raid-series' ? [seriesRow] : r.url === '/api/v1/ep-pools' ? [{ id: 1, name: 'ICC' }, { id: 2, name: 'Ulduar' }] : r.url === '/api/v1/players' ? [player(1)] : [raid(1)]))
   await flush(view)
   assert.doesNotMatch(text(view.tree), /Termine im Voraus anlegen/)
 })
@@ -1926,7 +1940,7 @@ test('series form keeps a rolling planning window', async () => {
 test('raid creation without a series requires an explicit name', async () => {
   const s = setup()
   const view = s.mount(s.load('pages/Raids.tsx').RaidsPage)
-  s.requests.forEach((r) => r.resolve(r.url === '/api/v1/loot-catalog' ? catalogFixture() : r.url === '/api/v1/raid-series' ? [] : r.url === '/api/v1/players' ? [player(1), player(2)] : [raid(1)]))
+  s.requests.forEach((r) => r.resolve(r.url === '/api/v1/loot-catalog' ? catalogFixture() : r.url === '/api/v1/raid-series' ? [] : r.url === '/api/v1/ep-pools' ? [{ id: 1, name: 'ICC' }, { id: 2, name: 'Ulduar' }] : r.url === '/api/v1/players' ? [player(1), player(2)] : [raid(1)]))
   await flush(view)
   assert.match(text(view.tree), /Keine Raidserie vorhanden/)
   assert.doesNotMatch(text(view.tree), /Name folgt der Namensvorlage/)
@@ -1974,14 +1988,14 @@ test('admin series form starts empty, validates weekdays, creates and edits full
   s.requests.forEach((r) => r.resolve(r.url === '/api/v1/loot-catalog' ? catalogFixture() : r.url === '/api/v1/raid-series' ? [seriesRow] : [player(1), player(2)]))
   await flush(view)
   assert.equal(select(view, 'Serien-Raidleiter').props.value, '')
-  for (const placeholder of ['Serienname', 'Wochenintervall', 'IANA-Zeitzone']) assert.equal(input(view, placeholder).props.value, '')
+  for (const placeholder of ['Serienname', 'Wochenintervall']) assert.equal(input(view, placeholder).props.value, '')
+  assert.equal(input(view, 'IANA-Zeitzone'), undefined, 'the timezone is fixed (ADR 114)')
   assert.equal(button(view, 'Serie speichern').props.disabled, true)
   await form(view).props.onSubmit(event)
   assert.equal(writes(s).length, 0)
   input(view, 'Serienname').props.onChange(change('Explicit name')); view.render()
   select(view, 'Serien-Raidleiter').props.onChange(change('2')); view.render()
   input(view, 'Wochenintervall').props.onChange(change('3')); view.render()
-  input(view, 'IANA-Zeitzone').props.onChange(change('Europe/Berlin')); view.render()
   nodes(view.tree, (n) => n.type === 'input' && n.props.type === 'time')[0].props.onChange(change('19:45')); view.render()
   checkbox(view, 'Sonntag').props.onChange({ target: { checked: true } }); view.render()
   nodes(view.tree, (n) => typeof n.type === 'function' && n.type.name === 'CatalogAssociationFields')[0].props.onChange('map:631', '25'); view.render()
@@ -1989,14 +2003,13 @@ test('admin series form starts empty, validates weekdays, creates and edits full
   await form(view).props.onSubmit(event)
   assert.equal(writes(s).length, 1)
   assert.equal(writes(s)[0].url, '/api/v1/raid-series')
-  assert.deepEqual(JSON.parse(JSON.stringify(writes(s)[0].body)), { name: 'Explicit name', leader_ids: [2], weekdays: [0], interval_weeks: 3, start_time: '19:45', timezone: 'Europe/Berlin', plan_weeks_ahead: 0, catalog_instance_id: 'map:631', raid_size: 25 })
+  assert.deepEqual(JSON.parse(JSON.stringify(writes(s)[0].body)), { name: 'Explicit name', leader_ids: [2], weekdays: [0], interval_weeks: 3, start_time: '19:45', plan_weeks_ahead: 0, catalog_instance_id: 'map:631', raid_size: 25, ep_award: 10 })
   writes(s)[0].resolve({ ...seriesRow, id: 4 })
   await first
   view.render()
   button(view, 'Serie bearbeiten').props.onClick()
   view.render()
   assert.equal(input(view, 'Wochenintervall').props.value, '2')
-  assert.equal(input(view, 'IANA-Zeitzone').props.value, 'Europe/Berlin')
   assert.equal(checkbox(view, 'Sonntag').props.checked, true)
   const edit = form(view).props.onSubmit(event)
   assert.equal(writes(s)[1].method, 'patch')
@@ -2230,6 +2243,30 @@ test('role-only historical PATCH omits untouched unknown and blank snapshots', a
   assert.equal(writes(s)[0].body.role, 'TANK')
   writes(s)[0].reject(new Error('offline'))
   await first
+})
+
+test('editing a roster row sends a changed note trimmed, and a cleared note as empty', async () => {
+  const s = setup()
+  const view = s.mount(s.load('pages/RaidDetail.tsx').RaidDetailPage, { raidID: 1 })
+  resolveRaid(s, 1, { attendance: [{ ...attendanceRow, is_bench: true, character_name: 'Bankplatz', class: 'Magier', spec: 'Feuer' }] })
+  await flush(view)
+  button(view, 'Teilnahme korrigieren').props.onClick()
+  view.render()
+  await flush(view)
+  input(view, 'Teilnahme-Notiz').props.onChange(change('  hilft beim Auffüllen  '))
+  view.render()
+  const first = form(view).props.onSubmit(event)
+  assert.equal(writes(s)[0].method, 'patch')
+  assert.equal(writes(s)[0].body.notes, 'hilft beim Auffüllen')
+  writes(s)[0].reject(new Error('offline'))
+  await first
+  view.render()
+  input(view, 'Teilnahme-Notiz').props.onChange(change(''))
+  view.render()
+  const second = form(view).props.onSubmit(event)
+  assert.equal(writes(s)[1].body.notes, '')
+  writes(s)[1].reject(new Error('offline'))
+  await second
 })
 
 test('reference changes use selected character defaults and allow explicit spec changes', async () => {
@@ -2626,6 +2663,23 @@ test('cancelling a raid asks for confirmation and a declined prompt sends nothin
   await accepted
 })
 
+test('taking back a cancellation asks for confirmation and posts uncancel (ADR 115)', async () => {
+  const s = setup()
+  const view = s.mount(s.load('pages/RaidDetail.tsx').RaidDetailPage, { raidID: 1 })
+  resolveRaid(s, 1, { raid: { status: 'CANCELLED' }, attendance: [recipientRow] })
+  await flush(view)
+  assert.equal(button(view, 'Absagen'), undefined)
+  s.confirmAnswers.push(false)
+  await button(view, 'Absage rückgängig machen').props.onClick()
+  assert.equal(writes(s).length, 0)
+  assert.match(s.confirms[0], /rückgängig/)
+  const accepted = button(view, 'Absage rückgängig machen').props.onClick()
+  assert.equal(writes(s).length, 1)
+  assert.match(writes(s)[0].url, /\/raids\/1\/uncancel$/)
+  writes(s)[0].reject(new Error('offline'))
+  await accepted
+})
+
 test('unsaved association is preview only; saved context invalidates old loot requests and handlers', async () => {
   const s = setup()
   const view = s.mount(s.load('pages/RaidDetail.tsx').RaidDetailPage, { raidID: 1 })
@@ -2733,9 +2787,15 @@ test('associated correction sends changed catalog ID and item ID only; recipient
   select(view, 'Loot-Empfänger').props.onChange(change('20'))
   assert.equal(input(view, 'Loot-Begründung'), undefined)
   view.render()
-  assert.equal(button(view, 'Loot-Korrektur speichern').props.disabled, true)
-  await form(view, 1).props.onSubmit(event)
-  assert.equal(writes(s).length, 0)
+  // ADR 126: only the recipient changes, so boss and item stay without a new catalog choice.
+  assert.equal(button(view, 'Loot-Korrektur speichern').props.disabled, false)
+  const recipientOnly = form(view, 1).props.onSubmit(event)
+  assert.equal(writes(s)[0].method, 'patch')
+  assert.deepEqual(writes(s)[0].body, { awarded_to_player_id: 2, awarded_to_character_id: 20, notes: 'old loot note' })
+  writes(s)[0].reject(new Error('offline'))
+  await recipientOnly
+  view.render()
+  s.requests.length = 0
   select(view, 'Loot-Boss').props.onChange(change('boss:1'))
   view.render()
   resolveIf(s, '/api/v1/loot-catalog/items?boss_id=boss%3A1&raid_size=25', itemDrops(catalog, 'boss:1', 25))
@@ -2751,6 +2811,22 @@ test('associated correction sends changed catalog ID and item ID only; recipient
   })
   writes(s)[0].reject(new Error('offline'))
   await save
+})
+
+test('staff take back a withdrawal from the withdrawn loot list after confirming (ADR 126)', async () => {
+  const s = setup()
+  const view = s.mount(s.load('pages/RaidDetail.tsx').RaidDetailPage, { raidID: 1 })
+  resolveRaid(s, 1, { attendance: [attendanceRow, recipientRow], loot: [] })
+  await flush(view)
+  resolveIf(s, '/api/v1/raids/1/loot/withdrawn', [{ ...lootRow, withdrawn_at: '2026-12-01T20:00:00Z', withdrawn_reason: 'Fehlklick' }])
+  await flush(view)
+  const restore = button(view, 'Rückgängig')
+  assert.ok(restore, 'withdrawn award offers Rückgängig')
+  restore.props.onClick()
+  assert.match(s.confirms.at(-1), /Old item/)
+  assert.equal(writes(s)[0].method, 'post')
+  assert.equal(writes(s)[0].url, '/api/v1/raids/1/loot/8/restore')
+  assert.deepEqual(writes(s)[0].body, {})
 })
 
 test('same catalog item recipient correction omits unchanged catalog IDs and method', async () => {
@@ -3412,13 +3488,33 @@ test('a member can say they are unsure and later confirm with "Sicher dabei"', a
   assert.equal(writes(unsure)[1].method, 'del')
 })
 
+test('only staff can decline a pending player directly, once for both characters; a failed save can be retried', async () => {
+  for (const role of ['MEMBER', 'RAIDASSISTENT']) {
+    const s = setup({ id: 1, role })
+    const view = s.mount(s.load('components/RaidSignups.tsx').RaidSignups, { raid: raid(8), attendance: [], players: [], onRosterChange: async () => {} })
+    resolveIf(s, '/api/v1/raids/8/signups', { class_specs: {}, entries: ['Main', 'Twink'].map((name, id) => ({ id, player_id: 2, character_name: name, class: 'Magier', spec: 'Feuer' })) })
+    resolveIf(s, '/api/v1/players/1/characters', [])
+    await flush(view)
+    const actions = nodes(view.tree, (n) => n.type === 'button' && text(n) === 'Spieler absagen')
+    assert.equal(actions.length, role === 'MEMBER' ? 0 : 1)
+    if (actions.length) {
+      actions[0].props.onClick()
+      assert.equal(writes(s)[0].url, '/api/v1/raids/8/absences/2')
+      assert.equal(writes(s)[0].body.status, 'DECLINED')
+      writes(s)[0].reject(new Error('offline'))
+      await flush(view)
+      assert.equal(button(view, 'Spieler absagen').props.disabled, false)
+    }
+  }
+})
+
 test('staff can mark a player as unsure; unsure is listed apart from declined', async () => {
   const s = setup({ id: 1, role: 'RAIDASSISTENT' })
   const view = s.mount(s.load('components/RaidSignups.tsx').RaidSignups, { raid: { ...raid(8), scheduled_start: '2099-01-01T20:00:00Z' }, attendance: [], players: [{ id: 1, name: 'Leitung', active: true }, { id: 2, name: 'Wackler', active: true }, { id: 3, name: 'Krank', active: true }], onRosterChange: async () => {} })
   resolveIf(s, '/api/v1/raids/8/signups', { is_enabled: true, is_open: true, class_specs: {}, entries: [], absences: [{ player_id: 3, reason: '', status: 'DECLINED', created_at: '2030-01-01T00:00:00Z' }] })
   resolveIf(s, '/api/v1/players/1/characters', [])
   await flush(view)
-  assert.match(text(view.tree), /1\s*abgesagt.*Krank.*Hat abgesagt/s)
+  assert.match(text(view.tree), /1\s*abgesagt.*Krank.*Abgesagt/s)
   select(view, 'Spieler markieren').props.onChange(change('2'))
   view.render()
   button(view, 'Als unsicher markieren').props.onClick()
@@ -3455,7 +3551,7 @@ test('no absence form once the raid has started; staff can still manage absences
   resolveIf(s, '/api/v1/raids/8/signups', { is_enabled: false, is_open: false, class_specs: {}, entries: [], absences: [{ player_id: 3, reason: 'Telefonisch', created_at: '2030-01-01T00:00:00Z' }] })
   resolveIf(s, '/api/v1/players/9/characters', [])
   await flush(staffView)
-  assert.match(text(staffView.tree), /Tom.*Hat abgesagt.*Telefonisch/s)
+  assert.match(text(staffView.tree), /Tom.*Abgesagt.*Telefonisch/s)
   button(staffView, 'Absage zurücknehmen').props.onClick()
   assert.equal(writes(s)[0].url, '/api/v1/raids/8/absences/3')
   const options = nodes(staffView.tree, (n) => n.type === 'option').map((n) => text(n))
@@ -3535,6 +3631,23 @@ test('staff can bench a declined player straight from the roster', async () => {
   assert.deepEqual(writes(s)[0].body, { is_bench: true })
   writes(s)[0].reject(new Error('offline'))
   await done
+})
+
+test('staff who may search a replacement get "Ersatz finden" instead of the bench button', async () => {
+  const s = setup()
+  const view = s.mount(s.load('pages/RaidDetail.tsx').RaidDetailPage, { raidID: 1 })
+  const declinedRow = { ...recipientRow, player_id: 2 }
+  resolveRaid(s, 1, { raid: { staff_actions: 1 | s.load('raidPermissionTasks.ts').actionBits.addAttendance }, attendance: [declinedRow, { ...recipientRow, id: 10, player_id: 1 }], absences: [{ player_id: 2, reason: '', created_at: '2026-10-01T00:00:00Z' }] })
+  await flush(view)
+  assert.equal(nodes(view.tree, (n) => n.type === 'button' && text(n) === 'Auf die Bank setzen').length, 0)
+  const buttons = nodes(view.tree, (n) => n.type === 'button' && text(n) === 'Ersatz finden')
+  assert.equal(buttons.length, 1, 'only the declined player offers it')
+  const controls = nodes(view.tree, (n) => n.props?.controls)[0].props.controls
+  const found = []
+  controls.current = { findFor: (row) => found.push(row.id) }
+  buttons[0].props.onClick()
+  assert.deepEqual(found, [declinedRow.id])
+  assert.equal(writes(s).length, 0, 'the click only opens the search')
 })
 
 test('staff can remove a participant from an open raid after confirming', async () => {
@@ -4018,6 +4131,7 @@ test('a push shows only a fixed German text for its kind (FR-32, SC-053)', async
   await sw.fire('push', { data: data('{"kind":"poll","title":"Geheimer Titel"}') })
   await sw.fire('push', { data: data('{"kind":"raid"}') })
   await sw.fire('push', { data: data('{"kind":"roster"}') })
+  await sw.fire('push', { data: data('{"kind":"replacement","player":"Geheim"}') })
   await sw.fire('push', { data: data('{"kind":"<b>unbekannt</b>"}') })
   await sw.fire('push', { data: { json: () => { throw new Error('not json') } } })
   await sw.fire('push', { data: null })
@@ -4025,6 +4139,7 @@ test('a push shows only a fixed German text for its kind (FR-32, SC-053)', async
     'Es gibt eine neue Umfrage.',
     'Es wurde ein neuer Raid geplant.',
     'Du stehst in einer Raid-Aufstellung.',
+    'Du wirst als Ersatz angefragt.',
     'Es gibt Neuigkeiten in RAID.',
     'Es gibt Neuigkeiten in RAID.',
     'Es gibt Neuigkeiten in RAID.',

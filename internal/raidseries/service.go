@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 	_ "time/tzdata"
+
+	"raid-website/internal/enhancepoints"
 )
 
 var (
@@ -20,7 +22,11 @@ var (
 	ErrLocalTimeNonexistent   = errors.New("local occurrence does not exist")
 	ErrLocalTimeAmbiguous     = errors.New("local occurrence is ambiguous")
 	ErrScheduleRange          = errors.New("schedule exceeds representable calendar range")
+	ErrPoolNotFound           = errors.New("ep pool not found")
 )
+
+// Timezone is the one timezone of every series: the realm's server time (ADR 114).
+const Timezone = "Europe/Berlin"
 
 // MaxPlanWeeks bounds how far ahead raids are created (ten years); it only
 // guards against runaway input, it is not a business limit (ADR 078).
@@ -85,12 +91,28 @@ type Changes struct {
 	StartTime      *string
 	Timezone       *string
 	PlanWeeksAhead *int
+	// EPPoolID sets the EP pool; a pointer to 0 means "no pool" (ADR 113).
+	EPPoolID *int64
+	EPAward  *int
 }
 
 // Configure creates or patches configuration under the same writer reservation as archival.
 func (s *Service) Configure(ctx context.Context, id int64, changes Changes) (*Series, error) {
 	var result *Series
 	err := s.repo.InTransaction(ctx, func(repo *Repo) error {
+		var err error
+		result, err = ConfigureIn(ctx, repo, id, changes)
+		return err
+	})
+	return result, err
+}
+
+// ConfigureIn creates or patches a series with a repository bound to the
+// caller's transaction, so the raid package can update the series' open raids
+// in the same transaction (ADR 125).
+func ConfigureIn(ctx context.Context, repo *Repo, id int64, changes Changes) (*Series, error) {
+	var result *Series
+	err := func() error {
 		series := new(Series)
 		var before *Series
 		if id != 0 {
@@ -126,9 +148,11 @@ func (s *Service) Configure(ctx context.Context, id int64, changes Changes) (*Se
 		if changes.StartTime != nil {
 			series.StartTime = *changes.StartTime
 		}
-		if changes.Timezone != nil {
-			series.Timezone = *changes.Timezone
+		// The timezone is fixed; a sent value may only repeat it (ADR 114).
+		if changes.Timezone != nil && *changes.Timezone != Timezone {
+			return ErrInvalid
 		}
+		series.Timezone = Timezone
 		if changes.PlanWeeksAhead != nil {
 			series.PlanWeeksAhead = *changes.PlanWeeksAhead
 		}
@@ -160,6 +184,9 @@ func (s *Service) Configure(ctx context.Context, id int64, changes Changes) (*Se
 		if err := repo.ReplaceExtraLeaders(ctx, series.ID, series.LeaderIDs[1:]); err != nil {
 			return err
 		}
+		if err := applyEP(ctx, repo, series, changes); err != nil {
+			return err
+		}
 		action := "update"
 		if id == 0 {
 			action, before = "create", nil
@@ -169,8 +196,36 @@ func (s *Service) Configure(ctx context.Context, id int64, changes Changes) (*Se
 		}
 		result = series
 		return nil
-	})
+	}()
 	return result, err
+}
+
+// applyEP stores the pool and award a change supplies; a new series without
+// them keeps the column defaults (the first pool, award 10).
+func applyEP(ctx context.Context, repo *Repo, series *Series, changes Changes) error {
+	if changes.EPPoolID == nil && changes.EPAward == nil {
+		return repo.LoadEP(ctx, series)
+	}
+	if err := repo.LoadEP(ctx, series); err != nil {
+		return err
+	}
+	if changes.EPPoolID != nil {
+		series.EPPoolID = nil
+		if *changes.EPPoolID != 0 {
+			if err := repo.RequirePool(ctx, *changes.EPPoolID); err != nil {
+				return err
+			}
+			poolID := *changes.EPPoolID
+			series.EPPoolID = &poolID
+		}
+	}
+	if changes.EPAward != nil {
+		if !enhancepoints.ValidAward(*changes.EPAward) {
+			return ErrInvalid
+		}
+		series.EPAward = *changes.EPAward
+	}
+	return repo.SetEP(ctx, series.ID, series.EPPoolID, series.EPAward)
 }
 
 // nextLeaders resolves the leader list after a change. A full list must hold

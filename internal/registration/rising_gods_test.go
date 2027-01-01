@@ -194,10 +194,15 @@ func TestRisingGodsLoadCharacterRejectsNonAllianceOrNonLevel80(t *testing.T) {
 		name    string
 		level   int
 		faction int
+		want    error
 	}{
-		{name: "level 79", level: 79, faction: 0},
-		{name: "horde", level: 80, faction: 1},
-		{name: "unknown faction", level: 80, faction: 2},
+		// The search list can already show level 80 while the profile page is
+		// still an old snapshot; that is an outdated profile, not a bad pick.
+		{name: "level 79", level: 79, faction: 0, want: ErrExternalOutdated},
+		{name: "stale level 30", level: 30, faction: 0, want: ErrExternalOutdated},
+		{name: "horde", level: 80, faction: 1, want: ErrExternalInvalid},
+		{name: "unknown faction", level: 80, faction: 2, want: ErrExternalInvalid},
+		{name: "horde below 80", level: 30, faction: 1, want: ErrExternalInvalid},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -206,8 +211,9 @@ func TestRisingGodsLoadCharacterRejectsNonAllianceOrNonLevel80(t *testing.T) {
 			defer srv.Close()
 
 			client := testRisingGodsClient(srv.URL)
-			if _, _, err := client.LoadCharacter(context.Background(), "9596079"); err == nil {
-				t.Fatal("expected invalid profile error")
+			_, _, err := client.LoadCharacter(context.Background(), "9596079")
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("expected %v, got %v", tc.want, err)
 			}
 		})
 	}
@@ -245,6 +251,15 @@ func TestGearScoreIgnoresTransmogItems(t *testing.T) {
 	expected := gearScoreItemScore(264, 4, "INVTYPE_HEAD") + 2*gearScoreItemScore(264, 4, "INVTYPE_FINGER")
 	if gearScore == nil || *gearScore != expected {
 		t.Fatalf("expected gearscore %d without transmog items, got %#v", expected, gearScore)
+	}
+}
+
+func TestGearScoreUsesBothEquippedHandsForTitansGrip(t *testing.T) {
+	body := `g_items.add(123, {"quality":4,"jsonequip":{"slot":17,"level":264}});` +
+		`var profile = {"inventory":{"16":[123],"17":[123]}};`
+	expected := gearScoreItemScore(264, 4, "INVTYPE_2HWEAPON")
+	if got := calculateGearScoreFromProfileBody(body, "Krieger"); got == nil || *got != expected {
+		t.Fatalf("expected %d for two half-weight two-handers, got %v", expected, got)
 	}
 }
 

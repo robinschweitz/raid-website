@@ -24,6 +24,9 @@ type seriesRequest struct {
 	StartTime         *string  `json:"start_time"`
 	Timezone          *string  `json:"timezone"`
 	PlanWeeksAhead    *int     `json:"plan_weeks_ahead"`
+	// EPPoolID 0 means "no pool"; omitted keeps it, or on create uses the first pool.
+	EPPoolID *int64 `json:"ep_pool_id"`
+	EPAward  *int   `json:"ep_award"`
 }
 
 func (a *API) listRaidSeries(w http.ResponseWriter, r *http.Request) {
@@ -52,7 +55,8 @@ func (a *API) saveRaidSeries(w http.ResponseWriter, r *http.Request, update bool
 		BadRequest(w, "malformed json body")
 		return
 	}
-	series, err := raidseries.NewService(a.RaidSeries).Configure(r.Context(), id, raidseries.Changes{ActorID: actor, Name: req.Name, NameTemplate: req.NameTemplate, NextRaidNumber: req.NextRaidNumber, RaidLeaderID: req.RaidLeaderID, LeaderIDs: req.LeaderIDs, Weekdays: req.Weekdays, IntervalWeeks: req.IntervalWeeks, StartTime: req.StartTime, Timezone: req.Timezone, PlanWeeksAhead: req.PlanWeeksAhead, CatalogInstanceID: req.CatalogInstanceID, RaidSize: req.RaidSize})
+	// Changed EP settings reach the series' open raids in the same transaction (ADR 125).
+	series, epKept, err := raid.NewService(a.Raids).ConfigureSeries(r.Context(), id, raidseries.Changes{ActorID: actor, Name: req.Name, NameTemplate: req.NameTemplate, NextRaidNumber: req.NextRaidNumber, RaidLeaderID: req.RaidLeaderID, LeaderIDs: req.LeaderIDs, Weekdays: req.Weekdays, IntervalWeeks: req.IntervalWeeks, StartTime: req.StartTime, Timezone: req.Timezone, PlanWeeksAhead: req.PlanWeeksAhead, CatalogInstanceID: req.CatalogInstanceID, RaidSize: req.RaidSize, EPPoolID: req.EPPoolID, EPAward: req.EPAward})
 	if err != nil {
 		if !writeSeriesError(w, err) {
 			WriteError(w, http.StatusInternalServerError, "internal", "could not save series")
@@ -78,10 +82,17 @@ func (a *API) saveRaidSeries(w http.ResponseWriter, r *http.Request, update bool
 	if update {
 		status = http.StatusOK
 	}
-	WriteJSON(w, status, map[string]any{"data": series})
+	WriteJSON(w, status, map[string]any{"data": seriesResponse{Series: series, EPUnchangedRaids: epKept}})
 	if len(planned) > 0 {
 		a.notifyAll(w, r, push.KindRaid, actor)
 	}
+}
+
+// seriesResponse adds the open raids that kept their EP setting because they
+// already have EP transactions or item locks (ADR 125).
+type seriesResponse struct {
+	*raidseries.Series
+	EPUnchangedRaids []raid.RaidRef `json:"ep_unchanged_raids"`
 }
 
 type planSeriesRequest struct {
@@ -129,6 +140,9 @@ func writeSeriesError(w http.ResponseWriter, err error) bool {
 	case errors.Is(err, raid.ErrOccurrenceConflict):
 		code = "occurrence_conflict"
 		status = http.StatusConflict
+	case errors.Is(err, raidseries.ErrPoolNotFound):
+		code = "ep_pool_not_found"
+		status = http.StatusNotFound
 	case errors.Is(err, raidseries.ErrNotFound):
 		code = "series_not_found"
 		status = http.StatusNotFound

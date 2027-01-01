@@ -288,18 +288,20 @@ func (h WishlistHandlers) raidWishlist(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusInternalServerError, "internal", "Wunschlisten-Interessen konnten nicht geladen werden")
 		return
 	}
-	m := map[string][]raidWishlistCharacterInterest{}
+	// Rows arrive ordered by item, so grouping keeps that order.
+	out := []raidWishlistItem{}
 	for _, row := range rows {
-		m[row.ItemID] = append(m[row.ItemID], raidWishlistCharacterInterest{
+		if len(out) == 0 || out[len(out)-1].ItemID != row.ItemID {
+			out = append(out, raidWishlistItem{ItemID: row.ItemID, Characters: []raidWishlistCharacterInterest{}})
+		}
+		item := &out[len(out)-1]
+		item.Characters = append(item.Characters, raidWishlistCharacterInterest{
 			CharacterID:   row.CharacterID,
 			CharacterName: row.CharacterName,
 			PlayerID:      row.PlayerID,
 			PlayerName:    row.PlayerName,
 		})
-	}
-	out := make([]raidWishlistItem, 0, len(m))
-	for iid, list := range m {
-		out = append(out, raidWishlistItem{ItemID: iid, Characters: list, Count: len(list)})
+		item.Count = len(item.Characters)
 	}
 	writeListJSON(w, out)
 }

@@ -2,10 +2,15 @@ import { useState } from 'react'
 import { api, ApiError } from '../api'
 import { useSubmission } from '../useSubmission'
 import type { AddonLootImportResult, AddonLootPreview, AddonLootPreviewRow, AwardMethod } from '../types'
+import { EpShortfallWarning, type EpShortfall } from './EpShortfallWarning'
 import { ErrorMessage } from './ErrorMessage'
 
 interface Props {
   raidID: number
+  // An archived raid needs a reason for the import (FR-26.5); a completed raid
+  // corrects the EP of its archive for each award (FR-16.5).
+  isArchived?: boolean
+  isCompleted?: boolean
   onImported: () => Promise<void>
 }
 
@@ -35,7 +40,7 @@ function initialChoices(preview: AddonLootPreview): Record<string, Choice> {
   return Object.fromEntries(preview.rows.map((row) => [row.line_key, { isSelected: row.is_importable && (row.is_unclaimed || (row.character_id != null && (row.state !== 'held' || Boolean(row.winner_name)))), bossID: row.catalog_boss_id ?? '', characterID: row.character_id != null ? String(row.character_id) : '', method: row.award_method }]))
 }
 
-export function AddonLootImport({ raidID, onImported }: Props) {
+export function AddonLootImport({ raidID, isArchived = false, isCompleted = false, onImported }: Props) {
   const { pending, submit, isActive } = useSubmission()
   const [payload, setPayload] = useState('')
   const [preview, setPreview] = useState<AddonLootPreview | null>(null)
@@ -44,6 +49,8 @@ export function AddonLootImport({ raidID, onImported }: Props) {
   const [difficulties, setDifficulties] = useState<Record<string, string>>({})
   const [results, setResults] = useState<AddonLootImportResult[]>([])
   const [error, setError] = useState('')
+  const [reason, setReason] = useState('')
+  const [shortfalls, setShortfalls] = useState<EpShortfall[] | null>(null)
 
   const loadPreview = async (text: string) => {
     const result = await api.post<AddonLootPreview>(`/api/v1/raids/${raidID}/addon-loot-import/preview`, { payload: text })
@@ -66,12 +73,13 @@ export function AddonLootImport({ raidID, onImported }: Props) {
 
   const selectedRows = preview?.rows.filter((row) => row.is_importable && choices[row.line_key]?.isSelected) ?? []
   const missingBosses = (preview?.missing_kills ?? []).filter((boss) => selectedRows.some((row) => choices[row.line_key]?.bossID === boss.boss_id))
-  const isReady = selectedRows.length > 0 && selectedRows.every((row) => choices[row.line_key].bossID && (row.is_unclaimed || choices[row.line_key].characterID)) && missingBosses.every((boss) => boss.difficulties.includes(difficulties[boss.boss_id]))
+  const isReady = (!isArchived || reason.trim() !== '') && selectedRows.length > 0 && selectedRows.every((row) => choices[row.line_key].bossID && (row.is_unclaimed || choices[row.line_key].characterID)) && missingBosses.every((boss) => boss.difficulties.includes(difficulties[boss.boss_id]))
 
-  const apply = () => submit(async () => {
+  const apply = (confirmShortfall = false) => submit(async () => {
     if (!preview || !isReady) return
     setError('')
     setResults([])
+    setShortfalls(null)
     try {
       const selections = selectedRows.map((row) => {
         const choice = choices[row.line_key]
@@ -81,13 +89,21 @@ export function AddonLootImport({ raidID, onImported }: Props) {
           ? { line_key: row.line_key, catalog_boss_id: choice.bossID, ...mode }
           : { line_key: row.line_key, catalog_boss_id: choice.bossID, character_id: Number(choice.characterID), award_method: choice.method, ...mode }
       })
-      const imported = await api.post<AddonLootImportResult[]>(`/api/v1/raids/${raidID}/addon-loot-import`, { payload: previewedPayload, selections })
+      const imported = await api.post<AddonLootImportResult[]>(`/api/v1/raids/${raidID}/addon-loot-import`, {
+        payload: previewedPayload,
+        selections,
+        ...(isArchived ? { reason: reason.trim() } : {}),
+        ...(confirmShortfall ? { confirm_ep_shortfall: true } : {}),
+      })
       if (!isActive()) return
       setResults(imported)
       await onImported()
       await loadPreview(previewedPayload)
     } catch (err) {
-      if (isActive()) setError(err instanceof ApiError ? err.message : 'Import fehlgeschlagen.')
+      if (!isActive()) return
+      const data = err instanceof ApiError && err.code === 'ep_shortfall' ? err.data as { shortfalls?: EpShortfall[] } | undefined : undefined
+      if (data?.shortfalls?.length) setShortfalls(data.shortfalls)
+      else setError(err instanceof ApiError ? err.message : 'Import fehlgeschlagen.')
     }
   })
 
@@ -96,6 +112,7 @@ export function AddonLootImport({ raidID, onImported }: Props) {
   return <section className="subcard addon-loot-import" aria-label="Loot aus Addon importieren">
     <h3>Loot aus Addon importieren</h3>
     <p className="muted">Den Export aus RaidLedger („EXPORT“) einfügen, prüfen und Empfänger und Vergabeart je Gegenstand wählen. Hat jemand anderes ein Item per Handel weitergegeben, hier den tatsächlichen Gewinner wählen. Locks, Enhanced-Kosten und Raidkader werden wie bei manueller Erfassung geprüft. Bereits importierte Zeilen werden übersprungen. Für jeden Boss ohne Kill wählst du die Schwierigkeit einmal. Bei einem Fehler wird der gesamte Import zurückgerollt.</p>
+    {isCompleted && <p className="muted">Dieser Raid ist abgeschlossen. Wer mit dem Import Main-Spec-Loot bekommt, verliert die EP des Raidabschlusses wieder; die Korrektur wird automatisch gebucht.</p>}
     <textarea className="addon-code-export" aria-label="Loot-Export" rows={4} value={payload} disabled={pending} placeholder="RS1|LOOT|…" onChange={(e) => setPayload(e.target.value)} />
     <div className="actions">
       <button type="button" disabled={pending || !payload.trim()} onClick={() => void runPreview()}>Vorschau</button>
@@ -147,9 +164,11 @@ export function AddonLootImport({ raidID, onImported }: Props) {
           </tbody>
         </table>
       </div>
+      {isArchived && <label>Begründung (Archiv)<input aria-label="Begründung für den Lootimport" required disabled={pending} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Loot nach dem Archivieren nachgetragen" /></label>}
+      {shortfalls && <EpShortfallWarning shortfalls={shortfalls} pending={pending} onConfirm={() => void apply(true)} onCancel={() => setShortfalls(null)} />}
       <div className="actions">
         <button type="button" disabled={pending || !isReady} onClick={() => void apply()}>{selectedRows.length === 1 ? '1 Gegenstand übernehmen' : `${selectedRows.length} Gegenstände übernehmen`}</button>
-        {selectedRows.length > 0 && !isReady && <span className="muted">Bitte für alle ausgewählten Zeilen Boss und Empfänger wählen. Für neue Boss-Kills außerdem die Schwierigkeit wählen.</span>}
+        {selectedRows.length > 0 && !isReady && <span className="muted">Bitte für alle ausgewählten Zeilen Boss und Empfänger wählen. Für neue Boss-Kills außerdem die Schwierigkeit wählen.{isArchived ? ' Bei archivierten Raids ist eine Begründung nötig.' : ''}</span>}
       </div>
     </>}
     {results.length > 0 && <ul className="plain-list" role="status" aria-label="Importergebnis">

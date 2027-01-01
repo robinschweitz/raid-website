@@ -4599,3 +4599,54 @@ test('the invite list adds website answers only on request (FR-20.16)', async ()
   assert.equal(s.requests[1].url, '/api/v1/raids/1/addon-invite-export?answers=1')
   assert.match(text(view.tree), /RaidLedger-Version mit Kalenderabgleich/)
 })
+
+test('the roster shows the current EP of the raid pool beside each player (FR-13.23)', async () => {
+  const Board = setup().load('components/RaidRosterBoard.tsx').RaidRosterBoard
+  const row = (id, isBench) => ({ id, raid_id: 1, player_id: id, character_id: id, character_name: `Char ${id}`, class: 'Magier', role: 'DD', spec: 'Feuer', is_bench: isBench })
+  const props = { attendance: [row(1, false), row(2, true), row(3, false)], playerName: (id) => `Spieler ${id}`, canWrite: false, pending: false, onEdit() {} }
+  const shown = text(Board({ ...props, epBalances: new Map([[1, 120], [2, 0]]) })).replace(/\s+/g, ' ')
+  assert.match(shown, /Spieler 1 · 120 EP/)
+  assert.match(shown, /Spieler 2 · 0 EP/, 'the bench and a zero balance show too')
+  assert.doesNotMatch(shown, /Spieler 3 ·/, 'an unknown balance is not invented')
+  assert.doesNotMatch(text(Board(props)), / EP/)
+})
+
+test('the raid page loads balances from the pool of the raid and survives a failure (FR-13.23)', async () => {
+  for (const pool of [3, null]) {
+    const s = setup()
+    const view = s.mount(s.load('pages/RaidDetail.tsx').RaidDetailPage, { raidID: 1 })
+    resolveRaid(s, 1, { raid: { ep_pool_id: pool } })
+    await flush(view)
+    const points = s.requests.filter((r) => r.url.startsWith('/api/v1/points'))
+    assert.deepEqual(points.map((r) => r.url), pool ? ['/api/v1/points?pool_id=3'] : [])
+    points[0]?.reject(new Error('offline'))
+    await flush(view)
+    assert.match(text(view.tree), /Raidaufstellung/)
+    assert.doesNotMatch(text(view.tree), /offline/)
+  }
+})
+
+test('the EP standing finds a player by player or character name and keeps the rank (FR-16.9)', async () => {
+  const standing = [{ player_id: 1, player_name: 'Anna', balance: 90 }, { player_id: 2, player_name: 'Béla', balance: 50 }, { player_id: 3, player_name: 'Carl', balance: 10 }]
+  const open = async (me) => {
+    const s = setup(me)
+    const view = s.mount(s.load('pages/Points.tsx').PointsPage)
+    s.requests.find((r) => r.url === '/api/v1/points').resolve(standing)
+    const characters = s.requests.find((r) => r.url === '/api/v1/characters')
+    characters?.resolve([{ id: 7, player_id: 3, name: 'Frostmähne', active: true }, { id: 8, player_id: 1, name: 'Frostalt', active: false }])
+    await flush(view)
+    const find = (value) => { nodes(view.tree, (n) => n.type === 'input' && n.props.type === 'search')[0].props.onChange(change(value)); view.render(); return nodes(view.tree, (n) => n.type === 'tr').slice(1).map((n) => text(n).replace(/\s+/g, ' ').trim()) }
+    return { characters, find }
+  }
+  const member = await open({ id: 1, role: 'MEMBER' })
+  assert.equal(member.find('').length, 3)
+  assert.match(member.find(' bela ')[0], /^2 Béla/)
+  const byCharacter = member.find('frost')
+  assert.equal(byCharacter.length, 1, 'inactive characters do not match')
+  assert.match(byCharacter[0], /^3 Carl · Frostmähne/)
+  assert.equal(member.find('niemand').length, 0)
+  const visitor = await open(null)
+  assert.equal(visitor.characters, undefined, 'a visitor must not request characters')
+  assert.match(visitor.find('anna')[0], /^1 Anna/)
+  assert.equal(visitor.find('frost').length, 0)
+})

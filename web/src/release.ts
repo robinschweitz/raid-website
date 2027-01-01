@@ -1,8 +1,16 @@
-export const appVersion = '1.0.110'
+export const appVersion = '1.0.111'
 
 export const changelog = [
   {
     version: appVersion,
+    title: 'EP in der Aufstellung und Suche im EP-Stand',
+    changes: [
+      'In der Raidaufstellung steht neben jedem Spieler sein aktueller EP-Stand im Topf des Raids.',
+      'Der EP-Stand hat eine Suche. Angemeldet findest du Spieler nach Spielername und nach Charaktername.',
+    ],
+  },
+  {
+    version: '1.0.110',
     title: 'Ein Platz pro Spieler und Vorbereitung für den Spielkalender',
     changes: [
       'Die Website ist für den Abgleich mit dem Spielkalender vorbereitet. Nutzbar wird er, sobald eine RaidLedger-Version ihn unterstützt.',

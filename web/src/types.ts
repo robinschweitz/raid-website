@@ -408,6 +408,8 @@ export interface PointTransaction {
 
 /** A separate EP balance; series choose one or none (ADR 113). */
 export interface EpPool { id: number; name: string }
+/** One row of the public EP standing (FR-16.9). */
+export interface PublicBalance { player_id: number; player_name: string; balance: number }
 
 export interface PointsResponse {
   player_id: number

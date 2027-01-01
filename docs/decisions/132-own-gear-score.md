@@ -17,7 +17,7 @@ any value silently.
    the existing `PUT /api/v1/characters/{id}/specs` (optional `gear_score`, omitted = unchanged).
    Ownership is checked in the service transaction (SC-002); name, class, main flag, active,
    owner and Rising-Gods link stay Admin-only. The change is audited as `set_own_specs`.
-2. `characters.gear_score_chosen_at` (migration 094) records a hand-set value.
+2. `characters.gear_score_chosen_at` (migration 095) records a hand-set value.
 3. A profile reload, by owner or Admin, that finds a hand-set value differing from the profile
    answers 409 `gear_score_choice_required` and changes nothing. The request repeats with
    `gear_score_choice` `keep` or `profile`. `profile` clears the mark.

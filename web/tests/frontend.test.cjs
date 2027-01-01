@@ -3633,6 +3633,23 @@ test('staff can bench a declined player straight from the roster', async () => {
   await done
 })
 
+test('staff who may search a replacement get "Ersatz finden" instead of the bench button', async () => {
+  const s = setup()
+  const view = s.mount(s.load('pages/RaidDetail.tsx').RaidDetailPage, { raidID: 1 })
+  const declinedRow = { ...recipientRow, player_id: 2 }
+  resolveRaid(s, 1, { raid: { staff_actions: 1 | s.load('raidPermissionTasks.ts').actionBits.addAttendance }, attendance: [declinedRow, { ...recipientRow, id: 10, player_id: 1 }], absences: [{ player_id: 2, reason: '', created_at: '2026-10-01T00:00:00Z' }] })
+  await flush(view)
+  assert.equal(nodes(view.tree, (n) => n.type === 'button' && text(n) === 'Auf die Bank setzen').length, 0)
+  const buttons = nodes(view.tree, (n) => n.type === 'button' && text(n) === 'Ersatz finden')
+  assert.equal(buttons.length, 1, 'only the declined player offers it')
+  const controls = nodes(view.tree, (n) => n.props?.controls)[0].props.controls
+  const found = []
+  controls.current = { findFor: (row) => found.push(row.id) }
+  buttons[0].props.onClick()
+  assert.deepEqual(found, [declinedRow.id])
+  assert.equal(writes(s).length, 0, 'the click only opens the search')
+})
+
 test('staff can remove a participant from an open raid after confirming', async () => {
   const s = setup()
   const view = s.mount(s.load('pages/RaidDetail.tsx').RaidDetailPage, { raidID: 1 })
@@ -4114,6 +4131,7 @@ test('a push shows only a fixed German text for its kind (FR-32, SC-053)', async
   await sw.fire('push', { data: data('{"kind":"poll","title":"Geheimer Titel"}') })
   await sw.fire('push', { data: data('{"kind":"raid"}') })
   await sw.fire('push', { data: data('{"kind":"roster"}') })
+  await sw.fire('push', { data: data('{"kind":"replacement","player":"Geheim"}') })
   await sw.fire('push', { data: data('{"kind":"<b>unbekannt</b>"}') })
   await sw.fire('push', { data: { json: () => { throw new Error('not json') } } })
   await sw.fire('push', { data: null })
@@ -4121,6 +4139,7 @@ test('a push shows only a fixed German text for its kind (FR-32, SC-053)', async
     'Es gibt eine neue Umfrage.',
     'Es wurde ein neuer Raid geplant.',
     'Du stehst in einer Raid-Aufstellung.',
+    'Du wirst als Ersatz angefragt.',
     'Es gibt Neuigkeiten in RAID.',
     'Es gibt Neuigkeiten in RAID.',
     'Es gibt Neuigkeiten in RAID.',

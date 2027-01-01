@@ -267,6 +267,9 @@ func (s *Service) Transfer(ctx context.Context, actorID, characterID, targetPlay
 		if err := chars.UpdateWishlistOwner(ctx, updated.ID, target.ID, now); err != nil {
 			return fmt.Errorf("update wishlist owner: %w", err)
 		}
+		if err := chars.MoveReplacementReferences(ctx, updated.ID, target.ID); err != nil {
+			return fmt.Errorf("update replacement request ownership: %w", err)
+		}
 		rows, err := attendances.ListByCharacter(ctx, updated.ID)
 		if err != nil {
 			return fmt.Errorf("list character attendance: %w", err)

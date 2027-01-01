@@ -214,6 +214,43 @@ export interface SignupOverview {
   class_specs: Record<string, string[]>
 }
 
+export interface ReplacementCandidate {
+  player_id: number
+  character_id: number
+  character_name: string
+  class: string
+  spec: string
+  role: AttendanceRole
+  source: 'BENCH' | 'SIGNUP' | 'DIRECTORY'
+  stage: number
+  other_damage_group: boolean
+  gear_score: number | null
+  can_request: boolean
+  is_guest: boolean
+  recent_attendance_count: number
+  last_played_at: string | null
+  buffs: string[]
+  debuffs: string[]
+  new_buffs: string[]
+  new_debuffs: string[]
+  warnings: string[]
+}
+
+export interface ReplacementRequest {
+  id: number
+  raid_id: number
+  raid_name?: string
+  target_attendance_id: number
+  target_player_id: number
+  target_character_name?: string
+  candidate_player_id: number
+  candidate_character_name?: string
+  candidate_spec: string
+  candidate_role: AttendanceRole
+  status: 'PENDING' | 'ASSIGNED' | 'DECLINED' | 'LEAD_DECISION' | 'CANCELLED' | 'SUPERSEDED'
+  expires_at: string
+}
+
 export interface Attendance {
   id: number
   raid_id: number

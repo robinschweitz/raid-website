@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api, ApiError } from '../api'
 import { useSubmission } from '../useSubmission'
+import { ErrorMessage } from './ErrorMessage'
 import type { AddonCalendarImportResult, AddonCalendarPreview, AddonCalendarPreviewRow } from '../types'
 
 interface Props {
@@ -27,7 +28,7 @@ function proposed(preview: AddonCalendarPreview): Record<number, boolean> {
 }
 
 // AddonCalendarImport brings the answers of the game calendar event (RaidLedger
-// „ANTWORTEN FÜR WEBSEITE“) onto the website: preview first, then apply (ADR 092).
+// „ANTWORTEN FÜR WEBSEITE“) onto the website: preview first, then apply (ADR 134).
 export function AddonCalendarImport({ raidID, onImported }: Props) {
   const { pending, submit, isActive } = useSubmission()
   const [payload, setPayload] = useState('')
@@ -75,14 +76,14 @@ export function AddonCalendarImport({ raidID, onImported }: Props) {
 
   return <section className="subcard addon-roster-import" aria-label="Antworten aus dem Spielkalender">
     <h3>Antworten aus dem Spielkalender</h3>
-    <p className="muted">Wer im Spielkalender zu- oder abgesagt hat, hier übernehmen: in RaidLedger unter „RAID“ bei „SPIELKALENDER“ auf „ANTWORTEN FÜR WEBSEITE“ klicken und den Text hier einfügen. Eine Zusage wird zur offenen Anmeldung mit der Main-Spec, eine Absage zu „kann nicht“. Die Aufstellung ändert sich dabei nicht.</p>
+    <p className="muted">Wer im Spielkalender zu- oder abgesagt hat, hier übernehmen: in RaidLedger unter „RAID“ auf „ANTWORTEN FÜR WEBSEITE“ klicken und den Text hier einfügen. Eine Zusage wird zur offenen Anmeldung mit der Main-Spec, eine Absage zu „kann nicht“. An der Aufstellung ändert sich dabei nichts.</p>
     <textarea className="addon-code-export" aria-label="Kalender-Export" rows={4} value={payload} disabled={pending} placeholder="RS2;CAL;…" onChange={(e) => setPayload(e.target.value)} />
     <div className="actions">
       <button type="button" disabled={pending || !payload.trim()} onClick={() => void runPreview()}>Abgleichen</button>
     </div>
-    {error && <p className="error" role="alert">{error}</p>}
+    {error && <ErrorMessage>{error}</ErrorMessage>}
     {preview && <>
-      {preview.warnings.map((warning) => <p key={warning} className="error" role="alert">{warning}</p>)}
+      {preview.warnings.map((warning) => <ErrorMessage key={warning}>{warning}</ErrorMessage>)}
       <p className="muted">Exportiert von {preview.recorder || 'unbekannt'} · {preview.rows.length} Einladungen im Kalender</p>
       <div className="table-scroll">
         <table className="table small">
@@ -97,7 +98,7 @@ export function AddonCalendarImport({ raidID, onImported }: Props) {
                 <td>{row.answer ? answerLabels[row.answer] ?? row.answer : '—'}</td>
                 <td>{row.website_states.length > 0 ? row.website_states.map((state) => websiteLabels[state]).join(', ') : '—'}</td>
                 <td className="addon-hints">
-                  {row.errors.map((text) => <div key={text} className="addon-hint-error">{text}</div>)}
+                  {row.errors.map((text) => <ErrorMessage key={text}>{text}</ErrorMessage>)}
                   {selectable && <div><strong>{actionLabels[row.action]}</strong></div>}
                   {row.notes.map((text) => <div key={text} className="muted">{text}</div>)}
                 </td>

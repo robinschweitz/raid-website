@@ -52,7 +52,7 @@ func newRemoveFixture(t *testing.T, status validation.RaidStatus) removeFixture 
 	if err := f.r.raids.Create(ctx, f.raid); err != nil {
 		t.Fatal(err)
 	}
-	// Each character belongs to its own player: one roster slot per player (ADR 092).
+	// Each character belongs to its own player: one roster slot per player (ADR 134).
 	for _, name := range []string{"Keeper", "Leaver"} {
 		owner := &player.Player{Name: name, Role: validation.RoleMember, Active: true, CreatedAt: now, UpdatedAt: now}
 		if err := f.r.players.Create(ctx, owner); err != nil {

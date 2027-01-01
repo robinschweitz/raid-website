@@ -36,13 +36,44 @@ type Request struct {
 	Level              int       `bun:"level,notnull" json:"level"`
 	Race               string    `bun:"race,notnull" json:"race"`
 	Faction            string    `bun:"faction,notnull" json:"faction"`
-	RawProfileJSON     string    `bun:"raw_profile_json,notnull" json:"raw_profile_json"`
+	RawProfileJSON     string    `bun:"raw_profile_json,notnull" json:"-"`
 	CreatedAt          time.Time `bun:"created_at,notnull" json:"created_at"`
 	UpdatedAt          time.Time `bun:"updated_at,notnull" json:"updated_at"`
 
 	// Linked is filled for redeemed requests in admin lists: the player the code
 	// was used for (ADR 084). It is not stored on the request.
 	Linked *LinkedPlayer `bun:"-" json:"linked_player,omitempty"`
+	// NameMatch is filled for open new-account requests in admin lists when a
+	// player without a login owns a character with the requested name (SC-049).
+	NameMatch *NameMatch `bun:"-" json:"name_match,omitempty"`
+	// Requester is filled in admin lists for requests of a logged-in player:
+	// who asked for the character (FR-4.12). It is not stored on the request.
+	Requester *Requester `bun:"-" json:"requester,omitempty"`
+}
+
+// Requester names the player who made a claim request.
+type Requester struct {
+	PlayerID   int64  `json:"player_id"`
+	PlayerName string `json:"player_name"`
+}
+
+// NameMatch is the player an Admin must confirm or refuse before a code is created.
+type NameMatch struct {
+	PlayerID   int64  `json:"player_id"`
+	PlayerName string `json:"player_name"`
+}
+
+// Match choices stored with a code (SC-049). The empty choice means there was
+// no name match to decide on.
+const (
+	MatchAttach = "ATTACH"
+	MatchNew    = "NEW"
+)
+
+// MatchChoiceInput is the Admin's decision when creating a code.
+type MatchChoiceInput struct {
+	Choice   string
+	PlayerID int64
 }
 
 // LinkedPlayer names the player a redeemed code was used for.
@@ -106,6 +137,8 @@ type Code struct {
 	UsedByPlayerID    *int64     `bun:"used_by_player_id,nullzero" json:"used_by_player_id"`
 	UsedByUsername    *string    `bun:"used_by_username,scanonly" json:"used_by_username"`
 	RevokedAt         *time.Time `bun:"revoked_at,nullzero" json:"revoked_at"`
+	MatchChoice       string     `bun:"match_choice,notnull" json:"match_choice"`
+	MatchPlayerID     *int64     `bun:"match_player_id,nullzero" json:"match_player_id"`
 }
 
 type CodeWithRequest struct {

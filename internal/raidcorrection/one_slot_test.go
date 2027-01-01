@@ -12,7 +12,7 @@ import (
 	"raid-website/internal/validation"
 )
 
-// ADR 092: a player has at most one character in a raid's roster, bench included.
+// ADR 134: a player has at most one character in a raid's roster, bench included.
 func TestSaveAttendanceRejectsSecondCharacterOfSamePlayer(t *testing.T) {
 	ctx := context.Background()
 	f := newRemoveFixture(t, validation.RaidStatusOpen)

@@ -20,6 +20,9 @@ import { characterClassName } from '../characterTheme'
 import { canonicalClass, useCharacterOptions } from '../characterOptions'
 import { SpecSelect } from '../components/SpecSelect'
 import { browserSupportsWebAuthn, createWebAuthnCredential, type WebAuthnBeginResponse } from '../webauthn'
+import { announceMFAChange, type MFAStatus } from '../accountSecurity'
+import { ErrorMessage } from '../components/ErrorMessage'
+import { PushNotificationSettings } from '../components/PushNotificationSettings'
 
 const CLASSES = [
   'Todesritter',
@@ -37,20 +40,19 @@ const CLASSES = [
 const ROLES: Role[] = ['GUEST', 'MEMBER', 'RAIDASSISTENT', 'RAIDLEADER', 'ADMIN']
 const LOOT_METHOD_LABELS = { MAIN: 'Main-Spec', SECOND: 'Second-Spec', ENHANCED: 'Enhanced', BOE: 'BoE' }
 
-interface MFAStatus {
-  totp_enabled: boolean
-  security_keys: { id: number; name: string; created_at: string; last_used_at?: string }[]
-}
+type ProfileView = 'points' | 'loot' | 'characters' | 'locks' | 'account'
 
 interface Props {
   playerID: number
+  initialView?: ProfileView
 }
 
-export function PlayerDetailPage({ playerID }: Props) {
-  return <PlayerDetail key={playerID} playerID={playerID} />
+// /players/{id}/konto opens the account tab directly, e.g. from the MFA reminder (ADR 092).
+export function PlayerDetailPage({ playerID, initialView }: Props) {
+  return <PlayerDetail key={`${playerID}:${initialView ?? ''}`} playerID={playerID} initialView={initialView} />
 }
 
-function PlayerDetail({ playerID }: Props) {
+function PlayerDetail({ playerID, initialView }: Props) {
   const { pending, submit, isActive, isPending } = useSubmission()
   const loadVersion = useRef(0)
   const { player: me } = useAuth()
@@ -63,7 +65,7 @@ function PlayerDetail({ playerID }: Props) {
   const [rankError, setRankError] = useState('')
   const [rankLoading, setRankLoading] = useState(true)
   const [error, setError] = useState('')
-  const [view, setView] = useState<'points' | 'loot' | 'characters' | 'locks' | 'account'>('points')
+  const [view, setView] = useState<ProfileView>(initialView ?? 'points')
   const [lootFilter, setLootFilter] = useState<'all' | 'tokens'>('all')
 
   const [charQuery, setCharQuery] = useState('')
@@ -91,13 +93,15 @@ function PlayerDetail({ playerID }: Props) {
   const [claimSearching, setClaimSearching] = useState(false)
   const [claimCode, setClaimCode] = useState('')
   const [claimStatus, setClaimStatus] = useState('')
+  const [claimWarning, setClaimWarning] = useState('')
 
   const [accUser, setAccUser] = useState('')
-  const [accPass, setAccPass] = useState('')
+  const [resetCode, setResetCode] = useState('')
   const [accRole, setAccRole] = useState<Role>('MEMBER')
   const [mergePlayers, setMergePlayers] = useState<Player[]>([])
   const [mergeSourceID, setMergeSourceID] = useState('')
   const [mergeReason, setMergeReason] = useState('')
+  const [anonymiseReason, setAnonymiseReason] = useState('')
   const [mergeCharacterTarget, setMergeCharacterTarget] = useState('')
   const [mergeCharacterSource, setMergeCharacterSource] = useState('')
   const [mergeCharacterReason, setMergeCharacterReason] = useState('')
@@ -116,11 +120,14 @@ function PlayerDetail({ playerID }: Props) {
   const [copyStatus, setCopyStatus] = useState('')
 
   const isAdmin = me ? atLeast(me.role, 'ADMIN') : false
+  // Only staff have the player list (FR-1.10); everyone else goes back to the EP standing.
+  const backLink = me && atLeast(me.role, 'RAIDASSISTENT') ? <Link to="/players">← Spieler</Link> : <Link to="/punkte">← EP-Stand</Link>
   const isOwnProfile = me ? me.id === playerID : false
   const isOwnMember = me ? isOwnProfile && atLeast(me.role, 'MEMBER') : false
 
   const load = useCallback(async () => {
     if (!isActive()) return
+    setResetCode('')
     const version = ++loadVersion.current
     setError('')
     try {
@@ -366,9 +373,22 @@ function PlayerDetail({ playerID }: Props) {
     await submit(async () => {
       setError('')
       setClaimStatus('')
+      setClaimWarning('')
       try {
-        await api.post('/api/v1/characters/claim-requests', { profile_id: claimSelected.profile_id })
-        if (isActive()) setClaimStatus(`Anfrage für ${claimSelected.name} erstellt. Ein Admin sendet dir den Code ingame an diesen Charakter.`)
+        const result = await api.post<{ claimed: boolean, owned_by_other: boolean }>('/api/v1/characters/claim', { profile_id: claimSelected.profile_id })
+        if (!isActive()) return
+        if (result.claimed) {
+          setClaimSelected(null)
+          setClaimResults([])
+          setClaimStatus(`${claimSelected.name} gehört jetzt dir.`)
+          await load()
+          return
+        }
+        if (result.owned_by_other) {
+          setClaimWarning(`${claimSelected.name} gehört schon einem anderen Spieler. Die Anfrage ist erstellt. Bitte melde dich bei einem Admin, damit er prüft, ob es dein Charakter ist, und dir den Code ingame schickt.`)
+          return
+        }
+        setClaimStatus(`Anfrage für ${claimSelected.name} erstellt. Ein Admin prüft sie und sendet dir den Code ingame an diesen Charakter.`)
       } catch (err) {
         if (isActive()) setError(err instanceof ApiError ? err.message : 'Anfrage fehlgeschlagen')
       }
@@ -401,14 +421,26 @@ function PlayerDetail({ playerID }: Props) {
       try {
         await api.put<Player>(`/api/v1/players/${playerID}/account`, {
           username: accUser,
-          password: accPass,
           role: accRole,
         })
         if (!isActive()) return
-        setAccPass('')
         await load()
       } catch (err) {
         if (isActive()) setError(err instanceof ApiError ? err.message : 'Konto speichern fehlgeschlagen')
+      }
+    })
+  }
+
+  const createResetCode = async () => {
+    if (!isAdmin) return
+    await submit(async () => {
+      setError('')
+      setResetCode('')
+      try {
+        const result = await api.post<{ code: string }>(`/api/v1/players/${playerID}/reset-code`)
+        if (isActive()) setResetCode(result.code)
+      } catch (err) {
+        if (isActive()) setError(err instanceof ApiError ? err.message : 'Reset-Code konnte nicht erstellt werden.')
       }
     })
   }
@@ -430,6 +462,35 @@ function PlayerDetail({ playerID }: Props) {
         await load()
       } catch (err) {
         if (isActive()) setError(err instanceof ApiError ? err.message : 'Konten zusammenführen fehlgeschlagen')
+      }
+    })
+  }
+
+  const exportPlayer = async () => {
+    if (!isAdmin) return
+    await submit(async () => {
+      setError('')
+      try {
+        await api.downloadJSON(`/api/v1/players/${playerID}/export`, `spieler-${playerID}.json`)
+      } catch (err) {
+        if (isActive()) setError(err instanceof ApiError ? err.message : 'Datenexport fehlgeschlagen.')
+      }
+    })
+  }
+
+  const anonymisePlayer = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!isAdmin || !player) return
+    if (!window.confirm(`${player.name} wirklich anonymisieren? Login, Passwort, Sitzungen, MFA und Rising-Gods-Profildaten werden gelöscht. Das kann nicht rückgängig gemacht werden.`)) return
+    await submit(async () => {
+      setError('')
+      try {
+        await api.post(`/api/v1/players/${playerID}/anonymise`, { reason: anonymiseReason.trim() })
+        if (!isActive()) return
+        setAnonymiseReason('')
+        await load()
+      } catch (err) {
+        if (isActive()) setError(err instanceof ApiError ? err.message : 'Anonymisieren fehlgeschlagen')
       }
     })
   }
@@ -487,6 +548,7 @@ function PlayerDetail({ playerID }: Props) {
         setTotpSecret('')
         setTotpURI('')
         await loadMFAStatus()
+        announceMFAChange()
       } catch (err) {
         if (isActive()) setError(err instanceof ApiError ? err.message : 'MFA-Code konnte nicht bestätigt werden')
       }
@@ -507,6 +569,7 @@ function PlayerDetail({ playerID }: Props) {
         setMfaPasswordPrompt('')
         setSecurityKeyStatus('Sicherheitsschlüssel wurde registriert.')
         await loadMFAStatus()
+        announceMFAChange()
       } catch (err) {
         if (isActive()) setError(err instanceof ApiError ? err.message : 'Sicherheitsschlüssel konnte nicht registriert werden')
       }
@@ -524,6 +587,7 @@ function PlayerDetail({ playerID }: Props) {
         setMfaPasswordPrompt('')
         setRecoveryCodes([])
         await loadMFAStatus()
+        announceMFAChange()
       } catch (err) {
         if (isActive()) setError(err instanceof ApiError ? err.message : 'Authenticator konnte nicht entfernt werden')
       }
@@ -540,6 +604,7 @@ function PlayerDetail({ playerID }: Props) {
         setMfaPassword('')
         setMfaPasswordPrompt('')
         await loadMFAStatus()
+        announceMFAChange()
       } catch (err) {
         if (isActive()) setError(err instanceof ApiError ? err.message : 'Sicherheitsschlüssel konnte nicht entfernt werden')
       }
@@ -578,9 +643,9 @@ function PlayerDetail({ playerID }: Props) {
     return (
       <div>
         <p>
-          <Link to="/players">← Spieler</Link>
+          {backLink}
         </p>
-        {error ? <p className="error">{error}</p> : <p className="muted">Lade…</p>}
+        {error ? <ErrorMessage>{error}</ErrorMessage> : <p className="muted">Lade…</p>}
       </div>
     )
   }
@@ -588,7 +653,7 @@ function PlayerDetail({ playerID }: Props) {
   return (
     <div>
       <p>
-        <Link to="/players">← Spieler</Link>
+        {backLink}
       </p>
       <header className={`card profile-header ${characterClassName(preferredCharacter?.class ?? '')}`}>
         <div className="profile-sigil" aria-hidden="true">{preferredCharacter?.name.slice(0, 1) ?? player.name.slice(0, 1)}</div>
@@ -597,7 +662,7 @@ function PlayerDetail({ playerID }: Props) {
           {player.guild_rank_id != null && <p className="muted">Gildenrang: {ranks.find((r) => r.id === player.guild_rank_id)?.name ?? (rankError || (rankLoading ? 'Wird geladen…' : 'Nicht verfügbar'))}</p>}
         </div>
       </header>
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorMessage>{error}</ErrorMessage>}
       {pending && <p className="muted" role="status">Wird gespeichert…</p>}
 
       <nav className="workspace-tabs" aria-label="Profilbereiche">
@@ -644,7 +709,7 @@ function PlayerDetail({ playerID }: Props) {
 
         {isAdmin && (
           <details className="editor-disclosure"><summary>Charakter hinzufügen</summary>
-          {optionsError && <p className="error">{optionsError} <button type="button" onClick={reloadOptions}>Erneut laden</button></p>}
+          {optionsError && <ErrorMessage>{optionsError} <button type="button" onClick={reloadOptions}>Erneut laden</button></ErrorMessage>}
           <form className="inline-form" onSubmit={createCharacter}>
             <label>Rising-Gods-Charakter<input value={charQuery} onChange={(e) => setCharQuery(e.target.value)} placeholder="Mindestens 3 Zeichen" /></label>
             <button type="button" disabled={pending || charQuery.trim().length < 3} onClick={() => void searchNewCharacters()}>{charSearching ? 'Suche…' : 'Suchen'}</button>
@@ -660,7 +725,7 @@ function PlayerDetail({ playerID }: Props) {
         )}
         {isOwnProfile && (
           <details className="editor-disclosure"><summary>Charakter beanspruchen</summary>
-          <p className="muted">Suche deinen Rising-Gods-Charakter. Ein Admin sendet dir den Code ingame an diesen Charakter.</p>
+          <p className="muted">Suche deinen Rising-Gods-Charakter. Gibt es ihn auf der Seite noch nicht, ist er sofort deiner. Gehört er schon einem anderen Spieler, entsteht eine Anfrage: Melde dich dann bei einem Admin, er sendet dir den Code ingame an diesen Charakter.</p>
           <div className="inline-form">
             <label>Charakter suchen<input value={claimQuery} onChange={(e) => setClaimQuery(e.target.value)} placeholder="Mindestens 3 Zeichen" /></label>
             <button type="button" disabled={pending || claimQuery.trim().length < 3} onClick={() => void searchClaimCharacters()}>{claimSearching ? 'Suche…' : 'Suchen'}</button>
@@ -668,7 +733,7 @@ function PlayerDetail({ playerID }: Props) {
           {claimSearching && <p className="search-status" role="status"><span className="search-spinner" aria-hidden="true" />Rising-Gods-Suche läuft… Das kann einige Sekunden dauern. Schneller geht es mit einem Rising-Gods-Profil-Link.</p>}
           {claimResults.length > 0 && <div className="plain-list">{claimResults.map((row) => <button key={row.profile_id} type="button" className={claimSelected?.profile_id === row.profile_id ? 'wishlist-toggle active' : 'wishlist-toggle'} onClick={() => setClaimSelected(row)}>{row.name} · {row.class} · Stufe {row.level || '—'}</button>)}</div>}
           <form className="inline-form" onSubmit={requestClaim}>
-            <button type="submit" disabled={pending || !claimSelected}>Anfrage erstellen</button>
+            <button type="submit" disabled={pending || !claimSelected}>Charakter übernehmen</button>
             {claimSelected && <p className="muted">Ausgewählt: {claimSelected.name} · {claimSelected.class}</p>}
           </form>
           <form className="inline-form" onSubmit={redeemClaim}>
@@ -676,6 +741,7 @@ function PlayerDetail({ playerID }: Props) {
             <button type="submit" disabled={pending || !claimCode.trim()}>Code einlösen</button>
           </form>
           {claimStatus && <p className="muted" role="status">{claimStatus}</p>}
+          {claimWarning && <ErrorMessage>{claimWarning}</ErrorMessage>}
           </details>
         )}
         {isAdmin && ownedCharacters.filter((c) => c.active).length > 1 && <form className="inline-form" onSubmit={mergeCharacter}>
@@ -719,7 +785,7 @@ function PlayerDetail({ playerID }: Props) {
                   <label className="check"><input type="checkbox" disabled={pending} checked={characterDraft.active} onChange={(e) => changeCharacter({ active: e.target.checked })} />Aktiv</label>
                   <button type="submit" disabled={pending || !characterDraft.name.trim()}>Charakter speichern</button>
                   <button type="button" disabled={pending} onClick={() => editCharacter(null)}>Bearbeitung abbrechen</button>
-                  {error && <p className="error" role="alert">{error}</p>}
+                  {error && <ErrorMessage>{error}</ErrorMessage>}
                 </form></td> : transferCharacter?.id === c.id ? <td colSpan={7}><form className="inline-form in-place-editor" onSubmit={transferCharacterOwner}>
                   <p className="muted"><strong>{c.name}</strong> gehört danach zum ausgewählten Spieler. Raid-Aufstellungen werden zugeordnet; Loot und EP bleiben unverändert.</p>
                   <label>Neuer Spieler<select autoFocus required disabled={pending} value={transferPlayerID} onChange={(e) => setTransferPlayerID(e.target.value)}>
@@ -728,7 +794,7 @@ function PlayerDetail({ playerID }: Props) {
                   </select></label>
                   <button type="submit" disabled={pending || !transferPlayerID}>Charakter verschieben</button>
                   <button type="button" disabled={pending} onClick={() => setTransferCharacter(null)}>Abbrechen</button>
-                  {error && <p className="error" role="alert">{error}</p>}
+                  {error && <ErrorMessage>{error}</ErrorMessage>}
                 </form></td> : <>
                 <td><Link className="character-name" to={`/characters/${c.id}`}>{c.name}</Link></td>
                 <td>{c.class}</td>
@@ -806,17 +872,12 @@ function PlayerDetail({ playerID }: Props) {
       {(isAdmin || isOwnProfile) && (
         <section id="profile-account" hidden={view !== 'account'} className="card">
           <h2>Konto</h2>
+          {isAdmin && !isOwnProfile && player.active && player.username && <StartSupport id={playerID} name={player.name} />}
+          {isAdmin && view === 'account' && player.role && atLeast(player.role,'RAIDASSISTENT') && <PlayerRaidRights playerID={playerID} />}
           {isAdmin && <section className="subcard">
             <h3>Kontodaten</h3>
            <form className="inline-form" onSubmit={setAccount}>
               <input aria-label="Benutzername" placeholder="Benutzername" value={accUser} onChange={(e) => setAccUser(e.target.value)} required />
-              {!isOwnProfile && <input
-                type="password"
-                aria-label="Passwort (leer = unverändert)"
-                placeholder="Passwort (leer = unverändert)"
-                value={accPass}
-                onChange={(e) => setAccPass(e.target.value)}
-              />}
               <select aria-label="Kontorolle" value={accRole} onChange={(e) => setAccRole(e.target.value as Role)}>
                 {ROLES.map((r) => (
                   <option key={r} value={r}>
@@ -829,8 +890,14 @@ function PlayerDetail({ playerID }: Props) {
             {isOwnProfile && <p className="muted">Dein eigenes Passwort änderst du im separaten Bereich darunter.</p>}
            </section>}
            {isAdmin && <section className="subcard">
+             <h3>Passwort zurücksetzen</h3>
+             <p className="muted">Sende den Code ingame an den Main-Charakter dieses Spielers. Er gilt 72 Stunden und ersetzt ältere unbenutzte Codes. Beim Einlösen werden das Passwort geändert, MFA entfernt und alle Sitzungen beendet.</p>
+             <button type="button" disabled={pending} onClick={() => void createResetCode()}>Reset-Code erstellen</button>
+             {resetCode && <div role="status"><p>Dieser Code wird nur jetzt angezeigt. Nach dem Verlassen der Seite kann er nicht erneut angezeigt werden.</p><label>Reset-Code<input aria-label="Reset-Code" readOnly value={resetCode} onFocus={(event) => event.target.select()} /></label><button type="button" onClick={() => { void navigator.clipboard.writeText(resetCode).then(() => setCopyStatus('Reset-Code kopiert.'), () => setCopyStatus('Bitte den Code im Feld markieren und manuell kopieren.')) }}>Reset-Code kopieren</button><p>{copyStatus}</p></div>}
+           </section>}
+           {isAdmin && <section className="subcard">
              <h3>Konto zusammenführen</h3>
-             <p className="muted">Der Quellaccount wird deaktiviert. Seine Charaktere, Locks und sein EP-Guthaben werden diesem Konto zugeordnet; Quell-Sitzungen und MFA werden widerrufen.</p>
+             <p className="muted">Alles vom gewählten Spieler (Charaktere, Item-Locks, EP-Buchungen und alle anderen Einträge) wird in dieses Konto übernommen. Danach wird der gewählte Spieler endgültig gelöscht; seine Anmeldungen und sein zweiter Faktor werden entfernt.</p>
              <form className="inline-form" onSubmit={mergeAccount}>
                <label>Quellspieler<select aria-label="Quellspieler" value={mergeSourceID} onChange={(event) => setMergeSourceID(event.target.value)} required>
                  <option value="">Bitte wählen</option>
@@ -840,18 +907,32 @@ function PlayerDetail({ playerID }: Props) {
                <button type="submit" disabled={pending || !mergeSourceID || !mergeReason.trim()}>Zusammenführen</button>
              </form>
            </section>}
+           {isAdmin && <section className="subcard">
+             <h3>Persönliche Daten exportieren</h3>
+             <p className="muted">Für Auskunftsanfragen über den Datenschutzkontakt: Konto, Charaktere und Spielhistorie als JSON-Datei, ohne Passwörter, MFA-Geheimnisse oder Sitzungsschlüssel.</p>
+             <button type="button" disabled={pending} onClick={() => void exportPlayer()}>Daten als JSON herunterladen</button>
+           </section>}
+           {isAdmin && !isOwnProfile && <section className="subcard">
+             <h3>Spieler anonymisieren</h3>
+             <p className="muted">Für Löschanfragen nach der Datenschutzerklärung. Login, Passwort, Sitzungen, MFA, Push-Abos und Rising-Gods-Profildaten werden gelöscht; der Spielername wird durch den Namen des ältesten Main-Charakters ersetzt. Raid-Historie, Loot, EP und Charakternamen bleiben erhalten, dieser Schritt ist also eine Pseudonymisierung und macht die Daten nicht anonym.</p>
+             <form className="inline-form" onSubmit={anonymisePlayer}>
+               <label>Grund (optional)<input aria-label="Grund für Anonymisierung" value={anonymiseReason} onChange={(event) => setAnonymiseReason(event.target.value)} /></label>
+               <button type="submit" disabled={pending}>Spieler anonymisieren</button>
+             </form>
+           </section>}
            {isOwnProfile && <section className="subcard">
             <h3>Passwort ändern</h3>
             <form className="inline-form" onSubmit={changeOwnPassword}>
               <input type="password" aria-label="Aktuelles Passwort" placeholder="Aktuelles Passwort" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} autoComplete="current-password" />
-              <input type="password" aria-label="Neues Passwort" placeholder="Neues Passwort (mind. 12 Zeichen)" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} autoComplete="new-password" />
+              <input type="password" aria-label="Neues Passwort" placeholder="Neues Passwort (mind. 12 Zeichen, höchstens 1024 Bytes)" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} autoComplete="new-password" />
               <button type="submit" disabled={pending || !currentPassword.trim() || !newPassword.trim()}>Passwort ändern</button>
             </form>
             {passwordStatus && <p className="muted" role="status">{passwordStatus}</p>}
           </section>}
+          {isOwnMember && <PushNotificationSettings />}
           {isOwnProfile && <section className="subcard">
             <h3>Multi-Faktor-Authentifizierung</h3>
-            <p className="muted">Optional: Richte einen Authenticator-Code oder YubiKey ein. Du wirst beim Start einer Änderung nach deinem aktuellen Passwort gefragt.</p>
+            <p className="muted">Optional: Richte einen Authenticator-Code oder YubiKey ein. Du wirst beim Start einer Änderung nach deinem aktuellen Passwort gefragt. <Link to="/kontosicherheit">Warum das wichtig ist</Link></p>
             <p className="muted">Authenticator-App: {mfaStatus.totp_enabled ? 'aktiv' : 'nicht aktiv'}</p>
             {!mfaStatus.totp_enabled && !totpSecret && <button type="button" disabled={pending} onClick={() => { setMfaPassword(''); setMfaPasswordPrompt('totp_setup') }}>Authenticator einrichten</button>}
             {mfaStatus.totp_enabled && <button type="button" disabled={pending} onClick={() => { setMfaPassword(''); setMfaPasswordPrompt('totp_disable') }}>Authenticator entfernen</button>}
@@ -904,3 +985,5 @@ function PlayerDetail({ playerID }: Props) {
     </div>
   )
 }
+import { StartSupport } from '../components/SupportView'
+import { PlayerRaidRights } from '../components/RaidPermissionPanel'

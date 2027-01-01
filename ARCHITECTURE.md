@@ -1,35 +1,373 @@
-# Architecture
+# Architecture — raid-website
 
-Modular monolith. Domains: players/characters, raids/attendance, loot, enhancepoints (ledger), roster (configurable ranks/groups), audit, httpapi (v1). Armor tokens are derived from loot awards. `raidcompletion` and `raidcorrection` coordinate cross-domain writes through repository-owned transactions.
+This file owns HOW the system is built: components, boundaries, technology choices, data
+ownership, data flow, and dependency rules. Behaviour is owned by `REQUIREMENTS.md`, look and
+interaction by `DESIGN.md`, and security controls by `SECURITY.md`; this file references their
+IDs instead of restating them. It describes the code of v1.0.87 (2026-11-08). Choices that
+the owner made on 2026-10-22 and that the code does not follow yet are marked
+"Owner 2026-10-22" and "not built". ADRs keep the history of each decision.
 
-`raidseries` owns explicit recurring schedule configuration and local-calendar calculations.
-`raidsignup` owns future-raid signup availability, player-owned character/spec alternatives,
-and atomic staff acceptance into attendance through `raidcorrection` (ADR 033).
-`raidcompletion` implements final archival: lifecycle, EP, lock expiry, and successor linkage
-share a transaction. Attendance stores per-raid name/class/spec snapshots, not live-character
-presentation data. Archived raids remain visible history (ADR 021-022). Raid staff may correct
-archived roster and loot with a reason through `raidcorrection`; finalization stays fixed.
-Unarchived edits and live-character corrections remain audited without requiring a reason.
-Frontend editors are rendered inside the selected record (ADR 032).
-`raidcorrection` also owns atomic raid quick-add: staff may create a character and optional
-credential-free player together with audited attendance. Persisted retry receipts prevent
-duplicate onboarding, and the frontend selects existing characters directly (ADR 037).
+## Required Architecture Inputs
 
-`loot` records outside MAIN/SECOND/ENHANCED/BOE outcomes and coordinates linked enhanced
-EP costs; `raidcorrection` appends coupled compensation and audit snapshots. EP is a
-read-only player-facing ledger, never an in-app roll generator (ADR 023-024).
-`lootcatalog` embeds the committed localized AtlasLoot/Wowhead JSON as the only catalog authority,
-mirrors it into the foreign-key tables at startup, and normalizes source paths into explicit
-NORMAL/HEROIC/HARDMODE modes; there is no runtime catalog write. The SVG/CSS design uses only
-supported data (ADR 026).
-`addons` embeds the shipped RaidLedger/RaidWishlist files (`internal/addons/bundle`, synced from
-the wow-addons repository by `cmd/sync-addons`) and builds their download zips at startup; an
-incomplete bundle stops startup like the catalog (ADR 085).
+- Requirements source: `REQUIREMENTS.md`
+- Design source: `DESIGN.md`
+- Target surfaces: one responsive web application (desktop and mobile browsers) with a JSON API; copy-and-paste text exchange with two WoW 3.3.5a addons. No native mobile app.
+- Runtime and deployment environment: one Linux host; one Go process behind a TLS reverse proxy (nginx), started by systemd; SQLite database file on local disk; a Cloudflare Worker for Rising-Gods egress. Operational detail is in `deploy/README.md`.
+- Server framework: Go standard library `net/http` with the Go 1.22+ method-pattern `ServeMux`; Go 1.26.
+- Server runtime: Go 1.26 (CI uses 1.26.x); single statically linked binary that embeds the SPA, migrations, loot catalog, and addon bundles.
+- Client framework(s): React 18.3 with TypeScript 5.6 (strict), built by Vite 8.3; no router, state, or HTTP library. Runtime libraries: `recharts` 3 (charts), `qrcode` 1.5 (TOTP setup QR).
+- API style and integration model: JSON over HTTP under `/api/v1`, snake_case, `{"data": …}` / `{"error": {"code", "message"}}` envelopes with a stable, unlocalised `code`, RFC3339 UTC timestamps, lists always `[]` and never `null`, same-origin cookie session. A new API version is a new package, never a change to `/api/v1` contracts. Rising-Gods: outbound HTTPS GET, direct or through the Worker. Addons: versioned plain-text formats RS1, RS2, WL2 carried by a person.
+- Authentication and session model: local accounts with optional TOTP, recovery codes, and WebAuthn; opaque server-side sessions in a cookie; CSRF token for state-changing requests. Mechanisms and values: `SECURITY.md` SC-005 to SC-019.
+- Data model and scale expectations: one guild; tens of players, hundreds of characters, a few raids per week. SQLite with one open connection, so all writes are serialized. Exact scale targets: UNKNOWN (none stated).
+- Security expectations: deferred to `SECURITY.md`.
 
-Principles:
-- Domain-first, boring/explicit/predictable
-- Append-only ledgers for EP/audit
-- Archive by default, explicit delete only (Admin)
-- Edits with audit trail
-- UTC storage, client TZ display
-- Server-side authz
+## Architecture and Decisions
+
+- **Optional Gear-Manager (ADR 117, 118).** The SPA supplies an own character and the existing wishlist API to a same-origin embedded planner document. This isolates viewer globals and transport hooks from the site. All viewer resources require a session. Checklists are browser-local per account and character ID; wishlist entries retain their existing server-side ownership and audit checks.
+
+- **Modular monolith (ADR 001).** One Go module, one process, one database. Each business
+  capability is a package under `internal/<domain>`; there are no network calls between
+  components.
+- **Layers (ADR 002; DR-1, DR-5, DR-6).** HTTP layer → domain services → domain repositories →
+  database. Handlers decode, check the route guard, delegate, and encode. Business rules live in
+  domain services. Bun ORM and SQL live in repositories (DR-4).
+- **Coordinators for cross-domain writes.** `raidcorrection` (roster, loot, corrections,
+  quick-add, withdrawal), `raidcompletion` (archive), `raidsignup` (acceptance),
+  `accountmerge`, and `addonsync` (imports) orchestrate several domains inside one database
+  transaction that is opened by a repository and passed down with `WithTx`.
+- **Persistence.** SQLite via Bun v1.3 (`sqlitedialect` + `sqliteshim`, which selects the pure-Go
+  `modernc.org/sqlite` driver), WAL journal, foreign keys forced on every connection, `SetMaxOpenConns(1)`. Schema is
+  changed only by numbered, embedded, forward-only migration files (`internal/migrations`).
+  Timestamps are stored in UTC (ADR 003).
+- **Append-only history.** EP transactions and the audit log are only inserted; corrections add
+  compensating rows (FR-16.1, FR-26.1). History rows are archived (`archived_at`, `removed_at`,
+  `withdrawn_at`); the only hard deletes are listed in FR-31.2.
+- **Bundled read-only data.** The loot catalog JSON (ADR 027) and the addon bundles (ADR 085)
+  are embedded in the binary and validated at startup; invalid data stops startup (NFR-1.1).
+  The catalog is `scripts/data/catalog-wotlk335.json` (AtlasLoot/Wowhead data, English item
+  stats, German names), generated by `scripts/build_loot_db_localized.py` from
+  `scripts/lootcatalog.localized.json`; it covers Ulduar (603), Trial of the Crusader (649), Icecrown Citadel (631), and The Ruby Sanctum (724), with Alliance tables, no trash and no recipe tables. Bosses are keyed by creature ID, encounters with several creatures by `encounter:<instance>:<slug>`; the addon import maps those creatures in `encounterNPCs`. Each startup
+  mirrors it into the foreign-key tables and records a report in `loot_catalog_initializations`.
+- **Frontend.** A single-page app with a hash router (`#/raids/12`) and one fetch wrapper
+  (`web/src/api.ts`) that sends `credentials: 'include'` and the CSRF header. Vite builds it into
+  `internal/webui/dist`, which the Go binary embeds and serves for `/`; the frontend is built
+  before the binary. In development Vite proxies `/api` to `:8080`.
+  The SPA also ships a web app manifest and a service worker without cache, so it can
+  be installed as a PWA (FR-28.5, SC-052, ADR 101); the worker shows push notifications
+  (FR-32, ADR 102).
+- **Web Push (ADR 102).** The `push` package owns `push_subscriptions` and implements RFC 8291
+  encryption and RFC 8292 VAPID with the standard library (`crypto/ecdh`, `crypto/hkdf`,
+  AES-GCM, ECDSA). `GET /api/v1/push/config` and `POST /api/v1/push/subscriptions` need
+  MEMBER, `DELETE /api/v1/push/subscriptions` a session. Each subscription belongs to a
+  player on one device, identified by the hash of the HttpOnly `raid_device` cookie
+  (`device_hash`). Session start removes other players' subscriptions on that device, logout
+  removes the actor's, `auth` removes them with the sessions on password and account changes
+  (`push.RevokeForPlayer` in the same transaction), and `POST /api/v1/push/subscriptions/sync`
+  lets the browser check in after each sign-in, before the client shows the player as signed
+  in; an unconfirmed or failed check-in drops the browser's subscription. Rows without a device
+  get no messages, and `cmd/server` deletes them after 30 days at startup (ADR 103). The handlers that create a poll, plan
+  or create raids, or add roster rows write their answer, flush it, and then call
+  `push.Service.Notify`/`NotifyPlayers` in the same request: at most four parallel posts with a
+  `sync.WaitGroup`, 15 s in total, on a context detached from the client's cancellation.
+  New raids are detected by `raid.Repo.MaxID` rising across the write; new roster places by
+  comparing the roster's players before and after it. The VAPID key comes from
+  `internal/config` and is parsed in `cmd/server`; without it the service is a no-op
+  (FR-32.6, SC-054).
+- **Sessions and identity.** The `authenticate` middleware resolves the session cookie into the
+  actor on the request context; route guards `RequireAuth` and `RequireRole(role)` enforce the
+  role matrix (FR-1.*); domain services re-check ownership where a rule depends on it (for
+  example own locks, own wishlist).
+- **In-process state.** The Rising-Gods search cache, request coalescing, the resync limits
+  (FR-7.7, SC-027), and the visitor
+  search counter (FR-7.6, per client address, reset on restart) are in memory (Owner 2026-10-22, AQ-7).
+  Login attempts, sessions, and MFA challenges are in the database. The design therefore
+  assumes exactly one application process (DR-9).
+- **Server lifecycle.** The HTTP server sets read-header, read, write, and idle timeouts and
+  shuts down gracefully on SIGTERM, finishing running requests (Owner 2026-10-22, AQ-3); the values
+  are owned by `SECURITY.md` (SC-026).
+- **Statistics.** A public `GET /api/v1/statistics` returns only server-computed aggregates
+  (FR-27.2); the statistics page reads only this endpoint (Owner 2026-10-22, AQ-2). The endpoint and the page are built.
+  Response contract (FR-27.3), all counts integers:
+  `raids_by_status` (`[{status, count}]`), `class_distribution` (`[{class, count}]`),
+  `role_history` (`[{role, count}]`), `loot_by_class` (`[{class, count}]`),
+  `top_attendance` and `top_loot` (`[{player_id, player_name, count}]`, at most 10 each).
+  Order and inclusion: FR-27.4 and FR-27.5 (computed in SQL `ORDER BY count DESC, name, id`
+  with SQLite's default `BINARY` collation, which is UTF-8 byte order).
+  A contract test MUST check, without a session, that the response has exactly these fields and
+  that no item, EP, note, or login field appears, and that two players with the same count are
+  ordered by name and then ID.
+- **Operator reset command.** A new `cmd/reset-code` opens the database with the server's
+  configuration and calls the `registration` reset-code service directly, like `cmd/sync-addons`
+  calls `internal/addons`; it has no HTTP surface (SC-051, OD-019). Built in #83: `--player-id` or an unambiguous exact name/login; the command prints the code once and records the server operator in the audit and security journal.
+- **Privacy.** `accountmerge.Anonymise` (`POST /api/v1/players/{id}/anonymise`, Admin only) is built
+  (FR-30.2–30.5, SC-032). It runs in one transaction, reuses the last-Admin check, and writes the
+  audit entry `player_anonymise`; the audit reader (`audit.Repo.List`) uses that entry to hide the
+  actor name and the name in the player's own snapshots. The privacy
+  page `/datenschutz` is a static frontend page; its contact name and address come from
+  `PRIVACY_CONTACT_NAME` and `PRIVACY_CONTACT_ADDRESS`, required in production and read by `internal/config`, and reach the page through a public read endpoint
+  `GET /api/v1/privacy-contact` (Owner 2026-10-22, AQ-6; endpoint confirmed 2026-10-23, backlog #49). Built in #84.
+- **Boss kills.** The `bosskill` domain package owns `raid_boss_kills` (raid, catalog boss,
+  difficulty; at most one active kill per raid and boss, enforced by a partial unique index;
+  a removed kill keeps its row with `removed_at`, FR-31.1). `raidcorrection` writes kills
+  (record, change difficulty, remove) under the raid-state and reason rules of its other
+  corrections, with the audit entry in the same transaction; the difficulties offered for a
+  boss come from `lootcatalog` drops for the raid's instance and size (FR-29.5, FR-29.6,
+  FR-29.9, FR-29.14) (Owner 2026-10-22, AQ-5). Endpoints: `GET /api/v1/raids/{id}/kills`
+  (signed-in), `POST /api/v1/raids/{id}/kills`, `PATCH /api/v1/raids/{id}/kills/{killID}`,
+  `POST /api/v1/raids/{id}/kills/{killID}/remove` (RAIDASSISTENT and higher). The raid page lists and manages the kills (`RaidKills`), and the dashboard and `BossProgression` mark recorded kills only (FR-29.4). A new
+  award takes its difficulty from the boss's kill, and the manual loot path
+  (`loot.EnsureBossKill`) and the `addonsync` import (`missing_kills` in the preview) create a
+  missing kill and the loot in one transaction (FR-29.3, FR-29.7, FR-29.8; #95, #96).
+- **Public interface.** Without a session, only these reads answer (FR-1.2): `GET /api/v1/raids`,
+  `/players`, `/polls`, `/raids/{id}/attendance`, `/addons`, `/addons/{name}/download`,
+  `/raids/{id}/leaders`, `/points`, `/ep-pools`, `/external/rising-gods/characters`, `/health` (also `/health` at the root), `/auth/csrf`, `/statistics`, and `/privacy-contact`. Login, MFA, and registration writes are public too.
+- **API notes.** Catalog reads: `GET /api/v1/loot-catalog` and its `/instances`, `/bosses`,
+  `/items`; there are no catalog write endpoints. Raid series: `weekdays` are 0 (Sunday) to 6
+  (Saturday), `start_time` is `HH:MM`, `timezone` always `Europe/Berlin` (ADR 114).
+  `POST /api/v1/raids` takes optional `leader_ids`, `ep_pool_id` (0 = no pool), and `ep_award`;
+  `PATCH /api/v1/raids/{id}` takes `name`, `series_id`, and/or `scheduled_start` (RFC3339); omitted fields stay unchanged.
+  `POST /api/v1/raids/{id}/archive` returns the raid in `data` and its successor in `next_raid`.
+  `POST /api/v1/raids/{id}/uncancel` (RAIDASSISTENT and higher) restores the status before the
+  cancellation from the `cancel` audit entry (ADR 115).
+  Loot DTOs carry `award_method`, never a client-set `is_main_spec`.
+  `GET /api/v1/raids/{id}/loot/withdrawn` and `POST /api/v1/raids/{id}/loot/{recordID}/restore`
+  (RAIDASSISTENT and higher, loot permission of the raid) list and take back withdrawals through
+  `raidcorrection.RestoreLoot` (ADR 126). `PATCH /api/v1/raids/{id}` takes a `reason`, required
+  when an archived, completed raid gets its catalog association.
+  `POST /api/v1/characters/claim` (signed-in) gives a free character to a MEMBER or higher at once
+  and otherwise creates a claim request, with `owned_by_other` set when another player holds the character (FR-4.6, ADR 116); `registration.Service.ClaimCharacter`
+  decides inside one transaction. Admin request lists carry the claimant as `requester`.
+- **Security events and account recovery.** Security events are written as structured lines to
+  the systemd journal, which keeps them 30 days (SC-041). Password-reset codes reuse the
+  registration-code infrastructure in `registration` (owner 2026-10-23, backlog #48; hash-only reset-code creation built in #81, redemption built in #82), and the personal-data export
+  (FR-30.7) is built in `accountmerge` next to anonymisation (#86). Admin-only `GET /api/v1/players/{id}/export` returns an audited, transaction-consistent JSON snapshot with explicitly selected fields and redacted audit snapshots. Player snapshots use the same identity hiding as the audit view (FR-30.4), checking anonymisation markers even outside the selected player's history. Reset codes remain tracked separately.
+- **No background jobs.** Deadlines (signup close, MFA expiry) are evaluated on each request.
+  Planning ahead runs on series save and archive (FR-9.7). The only periodic work is on the host
+  (backups, updates, reboots; see `deploy/`).
+
+## Components and Flows
+
+Status describes the specification: `SUPPORTED` = fully specified; `PARTIALLY DEFINED` =
+specified with an open architecture item; `TO BE DECIDED` = no architecture yet. "(not built)"
+and similar notes say which specified parts the code does not have yet. All rows are
+`SUPPORTED` after the owner's answers of 2026-10-22.
+
+| Component | Responsibility | Business rules enforced | Data owned | Requirements | Status |
+| --- | --- | --- | --- | --- | --- |
+| Web client (`web/src`) | Pages, forms, hash routing, German UI, local drafts | None authoritative; convenience checks only | Browser drafts (`localStorage`) | FR-28, `DESIGN.md` | SUPPORTED |
+| HTTP layer (`httpapi`, `httpapi/v1`) | Middleware chain, route guards, DTOs, error mapping, SPA and health, server timeouts | Role matrix, session presence, CSRF, body size | None | FR-1, FR-2.8, NFR-4.1, NFR-4.2 | SUPPORTED |
+| `auth` | Login, sessions, passwords, TOTP, recovery codes, WebAuthn, bootstrap admin | Password length, login rate limit, MFA challenge expiry | sessions, login attempts, MFA secrets and credentials, password hash | FR-2, FR-3 | SUPPORTED |
+| `registration` | Rising-Gods client and cache; registration requests, codes, claims; visitor search counter | Alliance level-80 filter, request deduplication, code expiry, visitor search limit | registration requests, codes, external profiles | FR-4, FR-7 | SUPPORTED (visitor limit built in #79) |
+| `player` | Players, roles, public player view | Public field subset | players | FR-1.3, FR-1.9, FR-5.1–5.2 | SUPPORTED |
+| `character` | Characters, name history, merge aliases, transfer | Rising-Gods provenance uniqueness, merge conflicts | characters, name history, aliases | FR-6 | SUPPORTED |
+| `accountmerge` | Player merge; player anonymisation | Same-item lock conflict, credential retention; data deleted versus kept | (coordinator) | FR-5.3–5.7, FR-30.2–30.5 | SUPPORTED |
+| `roster` | Guild ranks and raid groups | Configurable rows only | guild ranks, raid groups | FR-8.1 | SUPPORTED |
+| `lootcatalog` | Embedded catalog, startup mirror, boss order | Mode normalisation, catalog pair validity, full boss order | catalog mirror, initialisation reports, boss order | FR-8.2–8.3, FR-25 | SUPPORTED |
+| `raidseries` | Series configuration, recurrence calendar, planning | Local-week anchoring, DST errors, 520-week guard | raid series | FR-9 | SUPPORTED |
+| `raid` | Raids, schedule, cancel, current raid | Name from template, status transitions for cancel | raids | FR-10.1–10.5, FR-11.1 | SUPPORTED |
+| `raidsignup` | Signup availability, choices, acceptance, absences | Deadline, ownership, one accepted character | signups, absences | FR-12 | SUPPORTED |
+| `attendance` | Roster rows with per-raid snapshots | Snapshot completeness | raid attendance | FR-13.2–13.4 | SUPPORTED |
+| `replacement` | Replacement candidates for a roster seat, replacement requests, seat transfer | Per-raid permission, 15-minute answer window, candidate checks at every write, one open request per seat | replacement requests | FR-13.15–13.21 | SUPPORTED |
+| `raidcorrection` | Roster and loot writes, corrections, withdrawal, quick-add, manual unclaimed loot with its kill | Raid-state rules, archived reason, EP eligibility delta, retry receipts | quick-add receipts (coordinator otherwise) | FR-13, FR-14.8–14.10, FR-16.5–16.6, FR-29.5 | SUPPORTED |
+| `loot` | Loot awards, methods, enhanced cost, lock auto-award, token derivation | Roster recipient, request-ID idempotency, cost formula | loot awards | FR-14, FR-18 | SUPPORTED |
+| `unclaimedloot` | Items that went to nobody | No player effect | unclaimed loot | FR-15 | SUPPORTED |
+| `enhancepoints` | EP pools, EP ledger, balances per pool, item locks | 150-EP lock threshold per pool, competing locks, ownership, unique pool names | EP pools, EP transactions, item locks | FR-16, FR-17 | SUPPORTED |
+| `raidcompletion` | Archive: EP award, lock expiry, successor, plan-ahead top-up, preview | Idempotent finalisation, exclusions, successor conflicts | (coordinator) | FR-10.6–10.15 | SUPPORTED |
+| `addonsync` | RS1/RS2 parsing, roster, loot and game-calendar import previews and applies, invite export with website answers | Raid-scoped request IDs, importable states, only freshly proposed calendar actions | (coordinator) | FR-20 | SUPPORTED |
+| `addons` | Embedded addon bundles and download zips | Bundle completeness | embedded files | FR-21 | SUPPORTED |
+| `wishlist` | Wishlist items, raid interests, WL2 export | Owner-only writes | wishlist items | FR-19, FR-20.13 | SUPPORTED |
+| `shadowmourne` | Questline list and raid task choices | Eligible classes, stage choice rules | entries, raid tasks | FR-22 | SUPPORTED |
+| `recruitment` | Recruitment template per series or raid | Length, shape, slot values | recruitment templates | FR-23 | SUPPORTED |
+| `poll` | Polls and votes, poll edits (`PUT /api/v1/polls/{id}`) | Option validity, closed polls, no removal of voted options | polls, options, votes | FR-24 | SUPPORTED |
+| `push` | Push subscriptions, RFC 8291/8292, delivery after commit | Endpoint allowlist, MEMBER recipients, neutral payload, 404/410 clean-up | push subscriptions | FR-32 | SUPPORTED |
+| `audit` | Audit writer and Admin reader | Append-only, no secrets in snapshots | audit log | FR-26 | SUPPORTED |
+| Statistics (`GET /api/v1/statistics`, `internal/statistics`) | Public aggregates computed on the server | Public field subset (FR-27.2) | none (derived, read-only) | FR-27 | SUPPORTED |
+| `bosskill` | Kill list per raid, difficulty per boss | One kill per boss, catalog difficulties, loot blocks removal | raid boss kills | FR-29 | SUPPORTED (manual and addon loot integration built in #95 / #96) |
+| Privacy page | Static page with contact from configuration | None | none | FR-30.1 | SUPPORTED |
+| Infrastructure (`config`, `db`, `migrations`, `validation`, `webui`) | Environment config, DB open, schema, enums, embedded SPA | Production config rules, foreign keys, SPA present in production | schema | NFR-1 | SUPPORTED |
+| Rising-Gods Worker (`workers/`) | Authenticated fixed-origin GET proxy to `db.rising-gods.de` | Fixed origin and shared token (SC-029) | none | FR-7, ADR 048, ADR 053 | SUPPORTED |
+
+### Main data flows
+
+1. **Read a page.** Browser → reverse proxy → middleware chain (request ID → security headers →
+   logging → CSRF → session) → route guard → handler → domain repository → SQLite → JSON
+   envelope → browser renders it as text.
+2. **Change data.** Same path; the client first gets a CSRF token (`GET /api/v1/auth/csrf`) and
+   sends it as `X-CSRF-Token` (SC-019). The handler passes the actor from the context to a domain service
+   or coordinator, which opens one transaction for the record, its ledger consequences, and its
+   audit entry.
+3. **Archive a raid.** Staff → `raidcompletion` → in one transaction: lifecycle, EP rows (the raid's award, in its pool),
+   lock expiry, successor link or creation, plan-ahead top-up, audit (FR-10.8).
+4. **Register a player.** Visitor → Rising-Gods search (cache, else Rising-Gods directly or via the
+   Worker) → registration request → Admin creates a code → the code is delivered in game by a
+   person → visitor redeems it → account, character link, and session (FR-4).
+5. **Addon exchange.** Website → invite text → person pastes it into RaidLedger. RaidLedger →
+   roster or loot text → person pastes it into the website → preview (no writes) → apply through
+   the ordinary roster and loot paths (FR-20). Game calendar: RaidLedger exports the answers as
+   `RS2;CAL`; `POST /api/v1/raids/{id}/addon-calendar-import/preview` and `.../addon-calendar-import`
+   apply them through `raidsignup`, never to the roster (FR-20.18, ADR 134). Wishlist: website → WL2 text → RaidWishlist.
+
+6. **Find a replacement.** Staff → read-only candidate search for one seat → request to one
+   candidate (push after the answer) → the candidate accepts in the inbox → `replacement` checks
+   the candidate again and moves the seat through `raidcorrection`, all in one transaction. After
+   15 minutes without an answer staff ask somebody else or end the request (FR-13.15–13.21).
+
+### Trust boundaries
+
+- **TB-1 Internet → reverse proxy.** TLS termination; the only network entry point.
+- **TB-2 Reverse proxy → application.** Loopback only (SC-025); which forwarded headers are
+  trusted: SC-006, SC-007.
+- **TB-3 Browser → API.** Everything from the browser is untrusted: identity comes only from the
+  session cookie, permissions only from the server (FR-1.1).
+- **TB-4 Application → Rising-Gods / Worker.** Responses are untrusted input; a chosen profile is
+  reloaded before it is stored (FR-7.4).
+- **TB-5 Addon text → application.** Pasted RS1/RS2 text is untrusted, is previewed without
+  writes, and is applied only through the ordinary validated paths (FR-20.3, FR-20.6).
+- **TB-6 Application → SQLite file and snapshots.** Local file permissions of the service account;
+  snapshots leave the host encrypted, once a day, to a Hetzner Storage Box over SFTP (NFR-2.3, SC-034).
+- **TB-7 Build and deploy.** Code from `main` is built by an unprivileged build account; a fixed
+  root-owned publisher installs it (ADR 071, ADR 072). The design depends on a protected `main`
+  (SC-039) and on committed, reviewed deploy scripts in `deploy/bin/` (SC-037); both hold since
+  2026-10-24 (T-012, T-013).
+- **TB-8 Application → push services.** The server posts encrypted messages to the browser
+  vendors' push services named in SC-053 only; their answers are read for the status code
+  alone. Browser-supplied subscriptions are untrusted until validated (SC-053).
+
+Controls at each boundary are defined in `SECURITY.md`; the threats that cross each boundary are
+in `THREAT_MODEL.md` ("Trust boundaries to threats").
+
+```mermaid
+flowchart LR
+  subgraph Internet
+    B[Browser SPA]
+    P[Player with WoW client<br/>RaidLedger / RaidWishlist]
+  end
+  subgraph Host["Production host"]
+    N[nginx TLS reverse proxy]
+    subgraph App["Go process (loopback only)"]
+      MW[Middleware: request ID, headers,<br/>logging, CSRF, session]
+      API[httpapi v1 handlers<br/>route guards]
+      D[Domain services and coordinators]
+      R[Repositories]
+      C[(Rising-Gods cache<br/>in memory)]
+    end
+    DB[(SQLite file, WAL)]
+    S[(Verified snapshots)]
+  end
+  W[Cloudflare Worker]
+  RG[Rising-Gods profiler]
+  OFF[(Hetzner Storage Box<br/>encrypted daily copies)]
+
+  B -->|"TB-1 HTTPS"| N
+  N -->|"TB-2 HTTP loopback"| MW
+  MW --> API
+  API --> D
+  D --> R
+  R --> DB
+  D --> C
+  D -->|"TB-4 HTTPS GET via Worker"| W
+  W --> RG
+  D -.->|"TB-4 direct (default)"| RG
+  P -.->|"TB-5 copy and paste text"| B
+  DB --> S
+  S -.->|"TB-6 daily, encrypted"| OFF
+```
+
+```mermaid
+sequenceDiagram
+  participant S as Staff browser
+  participant H as httpapi
+  participant RC as raidcompletion
+  participant DB as SQLite (one transaction)
+  S->>H: POST /api/v1/raids/{id}/archive (cookie, X-CSRF-Token)
+  H->>H: session → actor, RequireRole(RAIDASSISTENT)
+  H->>RC: Archive(raid, actor, without_points)
+  RC->>DB: BEGIN
+  RC->>DB: read raid state, roster, loot, locks
+  RC->>DB: set COMPLETED + archived_at
+  RC->>DB: insert EP rows (award and pool of the raid)
+  RC->>DB: expire unused locks
+  RC->>DB: link or create successor, top up plan window
+  RC->>DB: insert audit entries
+  RC->>DB: COMMIT
+  RC-->>H: archived raid + successor
+  H-->>S: {"data": …}
+```
+
+## Dependency Rules
+
+- **DR-1** Imports point inward only: `cmd/*` → `internal/httpapi` → `internal/<domain>` →
+  infrastructure (`db`, `migrations`, `validation`, `config`). No domain package imports
+  `httpapi`. Production code follows this today; test files may import `httpapi`.
+- **DR-2** Go forbids import cycles; coordinators (`raidcorrection`, `raidcompletion`,
+  `raidsignup`, `accountmerge`, `addonsync`) may import the domains they orchestrate, and
+  orchestrated domains never import their coordinator.
+- **DR-3** Each table has exactly one owning domain package (the "Data owned" column). Only the
+  owner's repository writes it; other components call the owner's repository or service.
+- **DR-4** SQL and Bun query builders appear only in `repo.go` files. Models may carry Bun struct
+  tags. There are no exceptions (Owner 2026-10-22, AQ-1). `TestReqArch010_AC01` scans for query calls
+  outside `repo.go` in `character`, `lootcatalog`, `recruitment`, and `unclaimedloot`.
+- **DR-5** A write that touches more than one row or table, including its audit entry and ledger
+  rows, runs in one transaction passed down with `WithTx`.
+- **DR-6** Business rules live in domain services, never in handlers, middleware, or the web
+  client. Handlers do not compute ledger values or derive statuses.
+- **DR-7** Configuration is read only in `internal/config` and passed to components.
+- **DR-8** Vendor-specific code stays at the edge: Rising-Gods HTTP in `registration`, WebAuthn in
+  `auth`, Web Push in `push`, addon formats in `addonsync` and `wishlist`, the Cloudflare Worker in `workers/`.
+- **DR-9** The application runs as exactly one process. In-memory state (Rising-Gods cache, any
+  future rate limiter) is allowed only under this rule.
+- **DR-10** The web client talks to the server only through `web/src/api.ts` and only to
+  same-origin `/api/v1`.
+- **DR-11** A new Go or npm dependency needs owner approval. `go.mod` stays tidy
+  (`go mod tidy`), so direct dependencies are not marked `// indirect`; CI runs
+  `go mod tidy` and fails on any diff (Owner 2026-10-22, AQ-8; CI check built with REQ-ARCH-012).
+- **DR-12** Code that nothing imports or calls is deleted, not kept switched off; Git history keeps
+  it (Owner 2026-10-22, AQ-4 and AQ-8).
+- **DR-13** The embedded web build (`index.html`) is checked at startup like the catalog and addon
+  bundles; the production rule is NFR-1.1. Development without a web build keeps working
+  (Owner 2026-10-22, AQ-3).
+
+## Open Questions
+
+None open. The owner resolved AQ-1 to AQ-8 on 2026-10-22; the answers are in the rules marked
+"Owner 2026-10-22". IDs are not reused.
+
+- **AQ-1** SQL moves into `repo.go`; DR-4 has no exceptions.
+- **AQ-2** Public `GET /api/v1/statistics` with server-side aggregates.
+- **AQ-3** HTTP timeouts and graceful shutdown; no production start without the web build (DR-13).
+- **AQ-4** Delete the unused Rising-Gods cache warmer (DR-12).
+- **AQ-5** New `bosskill` package, written through `raidcorrection`.
+- **AQ-6** Anonymise in `accountmerge`; privacy contact from configuration.
+- **AQ-7** Visitor search counter in memory.
+- **AQ-8** `go mod tidy`, delete `internal/logger` (DR-11, DR-12).
+
+Addon loot imports (#96) reserve the SQLite writer before a fresh preview/kill read. The addon coordinator binds every repository and both loot services to the same transaction, so selected awards, unclaimed entries, kills, lock changes, EP and audit writes commit together or roll back together.
+
+### EP pools and award per series (ADR 113)
+- The `enhancepoints` package owns `ep_pools` (ID, unique name). `enhance_point_transactions.pool_id` and `item_locks.pool_id` name the pool of every row; balances are summed per pool (`Repo.Balance(player, pool)`). Migration 089 creates pool 1 "ICC" and gives it every earlier row.
+- `raid_series.ep_pool_id` / `ep_award` (owned by `raidseries`) and `raids.ep_pool_id` / `ep_award` (owned by `raid`) default to pool 1 and 10; NULL means no pool. Ordinary `Create`/`Update` calls exclude these columns, so only `raidseries.Repo.SetEP` and `raid.Repo.SetEP`/`CopySeriesEP` write them. A raid copies them wherever it is created from a series (create, plan ahead, successor) and when `PATCH /api/v1/raids/{id}` sets a series. Saving a series runs through `raid.Service.ConfigureSeries`, which calls `raidseries.ConfigureIn` and, when pool or award changed, copies them to the series' planned or open, unarchived raids without EP rows or locks in the same transaction (audit action `series_ep`); the series answer lists the raids that kept their values as `ep_unchanged_raids` (ADR 125); `enhancepoints.Repo.RaidHasEP` makes that PATCH answer `409 raid_ep_locked` when it would change the pool of a raid with EP rows or locks.
+- `raidcompletion` awards `raids.ep_award` in the raid's pool; `raidcorrection` uses the same award for eligibility changes; `loot.ReconcileEnhanced` and lock creation read `enhancepoints.Repo.RaidEP` and answer `409 raid_has_no_ep_pool` without a pool.
+- Endpoints: `GET /api/v1/ep-pools` (public, `{id, name}` only), `POST /api/v1/ep-pools` and `PATCH /api/v1/ep-pools/{id}` (ADMIN, audited as `ep_pool`). `GET /api/v1/points`, `GET /api/v1/players/{id}/points`, and the WL2 export take an optional `pool_id` query; without it the first pool is used. The series API carries `ep_pool_id` (0 = no pool) and `ep_award`.
+
+### Own specs, weekly reload, multi-spec signups, raid leaders (ADR 109)
+- `raid_signups.specs` holds the signed-up specs as a JSON array; empty means a legacy single-spec signup (`spec`). `POST /api/v1/raids/{id}/signups/{signupID}/accept` takes an optional `spec`.
+- `characters.profile_reloaded_at` gates the owner's weekly `POST /api/v1/characters/{id}/reload-profile` (MEMBER, owner or Admin); `characters.specs_chosen_at` marks specs set through `PUT /api/v1/characters/{id}/specs` (MEMBER, owner only), which reloads then keep.
+- The `raid` package owns `raid_leaders` (leaders after `raids.raid_leader_id`, which stays the first). `GET /api/v1/raids/{id}/leaders` (public, ADR 110) and `PUT` (RAIDASSISTENT and higher, body `player_ids` and `reason`, required for archived raids) read and replace the list; it grants no permissions.
+- The `raidseries` package owns `raid_series_leaders` (leaders after `raid_series.raid_leader_id`, ADR 112). The series API carries the whole list as `leader_ids`; `raid.Repo.CopySeriesLeaders` copies it into `raid_leaders` wherever a raid is created from a series (create, plan ahead, successor).
+- The gear score counts only the worn item of each slot (first field of the profile's `inventory` entry), never the transmog appearance listed beside it.
+
+### Raid-News (#202)
+- `raid_news` stores publication status and text; `raid_news_acknowledgements` stores per-player confirmation.
+- v1 endpoints read published posts and require raid-assistant role for management; signed-in actors acknowledge published important posts.
+- Dashboard loads news independently of raid data.
+
+### Raid staff permissions (ADR 122, 124, 130)
+- The `raidpermission` package owns `raid_permission_policies` (account ceiling and scope), `raid_substitutes` (one-occurrence delegation) and `series_permission_rules` (per-series allow and deny masks). All three store a bit mask of individual actions (`raidpermission.Actions`); migration 093 widened the columns and expanded the former four groups.
+- `RequireRole(RAIDASSISTENT)` calls `checkRaidAction` for non-Admins: the registered route pattern selects one action from `raidOperations`, and `Repo.Effective` resolves account policy, scope, series rule and substitution for the raid. Unmapped staff routes are denied.
+- Admin endpoints: `GET /api/v1/raid-permissions`, `GET`/`PUT /api/v1/players/{id}/raid-permissions`, `GET /api/v1/players/{id}/raid-permissions/overview`, `GET /api/v1/raid-series/{id}/permissions`, `PUT /api/v1/raid-series/{id}/permissions/{playerID}`; raid staff read `GET /api/v1/raids/{id}/permissions`, assigned leaders write `PUT /api/v1/raids/{id}/substitutes/{playerID}`.
+
+### Replacement search and requests (ADR 128, 129, 131)
+- The `replacement` package owns `replacement_requests` (migration 094; a partial unique index allows one open request per seat). `SearchCandidates` reads; `Create`, `Respond`, `Decide`, and `AssignManual` each run in one transaction and change the roster only through `raidcorrection`.
+- Staff endpoints under `/api/v1/raids/{id}/attendance`, all with the action `AddAttendance`: `GET /replacement-candidates` (`target_attendance_id`, `role`, optional `class`, `spec`, `min_gear_score`, `q` for the directory), `GET`/`POST /replacement-requests`, `POST /replacement-requests/{requestID}/decision` (`CANCEL` or `NEXT`), `POST /replacement-manual`.
+- Player endpoints: `GET /api/v1/replacement-requests/mine` and `POST /api/v1/replacement-requests/{requestID}/respond` (`ACCEPT` or `DECLINE`), bound to the invited player.
+- Expiry is evaluated on each request (no background job); reads show it without storing it. The web client polls only in a visible tab.

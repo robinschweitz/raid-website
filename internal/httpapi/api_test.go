@@ -3,16 +3,25 @@ package httpapi_test
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha1"
+	"encoding/base32"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/uptrace/bun"
+	"golang.org/x/crypto/bcrypt"
 
 	"raid-website/internal/audit"
 	"raid-website/internal/auth"
@@ -35,32 +44,100 @@ func setupServer(t *testing.T) (*httptest.Server, *bun.DB) {
 func setupServerWithOptions(t *testing.T, opts httpapi.Options) (*httptest.Server, *bun.DB) {
 	t.Helper()
 	ctx := context.Background()
-	dsn := "file:" + filepath.Join(t.TempDir(), "api.db") + "?_pragma=foreign_keys(1)"
-	bdb, err := db.Open(ctx, dsn)
+	path := filepath.Join(t.TempDir(), "api.db")
+	copyMigratedDatabase(t, path)
+	bdb, err := db.Open(ctx, "file:"+path+"?_pragma=foreign_keys(1)")
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
 	t.Cleanup(func() { _ = bdb.Close() })
-	m, err := migrations.NewMigrator(bdb.DB)
-	if err != nil {
-		t.Fatalf("migrator: %v", err)
-	}
-	if _, err := m.Migrate(ctx); err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
 	handler, err := httpapi.New(bdb.DB, opts)
 	if err != nil {
 		t.Fatalf("create handler: %v", err)
 	}
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
+	testServerDBs.Store(srv.URL, bdb.DB)
+	t.Cleanup(func() { testServerDBs.Delete(srv.URL) })
 	return srv, bdb.DB
+}
+
+// testServerDBs maps a test server URL to its database, so login can act like
+// a fresh authenticator for every seeded Admin login.
+var testServerDBs sync.Map
+
+// forgetUsedTOTPSteps clears the last accepted TOTP step, so a test may log the
+// same Admin in several times within one 30-second step. The replay rule
+// itself (SC-012) is covered by the auth package tests.
+func forgetUsedTOTPSteps(t *testing.T, srv *httptest.Server) {
+	t.Helper()
+	stored, ok := testServerDBs.Load(srv.URL)
+	if !ok {
+		t.Fatalf("no test database registered for %s", srv.URL)
+	}
+	if _, err := stored.(*bun.DB).ExecContext(context.Background(), "UPDATE player_mfa_settings SET totp_last_step = NULL"); err != nil {
+		t.Fatalf("forget used TOTP steps: %v", err)
+	}
+}
+
+// migratedTemplate is a database file with every migration applied, built once per
+// test binary. Each test gets its own copy, which is much faster than migrating
+// a fresh database for every test.
+var migratedTemplate struct {
+	once sync.Once
+	data []byte
+	err  error
+}
+
+func copyMigratedDatabase(t *testing.T, dst string) {
+	t.Helper()
+	migratedTemplate.once.Do(func() {
+		dir, err := os.MkdirTemp("", "httpapi-template-")
+		if err != nil {
+			migratedTemplate.err = err
+			return
+		}
+		defer os.RemoveAll(dir)
+		path := filepath.Join(dir, "template.db")
+		ctx := context.Background()
+		bdb, err := db.Open(ctx, "file:"+path+"?_pragma=foreign_keys(1)")
+		if err != nil {
+			migratedTemplate.err = fmt.Errorf("open template: %w", err)
+			return
+		}
+		m, err := migrations.NewMigrator(bdb.DB)
+		if err == nil {
+			_, err = m.Migrate(ctx)
+		}
+		if closeErr := bdb.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			migratedTemplate.err = fmt.Errorf("migrate template: %w", err)
+			return
+		}
+		migratedTemplate.data, migratedTemplate.err = os.ReadFile(path)
+	})
+	if migratedTemplate.err != nil {
+		t.Fatalf("migrated template: %v", migratedTemplate.err)
+	}
+	if err := os.WriteFile(dst, migratedTemplate.data, 0o600); err != nil {
+		t.Fatalf("copy template: %v", err)
+	}
 }
 
 type fakeRegistrationFeed struct {
 	characters map[string]registration.ExternalCharacter
 	searchErr  error
 	loadErr    error
+	resyncs    *int32
+}
+
+func (f fakeRegistrationFeed) RequestResync(ctx context.Context, profileID string) error {
+	if f.resyncs != nil {
+		atomic.AddInt32(f.resyncs, 1)
+	}
+	return nil
 }
 
 func (f fakeRegistrationFeed) SearchCharacters(ctx context.Context, query string) ([]registration.ExternalCharacter, error) {
@@ -89,7 +166,8 @@ func (f fakeRegistrationFeed) LoadCharacter(ctx context.Context, profileID strin
 
 func seedAccount(t *testing.T, bdb *bun.DB, username, password string, role validation.Role) int64 {
 	t.Helper()
-	hash, err := auth.HashPassword(password)
+	// Minimum bcrypt cost keeps test logins fast; production hashing is tested in internal/auth.
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.MinCost)
 	if err != nil {
 		t.Fatalf("hash password: %v", err)
 	}
@@ -98,7 +176,7 @@ func seedAccount(t *testing.T, bdb *bun.DB, username, password string, role vali
 	p := &player.Player{
 		Name:         username,
 		Username:     &uname,
-		PasswordHash: hash,
+		PasswordHash: string(hash),
 		Role:         role,
 		Active:       true,
 		CreatedAt:    now,
@@ -107,24 +185,64 @@ func seedAccount(t *testing.T, bdb *bun.DB, username, password string, role vali
 	if err := player.NewRepo(bdb).Create(context.Background(), p); err != nil {
 		t.Fatalf("seed account %s: %v", username, err)
 	}
+	if role == validation.RoleAdmin {
+		enableTestTOTP(t, bdb, p.ID)
+	}
 	return p.ID
+}
+
+// testTOTPSecret is the authenticator secret of every seeded ADMIN: Admin-only
+// routes require a second factor (SC-040), so test Admins log in with a TOTP code.
+const testTOTPSecret = "JBSWY3DPEHPK3PXP"
+
+func enableTestTOTP(t *testing.T, bdb *bun.DB, playerID int64) {
+	t.Helper()
+	now := time.Now().UTC()
+	if err := auth.NewRepo(bdb).UpsertMFASettings(context.Background(), &auth.MFASettings{PlayerID: playerID, TOTPSecret: testTOTPSecret, TOTPEnabledAt: &now, CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatalf("enable test TOTP: %v", err)
+	}
+}
+
+// testTOTPCode computes the current RFC 6238 code for secret, as an authenticator app does.
+func testTOTPCode(t *testing.T, secret string) string {
+	t.Helper()
+	key, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(secret)
+	if err != nil {
+		t.Fatalf("decode TOTP secret: %v", err)
+	}
+	var msg [8]byte
+	binary.BigEndian.PutUint64(msg[:], uint64(time.Now().Unix()/30))
+	mac := hmac.New(sha1.New, key)
+	mac.Write(msg[:])
+	sum := mac.Sum(nil)
+	offset := sum[len(sum)-1] & 0x0f
+	bin := (uint32(sum[offset])&0x7f)<<24 | uint32(sum[offset+1])<<16 | uint32(sum[offset+2])<<8 | uint32(sum[offset+3])
+	return fmt.Sprintf("%06d", bin%1000000)
 }
 
 func login(t *testing.T, client *http.Client, srv *httptest.Server, username, password string) string {
 	t.Helper()
-	body, _ := json.Marshal(map[string]any{"username": username, "password": password})
-	req, err := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/auth/login", bytes.NewReader(body))
-	if err != nil {
-		t.Fatalf("new login request: %v", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatalf("login: %v", err)
-	}
+	resp := postJSON(t, client, srv.URL+"/api/v1/auth/login", map[string]any{"username": username, "password": password})
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("login %s: status %d", username, resp.StatusCode)
+	}
+	var started struct {
+		Data struct {
+			MFARequired bool   `json:"mfa_required"`
+			Challenge   string `json:"challenge"`
+		} `json:"data"`
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	_ = json.Unmarshal(raw, &started)
+	if started.Data.MFARequired {
+		forgetUsedTOTPSteps(t, srv)
+		verified := postJSON(t, client, srv.URL+"/api/v1/auth/mfa/verify", map[string]any{"challenge": started.Data.Challenge, "code": testTOTPCode(t, testTOTPSecret)})
+		defer verified.Body.Close()
+		if verified.StatusCode != http.StatusOK {
+			t.Fatalf("login %s: MFA status %d", username, verified.StatusCode)
+		}
+		resp = verified
 	}
 	for _, c := range resp.Cookies() {
 		if c.Name == auth.CookieName {
@@ -133,6 +251,34 @@ func login(t *testing.T, client *http.Client, srv *httptest.Server, username, pa
 	}
 	t.Fatalf("login %s: no session cookie", username)
 	return ""
+}
+
+// testCSRFToken is the fixed double-submit token that test requests send.
+const testCSRFToken = "test-csrf-token"
+
+// addCSRF adds the CSRF cookie and header that every state-changing request needs (SC-019).
+func addCSRF(req *http.Request) {
+	if req.Method == http.MethodGet || req.Method == http.MethodHead || req.Method == http.MethodOptions {
+		return
+	}
+	req.Header.Set("X-CSRF-Token", testCSRFToken)
+	req.AddCookie(&http.Cookie{Name: "raid_csrf", Value: testCSRFToken})
+}
+
+func postJSON(t *testing.T, client *http.Client, url string, payload any) *http.Response {
+	t.Helper()
+	body, _ := json.Marshal(payload)
+	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	addCSRF(req)
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("POST %s: %v", url, err)
+	}
+	return resp
 }
 
 func do(t *testing.T, client *http.Client, method, url, token string, body any) (int, []byte) {
@@ -157,6 +303,7 @@ func do(t *testing.T, client *http.Client, method, url, token string, body any) 
 	if token != "" {
 		req.Header.Set("Cookie", auth.CookieName+"="+token)
 	}
+	addCSRF(req)
 	resp, err := client.Do(req)
 	if err != nil {
 		t.Fatalf("%s %s: %v", method, url, err)
@@ -211,7 +358,7 @@ func TestRaidLifecycleAndPoints(t *testing.T) {
 
 	tokenBoss, tokenItem, ordinaryBoss, ordinaryItem := bundledICCDrops(t, bdb)
 	instance, size := "631", 25
-	series := &raidseries.Series{Name: "ICC", CatalogInstanceID: &instance, RaidSize: &size, RaidLeaderID: leader, Weekdays: []int{int(now.Weekday())}, IntervalWeeks: 1, StartTime: "20:00", Timezone: "UTC"}
+	series := &raidseries.Series{Name: "ICC", CatalogInstanceID: &instance, RaidSize: &size, RaidLeaderID: leader, Weekdays: []int{int(now.Weekday())}, IntervalWeeks: 1, StartTime: "20:00", Timezone: "Europe/Berlin"}
 	if err := raidseries.NewService(raidseries.NewRepo(bdb)).Save(ctx, series); err != nil {
 		t.Fatalf("create series: %v", err)
 	}
@@ -246,6 +393,7 @@ func TestRaidLifecycleAndPoints(t *testing.T) {
 	}
 
 	status, body = do(t, client, http.MethodPost, fmt.Sprintf("%s/api/v1/raids/%d/loot", srv.URL, raidID), token, map[string]any{
+		"difficulty":              "NORMAL",
 		"catalog_boss_id":         ordinaryBoss,
 		"item_id":                 ordinaryItem,
 		"awarded_to_player_id":    rewarded,
@@ -258,6 +406,7 @@ func TestRaidLifecycleAndPoints(t *testing.T) {
 
 	// Process all loot before final archiving. An off-spec token does not change EP eligibility.
 	status, body = do(t, client, http.MethodPost, fmt.Sprintf("%s/api/v1/raids/%d/loot", srv.URL, raidID), token, map[string]any{
+		"difficulty":              "NORMAL",
 		"catalog_boss_id":         tokenBoss,
 		"item_id":                 tokenItem,
 		"awarded_to_player_id":    plain,
@@ -267,7 +416,7 @@ func TestRaidLifecycleAndPoints(t *testing.T) {
 	if status != http.StatusCreated || !bytes.Contains(body, []byte(`"token_award":true`)) {
 		t.Fatalf("create token loot: status %d body %s", status, body)
 	}
-	balanceBefore, err := enhancepoints.NewRepo(bdb).Balance(ctx, plain)
+	balanceBefore, err := enhancepoints.NewRepo(bdb).Balance(ctx, plain, 1)
 	if err != nil || balanceBefore != 0 {
 		t.Fatalf("EP must wait for archive: balance %d error %v", balanceBefore, err)
 	}
@@ -337,7 +486,7 @@ func TestRaidLifecycleAndPoints(t *testing.T) {
 	if status != http.StatusNotFound {
 		t.Fatalf("removed roll endpoint: want 404 got %d %s", status, body)
 	}
-	balanceAfter, err := enhancepoints.NewRepo(bdb).Balance(ctx, plain)
+	balanceAfter, err := enhancepoints.NewRepo(bdb).Balance(ctx, plain, 1)
 	if err != nil || balanceAfter != 10 {
 		t.Fatalf("removed roll changed balance: %d %v", balanceAfter, err)
 	}
@@ -432,7 +581,7 @@ func TestPointsAndLocksSelfServiceOwnership(t *testing.T) {
 			t.Fatalf("guest own %s: want 403, got %d %s", action, status, body)
 		}
 	}
-	balance, err := points.Balance(ctx, ownerID)
+	balance, err := points.Balance(ctx, ownerID, 1)
 	if err != nil || balance != 150 {
 		t.Fatalf("denied calls changed balance: %d, err %v", balance, err)
 	}
@@ -455,7 +604,7 @@ func TestPointsAndLocksSelfServiceOwnership(t *testing.T) {
 			t.Fatalf("invalid created lock: %+v", out.Data)
 		}
 	}
-	balance, err = points.Balance(ctx, ownerID)
+	balance, err = points.Balance(ctx, ownerID, 1)
 	if err != nil || balance != 150 {
 		t.Fatalf("locks must not debit: %d, err %v", balance, err)
 	}
@@ -678,6 +827,7 @@ func TestListEndpointsReturnEmptyArrays(t *testing.T) {
 		fmt.Sprintf("/api/v1/players/%d/loot", adminID),
 		fmt.Sprintf("/api/v1/raids/%d/attendance", raidID),
 		fmt.Sprintf("/api/v1/raids/%d/loot", raidID),
+		fmt.Sprintf("/api/v1/raids/%d/kills", raidID),
 	} {
 		assertEmptyArray(path)
 	}

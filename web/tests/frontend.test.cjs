@@ -139,7 +139,7 @@ function text(tree) {
 }
 const button = (view, label) => nodes(view.tree, (n) => n.type === 'button' && text(n) === label)[0]
 const form = (view, index = 0) => nodes(view.tree, (n) => n.type === 'form')[index]
-const input = (view, placeholder) => nodes(view.tree, (n) => n.type === 'input' && n.props.placeholder === placeholder)[0]
+const input = (view, placeholder) => nodes(view.tree, (n) => n.type === 'input' && (n.props.placeholder === placeholder || n.props['aria-label'] === placeholder))[0]
 const labelled = (view, label) => nodes(view.tree, (n) => n.type === 'input' && n.props['aria-label'] === label)[0]
 const select = (view, label) => nodes(view.tree, (n) => (n.type === 'select' || n.type === 'input') && n.props['aria-label'] === label)[0]
 const suggestions = (view, label) => nodes(view.tree, (n) => n.type === 'datalist' && n.props.id === select(view, label)?.props.list)[0]
@@ -207,7 +207,7 @@ test('every WotLK class has a distinct class icon and unknown classes fall back'
     const tree = ClassEmblem({ characterClass })
     assert.equal(tree.type, 'img')
     assert.equal(tree.props['aria-hidden'], 'true')
-    assert.match(tree.props.src, /^https:\/\/wow\.zamimg\.com\/images\/wow\/icons\/large\/classicon_[a-z]+\.jpg$/)
+    assert.match(tree.props.src, /^\/class-icons\/classicon_[a-z]+\.jpg$/)
     return tree.props.src
   })
   assert.equal(new Set(graphics).size, 10)
@@ -227,17 +227,24 @@ test('raid signups submit several own characters and guard duplicate submissions
   const { RaidSignups } = s.load('components/RaidSignups.tsx')
   const view = s.mount(RaidSignups, { raid: { ...raid(8), scheduled_start: '2099-01-01T20:00:00Z' }, attendance: [], players: [], onRosterChange: async () => {} })
   resolveIf(s, '/api/v1/raids/8/signups', { is_enabled: true, is_open: true, entries: [], class_specs: { Magier: ['Arkan', 'Feuer', 'Frost'] } })
-  resolveIf(s, '/api/v1/players/1/characters', [1, 2].map((id) => ({ id, player_id: 1, name: `Magier ${id}`, class: 'Magier', main_spec: 'Feuer' })))
+  resolveIf(s, '/api/v1/players/1/characters', [
+    { id: 1, player_id: 1, name: 'Magier 1', class: 'Magier', main_spec: 'Feuer', second_spec: '' },
+    { id: 2, player_id: 1, name: 'Magier 2', class: 'Magier', main_spec: 'Feuer', second_spec: 'Arkan' },
+  ])
   await flush(view)
-  for (const node of nodes(view.tree, (n) => n.type === 'input' && n.props.type === 'checkbox')) node.props.onChange({ target: { checked: true } })
+  const checkboxes = () => nodes(view.tree, (n) => n.type === 'input' && n.props.type === 'checkbox')
+  // Per character: its own checkbox, then one per offered spec (main and second only, ADR 109).
+  assert.equal(checkboxes().length, 5)
+  checkboxes()[0].props.onChange({ target: { checked: true } })
   view.render()
-  const selects = nodes(view.tree, (n) => n.type === 'select')
-  selects[1].props.onChange(change('Arkan'))
+  checkboxes()[2].props.onChange({ target: { checked: true } })
+  view.render()
+  checkboxes()[4].props.onChange({ target: { checked: true } })
   view.render()
   form(view).props.onSubmit(event)
   form(view).props.onSubmit(event)
   assert.equal(writes(s).length, 1)
-  assert.deepEqual(writes(s)[0].body, { choices: [{ character_id: 1, spec: 'Feuer' }, { character_id: 2, spec: 'Arkan' }] })
+  assert.deepEqual(writes(s)[0].body, { choices: [{ character_id: 1, specs: ['Feuer'] }, { character_id: 2, specs: ['Feuer', 'Arkan'] }] })
   assert.equal(button(view, 'Anmeldungen öffnen'), undefined)
   view.unmount()
 })
@@ -311,7 +318,7 @@ test('staff can switch the roster slot to an alternative and the unchanged chara
   view.render()
   assert.match(text(view.tree), /ersetzen\?/)
   button(view, 'Charakterwechsel bestätigen').props.onClick()
-  assert.deepEqual(writes(s)[0].body, { replace_attendance_id: 44, expected_character_id: 11 })
+  assert.deepEqual(writes(s)[0].body, { replace_attendance_id: 44, expected_character_id: 11, spec: 'Frost' })
 })
 
 test('signup form hints at the missing choice and hides the button without own characters', async () => {
@@ -361,7 +368,7 @@ test('raid assistants explicitly confirm alternative switches after signup closu
   button(view, 'Charakterwechsel bestätigen').props.onClick()
   assert.equal(writes(s).length, 1)
   assert.equal(writes(s)[0].url, '/api/v1/raids/8/signups/5/accept')
-  assert.deepEqual(writes(s)[0].body, { replace_attendance_id: 44, expected_character_id: 11 })
+  assert.deepEqual(writes(s)[0].body, { replace_attendance_id: 44, expected_character_id: 11, spec: 'Frost' })
   view.unmount()
 })
 const player = (id, role = 'MEMBER') => ({ id, name: `Spieler ${id}`, role, username: `user${id}` })
@@ -1115,6 +1122,38 @@ test('login has a synchronous guard and German network failure feedback', async 
   assert.equal(nodes(view.tree, (n) => n.type === 'button' && n.props.type === 'submit' && text(n) === 'Anmelden')[0].props.disabled, false)
 })
 
+test('registration password field states the 1024-byte limit in German (REQ-AUTH-023)', () => {
+  const s = setup()
+  const view = s.mount(s.load('pages/Login.tsx').LoginPage)
+  button(view, 'Registrieren').props.onClick()
+  view.render()
+  assert.match(text(view.tree), /höchstens 1024 Bytes/)
+})
+
+test('login goes back to the password step after too many wrong MFA codes', async () => {
+  const s = setup()
+  const { ApiError } = s.load('api.ts')
+  s.auth.login = async () => ({ mfaRequired: true, challenge: 'challenge-1', factors: { totp_enabled: true, recovery_codes: false, webauthn: false } })
+  let verifyError = new ApiError(401, 'invalid_mfa_code', 'invalid MFA code')
+  s.auth.verifyMFA = async () => { throw verifyError }
+  const view = s.mount(s.load('pages/Login.tsx').LoginPage)
+  await form(view).props.onSubmit(event)
+  await flush(view)
+  const mfaInput = () => nodes(view.tree, (n) => n.type === 'input' && n.props.autoComplete === 'one-time-code')[0]
+  mfaInput().props.onChange(change('123456'))
+  view.render()
+  await form(view).props.onSubmit(event)
+  await flush(view)
+  assert.match(text(view.tree), /Der Code stimmt nicht/)
+  assert.ok(mfaInput())
+
+  verifyError = new ApiError(401, 'mfa_challenge_invalid', 'MFA challenge is no longer valid; log in again')
+  await form(view).props.onSubmit(event)
+  await flush(view)
+  assert.match(text(view.tree), /Bitte melde dich erneut mit deinem Passwort an/)
+  assert.equal(mfaInput(), undefined)
+})
+
 test('auth gate shows retry when session lookup fails and dashboard for anonymous visitors', () => {
   const s = setup(null)
   s.auth.error = 'Sitzung konnte nicht geladen werden.'
@@ -1126,6 +1165,44 @@ test('auth gate shows retry when session lookup fails and dashboard for anonymou
   s.auth.error = ''
   gate.render()
   assert.equal(gate.tree.type.name, 'Layout')
+})
+
+test('the player list is a staff menu entry while the EP standing is for everyone (FR-1.10)', () => {
+  for (const [role, staff] of [['MEMBER', false], ['RAIDASSISTENT', true]]) {
+    const s = setup({ id: 1, role })
+    const app = s.load('App.tsx').default()
+    const gate = s.mount(app.props.children.type)
+    const layout = s.mount(gate.tree.type)
+    const links = (to) => nodes(layout.tree, (n) => n.props && n.props.to === to)
+    assert.equal(links('/players').length > 0, staff, `${role} sees the player list: ${staff}`)
+    assert.ok(links('/punkte').length > 0, `${role} sees the EP standing`)
+    assert.ok(links('/players/1').length > 0, `${role} reaches the own profile`)
+  }
+})
+
+test('the menu offers each role only the pages it can open', () => {
+  const visitorPages = ['/', '/statistics', '/punkte', '/addons', '/anleitung', '/datenschutz']
+  const signedInPages = ['/raids', '/raids/current', '/polls', '/loot-catalog', '/schattengram', '/changelog']
+  const memberPages = ['/wishlist']
+  const staffPages = ['/players']
+  const adminPages = ['/roster', '/raid-series', '/registration-requests', '/audit-log']
+  const cases = [
+    [null, visitorPages, [...signedInPages, ...memberPages, ...staffPages, ...adminPages]],
+    [{ id: 1, role: 'GUEST' }, [...visitorPages, ...signedInPages], [...memberPages, ...staffPages, ...adminPages]],
+    [{ id: 1, role: 'MEMBER' }, [...visitorPages, ...signedInPages, ...memberPages], [...staffPages, ...adminPages]],
+    [{ id: 1, role: 'RAIDASSISTENT' }, [...visitorPages, ...signedInPages, ...memberPages, ...staffPages], adminPages],
+    [{ id: 1, role: 'ADMIN' }, [...visitorPages, ...signedInPages, ...memberPages, ...staffPages, ...adminPages], []],
+  ]
+  for (const [player, shown, hidden] of cases) {
+    const s = setup(player)
+    const app = s.load('App.tsx').default()
+    const gate = s.mount(app.props.children.type)
+    const layout = s.mount(gate.tree.type)
+    const role = player ? player.role : 'visitor'
+    const links = (to) => nodes(layout.tree, (n) => n.props && n.props.to === to)
+    for (const to of shown) assert.ok(links(to).length > 0, `${role} sees ${to}`)
+    for (const to of hidden) assert.equal(links(to).length, 0, `${role} does not see ${to}`)
+  }
 })
 
 test('logout UI guards duplicates and handles network rejection without losing identity', async () => {
@@ -1176,6 +1253,10 @@ test('archived attendance additions require trimmed reason and send all form fie
   input(view, 'Teilnahme-Begründung').props.onChange(change('  missed participant  '))
   checkbox(view, 'Ersatzbank').props.onChange({ target: { checked: true } })
   view.render()
+  assert.match(input(view, 'Teilnahme-Notiz').props.placeholder, /hilft beim Auffüllen/)
+  assert.equal(input(view, 'Teilnahme-Notiz').props.maxLength, 200)
+  input(view, 'Teilnahme-Notiz').props.onChange(change('  kann mit Twink mit  '))
+  view.render()
   const submit = form(view).props.onSubmit
   const first = submit(event)
   await submit(event)
@@ -1186,7 +1267,7 @@ test('archived attendance additions require trimmed reason and send all form fie
   assert.equal(write.body.reason, 'missed participant')
   assert.equal(write.body.character_id, 20)
   assert.equal(write.body.is_bench, true)
-  assert.equal('notes' in write.body, false)
+  assert.equal(write.body.notes, 'kann mit Twink mit')
   assert.equal('is_substitute' in write.body, false)
   write.reject(new Error('offline'))
   await first
@@ -1203,6 +1284,7 @@ test('archived attendance edits in place, prefills saved values and PATCHes with
   assert.equal(select(view, 'Teilnahme-Rolle').props.value, 'HEAL')
   assert.equal(checkbox(view, 'Ersatzbank').props.checked, false)
   assert.equal(input(view, 'Teilnahme-Begründung').props.value, '')
+  assert.equal(input(view, 'Teilnahme-Notiz').props.value, 'old attendance note')
   await flush(view)
   assert.match(select(view, 'Teilnahme-Charakter').props.value, /Char 11/)
   assert.doesNotMatch(select(view, 'Teilnahme-Charakter').props.value, /#11/)
@@ -1297,6 +1379,45 @@ test('archived loot addition requires reason and sends roster character ID', asy
   assert.equal(write.body.awarded_to_character_id, 20)
   write.reject(new Error('offline'))
   await first
+})
+
+test('open raids withdraw loot without a reason while archived raids require one', async () => {
+  const s = setup()
+  const view = s.mount(s.load('pages/RaidDetail.tsx').RaidDetailPage, { raidID: 1 })
+  resolveRaid(s, 1, { attendance: [attendanceRow, recipientRow], loot: [lootRow] })
+  await flush(view)
+  button(view, 'Loot korrigieren').props.onClick()
+  view.render()
+  assert.equal(input(view, 'Loot-Begründung'), undefined, 'open raids show no reason field')
+  assert.equal(button(view, 'Loot zurückziehen').props.disabled, false)
+  button(view, 'Loot zurückziehen').props.onClick()
+  assert.equal(writes(s)[0].method, 'post')
+  assert.equal(writes(s)[0].url, '/api/v1/raids/1/loot/8/withdraw')
+  assert.deepEqual(writes(s)[0].body, {})
+  writes(s)[0].reject(new Error('offline'))
+  await flush(view)
+})
+
+test('archived loot withdrawal needs a trimmed reason before it is sent', async () => {
+  const s = setup()
+  const view = s.mount(s.load('pages/RaidDetail.tsx').RaidDetailPage, { raidID: 1 })
+  resolveRaid(s, 1, completed)
+  await flush(view)
+  button(view, 'Loot korrigieren').props.onClick()
+  view.render()
+  assert.equal(button(view, 'Loot zurückziehen').props.disabled, true)
+  input(view, 'Loot-Begründung').props.onChange(change(' 	 '))
+  view.render()
+  assert.equal(button(view, 'Loot zurückziehen').props.disabled, true)
+  button(view, 'Loot zurückziehen').props.onClick()
+  assert.equal(writes(s).length, 0)
+  input(view, 'Loot-Begründung').props.onChange(change('  wrong recipient  '))
+  view.render()
+  assert.equal(button(view, 'Loot zurückziehen').props.disabled, false)
+  button(view, 'Loot zurückziehen').props.onClick()
+  assert.deepEqual(writes(s)[0].body, { reason: 'wrong recipient' })
+  writes(s)[0].reject(new Error('offline'))
+  await flush(view)
 })
 
 test('switching correction records resets reason and invalidates old handlers synchronously', async () => {
@@ -1726,9 +1847,9 @@ test('attendance correction keeps the saved class locked and changes only the sp
 test('raid list includes archived raids, filters history and creates with configured leader and UTC start', async () => {
   const s = setup()
   const view = s.mount(s.load('pages/Raids.tsx').RaidsPage)
-  s.requests.forEach((r) => r.resolve(r.url === '/api/v1/loot-catalog' ? catalogFixture() : r.url === '/api/v1/raid-series' ? [{ ...seriesRow, name_template: 'ICC-{number}', next_raid_number: 7 }] : r.url === '/api/v1/players' ? [player(1), player(2)] : [raid(1), { ...raid(2), archived_at: '2026-10-04T19:00:00Z' }]))
+  s.requests.forEach((r) => r.resolve(r.url === '/api/v1/loot-catalog' ? catalogFixture() : r.url === '/api/v1/raid-series' ? [{ ...seriesRow, name_template: 'ICC-{number}', next_raid_number: 7, ep_pool_id: 1, ep_award: 10 }] : r.url === '/api/v1/ep-pools' ? [{ id: 1, name: 'ICC' }, { id: 2, name: 'Ulduar' }] : r.url === '/api/v1/players' ? [player(1), player(2)] : [raid(1), { ...raid(2), archived_at: '2026-10-04T19:00:00Z' }]))
   await flush(view)
-  assert.equal(s.requests[0].url, '/api/v1/raids?include_archived=true')
+  assert.ok(s.requests.some((r) => r.url === '/api/v1/raids?include_archived=true'))
   assert.match(text(view.tree), /Raid 2/)
   select(view, 'Raid-Ansicht').props.onChange(change('upcoming'))
   view.render()
@@ -1741,13 +1862,22 @@ test('raid list includes archived raids, filters history and creates with config
   nodes(view.tree, (n) => n.type === 'input' && n.props.type === 'datetime-local')[0].props.onChange(change('2026-10-05T20:00'))
   view.render()
   assert.equal(select(view, 'Neuer Raidleiter').props.value, '2')
-  assert.match(text(view.tree), /Name wird aus der Namensvorlage abgeleitet:\s+ICC-7/)
+  assert.match(text(view.tree), /Namen aus der Namensvorlage:\s+ICC-7/)
   const nameInput = nodes(view.tree, (n) => n.type === 'input' && n.props['aria-label'] === 'Neuer Raidname')[0]
-  assert.equal(nameInput, undefined)
+  assert.equal(nameInput.props.required, false)
+  assert.equal(nameInput.props.placeholder, 'ICC-7')
+  assert.equal(select(view, 'EP-Topf des Raids').props.value, '1', 'the series pool is preselected')
+  select(view, 'EP-Topf des Raids').props.onChange(change('2'))
+  labelled(view, 'EP beim Archivieren').props.onChange(change('20'))
+  select(view, 'Weiteren Raidleiter hinzufügen').props.onChange(change('1'))
+  view.render()
   const first = form(view).props.onSubmit(event)
   assert.equal(writes(s)[0].body.name, '')
   assert.equal(writes(s)[0].body.series_id, 3)
   assert.equal(writes(s)[0].body.raid_leader_id, 2)
+  assert.deepEqual(writes(s)[0].body.leader_ids, [2, 1])
+  assert.equal(writes(s)[0].body.ep_pool_id, 2)
+  assert.equal(writes(s)[0].body.ep_award, 20)
   assert.equal(writes(s)[0].body.scheduled_start, new Date('2026-10-05T20:00').toISOString())
   writes(s)[0].resolve(raid(3))
   await first
@@ -1757,7 +1887,7 @@ test('raid list includes archived raids, filters history and creates with config
 test('raid assistants plan series raids ahead up to a date', async () => {
   const s = setup(player(1, 'RAIDASSISTENT'))
   const view = s.mount(s.load('pages/Raids.tsx').RaidsPage)
-  s.requests.forEach((r) => r.resolve(r.url === '/api/v1/loot-catalog' ? catalogFixture() : r.url === '/api/v1/raid-series' ? [seriesRow] : r.url === '/api/v1/players' ? [player(1), player(2)] : [raid(1)]))
+  s.requests.forEach((r) => r.resolve(r.url === '/api/v1/loot-catalog' ? catalogFixture() : r.url === '/api/v1/raid-series' ? [seriesRow] : r.url === '/api/v1/ep-pools' ? [{ id: 1, name: 'ICC' }, { id: 2, name: 'Ulduar' }] : r.url === '/api/v1/players' ? [player(1), player(2)] : [raid(1)]))
   await flush(view)
   const planForm = () => nodes(view.tree, (n) => n.type === 'form')[1]
   assert.equal(nodes(planForm(), (n) => n.type === 'button')[0].props.disabled, true, 'needs series and date')
@@ -1785,7 +1915,7 @@ test('raid assistants plan series raids ahead up to a date', async () => {
 test('members do not see raid planning', async () => {
   const s = setup(player(1, 'MEMBER'))
   const view = s.mount(s.load('pages/Raids.tsx').RaidsPage)
-  s.requests.forEach((r) => r.resolve(r.url === '/api/v1/loot-catalog' ? catalogFixture() : r.url === '/api/v1/raid-series' ? [seriesRow] : r.url === '/api/v1/players' ? [player(1)] : [raid(1)]))
+  s.requests.forEach((r) => r.resolve(r.url === '/api/v1/loot-catalog' ? catalogFixture() : r.url === '/api/v1/raid-series' ? [seriesRow] : r.url === '/api/v1/ep-pools' ? [{ id: 1, name: 'ICC' }, { id: 2, name: 'Ulduar' }] : r.url === '/api/v1/players' ? [player(1)] : [raid(1)]))
   await flush(view)
   assert.doesNotMatch(text(view.tree), /Termine im Voraus anlegen/)
 })
@@ -1810,7 +1940,7 @@ test('series form keeps a rolling planning window', async () => {
 test('raid creation without a series requires an explicit name', async () => {
   const s = setup()
   const view = s.mount(s.load('pages/Raids.tsx').RaidsPage)
-  s.requests.forEach((r) => r.resolve(r.url === '/api/v1/loot-catalog' ? catalogFixture() : r.url === '/api/v1/raid-series' ? [] : r.url === '/api/v1/players' ? [player(1), player(2)] : [raid(1)]))
+  s.requests.forEach((r) => r.resolve(r.url === '/api/v1/loot-catalog' ? catalogFixture() : r.url === '/api/v1/raid-series' ? [] : r.url === '/api/v1/ep-pools' ? [{ id: 1, name: 'ICC' }, { id: 2, name: 'Ulduar' }] : r.url === '/api/v1/players' ? [player(1), player(2)] : [raid(1)]))
   await flush(view)
   assert.match(text(view.tree), /Keine Raidserie vorhanden/)
   assert.doesNotMatch(text(view.tree), /Name folgt der Namensvorlage/)
@@ -1834,20 +1964,38 @@ test('raid creation without a series requires an explicit name', async () => {
   assert.deepEqual(s.navigations, ['/raids/3'])
 })
 
+test('admin series form keeps further raid leaders after the first one (ADR 112)', async () => {
+  const s = setup()
+  const view = s.mount(s.load('pages/RaidSeries.tsx').RaidSeriesPage)
+  s.requests.forEach((r) => r.resolve(r.url === '/api/v1/loot-catalog' ? catalogFixture() : r.url === '/api/v1/raid-series' ? [{ ...seriesRow, leader_ids: [2] }] : [{ ...player(1), active: true }, { ...player(2), active: true }]))
+  await flush(view)
+  assert.match(text(view.tree), /Raidleitung: /)
+  button(view, 'Serie bearbeiten').props.onClick(); view.render()
+  select(view, 'Weiteren Serien-Raidleiter hinzufügen').props.onChange(change('1')); view.render()
+  assert.ok(button(view, 'Entfernen'), 'the added leader can be removed again')
+  const saving = form(view).props.onSubmit(event)
+  assert.equal(writes(s).length, 1)
+  assert.equal(writes(s)[0].url, '/api/v1/raid-series/3')
+  assert.deepEqual(writes(s)[0].body.leader_ids, [2, 1])
+  assert.equal(writes(s)[0].body.raid_leader_id, undefined)
+  writes(s)[0].resolve({ ...seriesRow, leader_ids: [2, 1] })
+  await saving
+})
+
 test('admin series form starts empty, validates weekdays, creates and edits full explicit schedule', async () => {
   const s = setup()
   const view = s.mount(s.load('pages/RaidSeries.tsx').RaidSeriesPage)
   s.requests.forEach((r) => r.resolve(r.url === '/api/v1/loot-catalog' ? catalogFixture() : r.url === '/api/v1/raid-series' ? [seriesRow] : [player(1), player(2)]))
   await flush(view)
   assert.equal(select(view, 'Serien-Raidleiter').props.value, '')
-  for (const placeholder of ['Serienname', 'Wochenintervall', 'IANA-Zeitzone']) assert.equal(input(view, placeholder).props.value, '')
+  for (const placeholder of ['Serienname', 'Wochenintervall']) assert.equal(input(view, placeholder).props.value, '')
+  assert.equal(input(view, 'IANA-Zeitzone'), undefined, 'the timezone is fixed (ADR 114)')
   assert.equal(button(view, 'Serie speichern').props.disabled, true)
   await form(view).props.onSubmit(event)
   assert.equal(writes(s).length, 0)
   input(view, 'Serienname').props.onChange(change('Explicit name')); view.render()
   select(view, 'Serien-Raidleiter').props.onChange(change('2')); view.render()
   input(view, 'Wochenintervall').props.onChange(change('3')); view.render()
-  input(view, 'IANA-Zeitzone').props.onChange(change('Europe/Berlin')); view.render()
   nodes(view.tree, (n) => n.type === 'input' && n.props.type === 'time')[0].props.onChange(change('19:45')); view.render()
   checkbox(view, 'Sonntag').props.onChange({ target: { checked: true } }); view.render()
   nodes(view.tree, (n) => typeof n.type === 'function' && n.type.name === 'CatalogAssociationFields')[0].props.onChange('map:631', '25'); view.render()
@@ -1855,14 +2003,13 @@ test('admin series form starts empty, validates weekdays, creates and edits full
   await form(view).props.onSubmit(event)
   assert.equal(writes(s).length, 1)
   assert.equal(writes(s)[0].url, '/api/v1/raid-series')
-  assert.deepEqual(JSON.parse(JSON.stringify(writes(s)[0].body)), { name: 'Explicit name', raid_leader_id: 2, weekdays: [0], interval_weeks: 3, start_time: '19:45', timezone: 'Europe/Berlin', plan_weeks_ahead: 0, catalog_instance_id: 'map:631', raid_size: 25 })
+  assert.deepEqual(JSON.parse(JSON.stringify(writes(s)[0].body)), { name: 'Explicit name', leader_ids: [2], weekdays: [0], interval_weeks: 3, start_time: '19:45', plan_weeks_ahead: 0, catalog_instance_id: 'map:631', raid_size: 25, ep_award: 10 })
   writes(s)[0].resolve({ ...seriesRow, id: 4 })
   await first
   view.render()
   button(view, 'Serie bearbeiten').props.onClick()
   view.render()
   assert.equal(input(view, 'Wochenintervall').props.value, '2')
-  assert.equal(input(view, 'IANA-Zeitzone').props.value, 'Europe/Berlin')
   assert.equal(checkbox(view, 'Sonntag').props.checked, true)
   const edit = form(view).props.onSubmit(event)
   assert.equal(writes(s)[1].method, 'patch')
@@ -1910,6 +2057,22 @@ test('registration history names the player a redeemed code was linked to', asyn
   assert.match(page, /@mira ·\s+12\.10\.2026/)
   assert.match(page, /Eingelöst/)
   assert.ok(nodes(view.tree, (n) => n.props && n.props.to === '/players/3').length > 0, 'links to the player')
+})
+
+test('a name match shows the player and creates the code only with the Admin choice', async () => {
+  const s = setup()
+  const view = s.mount(s.load('pages/RegistrationRequests.tsx').RegistrationRequestsPage)
+  const request = { id: 9, requester_player_id: null, status: 'PENDING', purpose: 'NEW_ACCOUNT', external_source: 'rising-gods', external_profile_id: '5', external_profile_url: '', character_name: 'Mirabelle', class: 'Paladin', main_spec: 'Heilig', second_spec: '', level: 80, race: '', faction: '', created_at: '2026-10-12T10:00:00Z', updated_at: '2026-10-12T10:00:00Z', name_match: { player_id: 3, player_name: 'Mira' } }
+  s.requests.forEach((r) => r.resolve([request]))
+  await flush(view)
+  assert.match(text(view.tree), /Namensübereinstimmung/)
+  assert.equal(button(view, 'Code erstellen').props.disabled, true)
+  assert.ok(nodes(view.tree, (n) => n.props && n.props.to === '/players/3').length > 0, 'links to the matching player')
+  const attach = button(view, 'Diesem Spieler zuordnen').props.onClick()
+  const write = s.requests.find((r) => r.method === 'post')
+  assert.deepEqual(write.body, { match_choice: 'ATTACH', match_player_id: 3 })
+  write.reject(new Error('stop'))
+  await attach
 })
 
 test('guests get no wishlist controls and no wishlist reads in the catalog', async () => {
@@ -2082,6 +2245,30 @@ test('role-only historical PATCH omits untouched unknown and blank snapshots', a
   await first
 })
 
+test('editing a roster row sends a changed note trimmed, and a cleared note as empty', async () => {
+  const s = setup()
+  const view = s.mount(s.load('pages/RaidDetail.tsx').RaidDetailPage, { raidID: 1 })
+  resolveRaid(s, 1, { attendance: [{ ...attendanceRow, is_bench: true, character_name: 'Bankplatz', class: 'Magier', spec: 'Feuer' }] })
+  await flush(view)
+  button(view, 'Teilnahme korrigieren').props.onClick()
+  view.render()
+  await flush(view)
+  input(view, 'Teilnahme-Notiz').props.onChange(change('  hilft beim Auffüllen  '))
+  view.render()
+  const first = form(view).props.onSubmit(event)
+  assert.equal(writes(s)[0].method, 'patch')
+  assert.equal(writes(s)[0].body.notes, 'hilft beim Auffüllen')
+  writes(s)[0].reject(new Error('offline'))
+  await first
+  view.render()
+  input(view, 'Teilnahme-Notiz').props.onChange(change(''))
+  view.render()
+  const second = form(view).props.onSubmit(event)
+  assert.equal(writes(s)[1].body.notes, '')
+  writes(s)[1].reject(new Error('offline'))
+  await second
+})
+
 test('reference changes use selected character defaults and allow explicit spec changes', async () => {
   const s = setup()
   const view = s.mount(s.load('pages/RaidDetail.tsx').RaidDetailPage, { raidID: 1 })
@@ -2150,7 +2337,7 @@ for (const method of ['MAIN', 'SECOND', 'ENHANCED', 'BOE']) {
     const write = writes(s)[0]
     assert.equal(write.url, '/api/v1/raids/1/loot')
     assert.deepEqual(JSON.parse(JSON.stringify(write.body)), {
-      catalog_boss_id: 'boss:1', item_id: '12345', award_method: method,
+      difficulty: 'NORMAL', catalog_boss_id: 'boss:1', item_id: '12345', award_method: method,
       awarded_to_player_id: 2, awarded_to_character_id: 20, notes: '', request_id: write.body.request_id,
     })
     assert.match(write.body.request_id, /^[0-9a-f-]{36}$/)
@@ -2215,7 +2402,7 @@ test('empty catalog offers no loot selectors and legacy boss names are neither f
   resolveRaid(s, 1, { attendance: [recipientRow], loot: [lootRow, { ...lootRow, id: 9, boss: '', is_main_spec: false }] })
   await flush(view)
   assert.match(text(view.tree), /Old boss/)
-  assert.match(text(view.tree), /Boss nicht gespeichert \(historisch\)/)
+  assert.match(text(view.tree), /Ohne Boss \(alter Eintrag\)/)
   assert.equal(nodes(view.tree, (n) => n.type === 'select' && /Boss|Item/.test(n.props['aria-label'] ?? '')).length, 0)
   assert.equal(s.requests.filter((r) => r.url.includes('/loot-catalog')).length, 1)
   assert.equal(nodes(view.tree, (n) => n.type === 'div' && n.props.className === 'subcard loot-boss-group').length, 2)
@@ -2324,7 +2511,8 @@ test('associated loot filters by persisted instance and size, preserves mixed so
   assert.equal(write.body.award_method, 'ENHANCED')
   assert.match(write.body.request_id, /^[0-9a-f-]{36}$/)
   assert.equal(write.body.item_id, '12345')
-  for (const key of ['boss', 'item_name', 'boss_id', 'instance_id', 'raid_size', 'difficulty', 'loot_mode']) assert.equal(key in write.body, false)
+  assert.equal(write.body.difficulty, 'HEROIC')
+  for (const key of ['boss', 'item_name', 'boss_id', 'instance_id', 'raid_size', 'loot_mode']) assert.equal(key in write.body, false)
   write.reject(new Error('offline'))
   await first
   view.render()
@@ -2475,6 +2663,23 @@ test('cancelling a raid asks for confirmation and a declined prompt sends nothin
   await accepted
 })
 
+test('taking back a cancellation asks for confirmation and posts uncancel (ADR 115)', async () => {
+  const s = setup()
+  const view = s.mount(s.load('pages/RaidDetail.tsx').RaidDetailPage, { raidID: 1 })
+  resolveRaid(s, 1, { raid: { status: 'CANCELLED' }, attendance: [recipientRow] })
+  await flush(view)
+  assert.equal(button(view, 'Absagen'), undefined)
+  s.confirmAnswers.push(false)
+  await button(view, 'Absage rückgängig machen').props.onClick()
+  assert.equal(writes(s).length, 0)
+  assert.match(s.confirms[0], /rückgängig/)
+  const accepted = button(view, 'Absage rückgängig machen').props.onClick()
+  assert.equal(writes(s).length, 1)
+  assert.match(writes(s)[0].url, /\/raids\/1\/uncancel$/)
+  writes(s)[0].reject(new Error('offline'))
+  await accepted
+})
+
 test('unsaved association is preview only; saved context invalidates old loot requests and handlers', async () => {
   const s = setup()
   const view = s.mount(s.load('pages/RaidDetail.tsx').RaidDetailPage, { raidID: 1 })
@@ -2582,9 +2787,15 @@ test('associated correction sends changed catalog ID and item ID only; recipient
   select(view, 'Loot-Empfänger').props.onChange(change('20'))
   assert.equal(input(view, 'Loot-Begründung'), undefined)
   view.render()
-  assert.equal(button(view, 'Loot-Korrektur speichern').props.disabled, true)
-  await form(view, 1).props.onSubmit(event)
-  assert.equal(writes(s).length, 0)
+  // ADR 126: only the recipient changes, so boss and item stay without a new catalog choice.
+  assert.equal(button(view, 'Loot-Korrektur speichern').props.disabled, false)
+  const recipientOnly = form(view, 1).props.onSubmit(event)
+  assert.equal(writes(s)[0].method, 'patch')
+  assert.deepEqual(writes(s)[0].body, { awarded_to_player_id: 2, awarded_to_character_id: 20, notes: 'old loot note' })
+  writes(s)[0].reject(new Error('offline'))
+  await recipientOnly
+  view.render()
+  s.requests.length = 0
   select(view, 'Loot-Boss').props.onChange(change('boss:1'))
   view.render()
   resolveIf(s, '/api/v1/loot-catalog/items?boss_id=boss%3A1&raid_size=25', itemDrops(catalog, 'boss:1', 25))
@@ -2600,6 +2811,22 @@ test('associated correction sends changed catalog ID and item ID only; recipient
   })
   writes(s)[0].reject(new Error('offline'))
   await save
+})
+
+test('staff take back a withdrawal from the withdrawn loot list after confirming (ADR 126)', async () => {
+  const s = setup()
+  const view = s.mount(s.load('pages/RaidDetail.tsx').RaidDetailPage, { raidID: 1 })
+  resolveRaid(s, 1, { attendance: [attendanceRow, recipientRow], loot: [] })
+  await flush(view)
+  resolveIf(s, '/api/v1/raids/1/loot/withdrawn', [{ ...lootRow, withdrawn_at: '2026-12-01T20:00:00Z', withdrawn_reason: 'Fehlklick' }])
+  await flush(view)
+  const restore = button(view, 'Rückgängig')
+  assert.ok(restore, 'withdrawn award offers Rückgängig')
+  restore.props.onClick()
+  assert.match(s.confirms.at(-1), /Old item/)
+  assert.equal(writes(s)[0].method, 'post')
+  assert.equal(writes(s)[0].url, '/api/v1/raids/1/loot/8/restore')
+  assert.deepEqual(writes(s)[0].body, {})
 })
 
 test('same catalog item recipient correction omits unchanged catalog IDs and method', async () => {
@@ -2730,7 +2957,7 @@ test('archived associated history keeps boss groups and saved names without cata
   await flush(view)
   assert.match(text(view.tree), /Saved raid character/)
   assert.match(text(view.tree), /Old boss/)
-  assert.match(text(view.tree), /Boss nicht gespeichert \(historisch\)/)
+  assert.match(text(view.tree), /Ohne Boss \(alter Eintrag\)/)
   assert.equal(nodes(view.tree, (n) => n.type === 'div' && n.props.className === 'subcard loot-boss-group').length, 2)
   assert.equal(select(view, 'Raidinstanz'), undefined)
   assert.equal(select(view, 'Loot-Boss'), undefined)
@@ -3200,6 +3427,22 @@ test('anonymous dashboard shows public widgets without profile or personal reque
   view.unmount()
 })
 
+test('the overview shows the three newest raid news and folds older ones away', async () => {
+  const s = setup(null)
+  const { RaidNews } = s.load('components/RaidNews.tsx')
+  const view = s.mount(RaidNews, { player: null })
+  const news = [5, 4, 3, 2, 1].map((id) => ({ id, title: `News ${id}`, body: 'Text', important: false, published: true, acknowledged: false, created_at: '2026-11-01T20:00:00Z' }))
+  resolveIf(s, '/api/v1/raid-news', news)
+  await flush(view)
+  const older = nodes(view.tree, (node) => node.type === 'details' && node.props.className === 'raid-news-older')
+  assert.equal(older.length, 1)
+  assert.match(text(older[0]), /Ältere Raid-News \( ?2 ?\)/)
+  const shown = (root) => nodes(root, (node) => node.props?.item?.title).map((node) => node.props.item.id)
+  assert.deepEqual(shown(older[0]), [2, 1])
+  assert.deepEqual(shown(view.tree), [5, 4, 3, 2, 1])
+  view.unmount()
+})
+
 test('a member can announce an absence with a reason and take it back before the raid starts', async () => {
   const s = setup({ id: 2, role: 'MEMBER' })
   const { RaidSignups } = s.load('components/RaidSignups.tsx')
@@ -3245,13 +3488,33 @@ test('a member can say they are unsure and later confirm with "Sicher dabei"', a
   assert.equal(writes(unsure)[1].method, 'del')
 })
 
+test('only staff can decline a pending player directly, once for both characters; a failed save can be retried', async () => {
+  for (const role of ['MEMBER', 'RAIDASSISTENT']) {
+    const s = setup({ id: 1, role })
+    const view = s.mount(s.load('components/RaidSignups.tsx').RaidSignups, { raid: raid(8), attendance: [], players: [], onRosterChange: async () => {} })
+    resolveIf(s, '/api/v1/raids/8/signups', { class_specs: {}, entries: ['Main', 'Twink'].map((name, id) => ({ id, player_id: 2, character_name: name, class: 'Magier', spec: 'Feuer' })) })
+    resolveIf(s, '/api/v1/players/1/characters', [])
+    await flush(view)
+    const actions = nodes(view.tree, (n) => n.type === 'button' && text(n) === 'Spieler absagen')
+    assert.equal(actions.length, role === 'MEMBER' ? 0 : 1)
+    if (actions.length) {
+      actions[0].props.onClick()
+      assert.equal(writes(s)[0].url, '/api/v1/raids/8/absences/2')
+      assert.equal(writes(s)[0].body.status, 'DECLINED')
+      writes(s)[0].reject(new Error('offline'))
+      await flush(view)
+      assert.equal(button(view, 'Spieler absagen').props.disabled, false)
+    }
+  }
+})
+
 test('staff can mark a player as unsure; unsure is listed apart from declined', async () => {
   const s = setup({ id: 1, role: 'RAIDASSISTENT' })
   const view = s.mount(s.load('components/RaidSignups.tsx').RaidSignups, { raid: { ...raid(8), scheduled_start: '2099-01-01T20:00:00Z' }, attendance: [], players: [{ id: 1, name: 'Leitung', active: true }, { id: 2, name: 'Wackler', active: true }, { id: 3, name: 'Krank', active: true }], onRosterChange: async () => {} })
   resolveIf(s, '/api/v1/raids/8/signups', { is_enabled: true, is_open: true, class_specs: {}, entries: [], absences: [{ player_id: 3, reason: '', status: 'DECLINED', created_at: '2030-01-01T00:00:00Z' }] })
   resolveIf(s, '/api/v1/players/1/characters', [])
   await flush(view)
-  assert.match(text(view.tree), /Absagen & Unsicher \(\s*1\s*\).*Krank.*Hat abgesagt/s)
+  assert.match(text(view.tree), /1\s*abgesagt.*Krank.*Abgesagt/s)
   select(view, 'Spieler markieren').props.onChange(change('2'))
   view.render()
   button(view, 'Als unsicher markieren').props.onClick()
@@ -3288,7 +3551,7 @@ test('no absence form once the raid has started; staff can still manage absences
   resolveIf(s, '/api/v1/raids/8/signups', { is_enabled: false, is_open: false, class_specs: {}, entries: [], absences: [{ player_id: 3, reason: 'Telefonisch', created_at: '2030-01-01T00:00:00Z' }] })
   resolveIf(s, '/api/v1/players/9/characters', [])
   await flush(staffView)
-  assert.match(text(staffView.tree), /Tom.*Hat abgesagt.*Telefonisch/s)
+  assert.match(text(staffView.tree), /Tom.*Abgesagt.*Telefonisch/s)
   button(staffView, 'Absage zurücknehmen').props.onClick()
   assert.equal(writes(s)[0].url, '/api/v1/raids/8/absences/3')
   const options = nodes(staffView.tree, (n) => n.type === 'option').map((n) => text(n))
@@ -3370,6 +3633,23 @@ test('staff can bench a declined player straight from the roster', async () => {
   await done
 })
 
+test('staff who may search a replacement get "Ersatz finden" instead of the bench button', async () => {
+  const s = setup()
+  const view = s.mount(s.load('pages/RaidDetail.tsx').RaidDetailPage, { raidID: 1 })
+  const declinedRow = { ...recipientRow, player_id: 2 }
+  resolveRaid(s, 1, { raid: { staff_actions: 1 | s.load('raidPermissionTasks.ts').actionBits.addAttendance }, attendance: [declinedRow, { ...recipientRow, id: 10, player_id: 1 }], absences: [{ player_id: 2, reason: '', created_at: '2026-10-01T00:00:00Z' }] })
+  await flush(view)
+  assert.equal(nodes(view.tree, (n) => n.type === 'button' && text(n) === 'Auf die Bank setzen').length, 0)
+  const buttons = nodes(view.tree, (n) => n.type === 'button' && text(n) === 'Ersatz finden')
+  assert.equal(buttons.length, 1, 'only the declined player offers it')
+  const controls = nodes(view.tree, (n) => n.props?.controls)[0].props.controls
+  const found = []
+  controls.current = { findFor: (row) => found.push(row.id) }
+  buttons[0].props.onClick()
+  assert.deepEqual(found, [declinedRow.id])
+  assert.equal(writes(s).length, 0, 'the click only opens the search')
+})
+
 test('staff can remove a participant from an open raid after confirming', async () => {
   const s = setup()
   const view = s.mount(s.load('pages/RaidDetail.tsx').RaidDetailPage, { raidID: 1 })
@@ -3400,6 +3680,18 @@ test('completed raids do not offer removing participants', async () => {
   nodes(view.tree, (n) => n.type === 'button' && n.props.title === 'Teilnahme korrigieren')[0].props.onClick()
   view.render()
   assert.equal(nodes(view.tree, (n) => n.type === 'button' && text(n) === 'Aus dem Raid entfernen').length, 0)
+})
+
+test('the recruitment editor waits for the saved template, so a late load cannot overwrite edits', async () => {
+  const s = setup({ id: 1, role: 'RAIDASSISTENT' })
+  const { RaidRecruitment } = s.load('pages/Recruitment.tsx')
+  const view = s.mount(RaidRecruitment, { raidID: 8, seriesID: 3, attendance: [] })
+  assert.match(text(view.tree), /Vorlage wird geladen/)
+  assert.equal(nodes(view.tree, (n) => n.type === 'button' && text(n) === 'Setup leeren').length, 0, 'no editing before the template arrived')
+  const setupGrid = Array.from({ length: 5 }, () => ['Maintank', 'Offtank', 'Leer', 'Irgendein MDD', 'Irgendein RDD'])
+  resolveIf(s, '/api/v1/raids/8/recruitment-template', { text: 'Gespeichert', setup: setupGrid, updated_by: 1, updated_at: '2030-01-01T10:00:00Z' })
+  await flush(view)
+  assert.equal(button(view, 'Setup leeren').props.disabled, undefined)
 })
 
 test('recruitment template is loaded from the server, saved explicitly and the refresh only reloads the roster', async () => {
@@ -3507,41 +3799,792 @@ test('audit log describes roster additions, wishlist, polls, locks and account c
   assert.ok(links.includes('/roster'))
 })
 
-test('loot that went to nobody: listed for everyone, staff record more (ADR 089)', async () => {
+test('MFA reminder shows only for signed-in players without a second factor (ADR 092)', async () => {
+  const s = setup({ id: 2, role: 'MEMBER' })
+  const { MFAReminderBanner } = s.load('components/MFAReminderBanner.tsx')
+  const view = s.mount(MFAReminderBanner, { isSignedIn: true })
+  assert.equal(view.tree, null, 'nothing while loading')
+  const lookup = s.requests.find((r) => r.url === '/api/v1/auth/mfa')
+  assert.ok(lookup)
+  lookup.resolve({ totp_enabled: false, recovery_codes: true, security_keys: [] })
+  await flush(view)
+  assert.match(text(view.tree), /nur mit einem Passwort geschützt/)
+  const link = nodes(view.tree, (n) => n.type === 'a')[0]
+  assert.equal(link.props.to, '/kontosicherheit')
+
+  for (const status of [{ totp_enabled: true, security_keys: [] }, { totp_enabled: false, security_keys: [{ id: 1, name: 'Key', created_at: '2026-01-01T00:00:00Z' }] }]) {
+    const other = setup({ id: 3, role: 'MEMBER' })
+    const protectedView = other.mount(other.load('components/MFAReminderBanner.tsx').MFAReminderBanner, { isSignedIn: true })
+    other.requests[0].resolve(status)
+    await flush(protectedView)
+    assert.equal(protectedView.tree, null)
+  }
+
+  const failing = setup({ id: 4, role: 'MEMBER' })
+  const failedView = failing.mount(failing.load('components/MFAReminderBanner.tsx').MFAReminderBanner, { isSignedIn: true })
+  failing.requests[0].reject(new Error('offline'))
+  await flush(failedView)
+  assert.equal(failedView.tree, null, 'a failed lookup shows no warning')
+
+  const anonymous = setup(null)
+  const anonymousView = anonymous.mount(anonymous.load('components/MFAReminderBanner.tsx').MFAReminderBanner, { isSignedIn: false })
+  await flush(anonymousView)
+  assert.equal(anonymousView.tree, null)
+  assert.equal(anonymous.requests.length, 0, 'visitors cause no MFA lookup')
+})
+
+test('MFA reminder can be hidden and follows MFA changes from the profile (ADR 092)', async () => {
+  const s = setup({ id: 2, role: 'MEMBER' })
+  const { announceMFAChange } = s.load('accountSecurity.ts')
+  const view = s.mount(s.load('components/MFAReminderBanner.tsx').MFAReminderBanner, { isSignedIn: true })
+  s.requests[0].resolve({ totp_enabled: false, security_keys: [] })
+  await flush(view)
+  assert.ok(view.tree)
+
+  announceMFAChange()
+  const refreshed = s.requests.filter((r) => r.url === '/api/v1/auth/mfa')
+  assert.equal(refreshed.length, 2)
+  refreshed[1].resolve({ totp_enabled: true, security_keys: [] })
+  await flush(view)
+  assert.equal(view.tree, null, 'disappears after a factor is set up')
+
+  const hide = setup({ id: 5, role: 'MEMBER' })
+  const hideView = hide.mount(hide.load('components/MFAReminderBanner.tsx').MFAReminderBanner, { isSignedIn: true })
+  hide.requests[0].resolve({ totp_enabled: false, security_keys: [] })
+  await flush(hideView)
+  nodes(hideView.tree, (n) => n.type === 'button' && n.props['aria-label'] === 'Hinweis für diese Sitzung ausblenden')[0].props.onClick()
+  hideView.render()
+  assert.equal(hideView.tree, null)
+})
+
+test('an Admin without a second factor must set one up: fixed notice and account tab (REQ-AUTH-020, FR-3.10)', async () => {
+  const s = setup({ id: 7, role: 'ADMIN' })
+  const { MFAReminderBanner } = s.load('components/MFAReminderBanner.tsx')
+  const view = s.mount(MFAReminderBanner, { isSignedIn: true, adminID: 7, path: '/' })
+  s.requests.find((r) => r.url === '/api/v1/auth/mfa').resolve({ totp_enabled: false, recovery_codes: true, security_keys: [] })
+  await flush(view)
+  assert.equal(view.tree.props.role, 'alert')
+  assert.match(text(view.tree), /Als Admin brauchst du einen zweiten Faktor/)
+  assert.equal(nodes(view.tree, (n) => n.type === 'a')[0].props.to, '/players/7/konto')
+  assert.equal(nodes(view.tree, (n) => n.type === 'button').length, 0, 'the Admin notice cannot be hidden')
+  assert.deepEqual(s.navigations, ['/players/7/konto'], 'the first page after login is the account tab')
+  view.render()
+  assert.deepEqual(s.navigations, ['/players/7/konto'], 'redirects only once')
+
+  const protectedAdmin = setup({ id: 8, role: 'ADMIN' })
+  const protectedView = protectedAdmin.mount(protectedAdmin.load('components/MFAReminderBanner.tsx').MFAReminderBanner, { isSignedIn: true, adminID: 8, path: '/' })
+  protectedAdmin.requests[0].resolve({ totp_enabled: true, security_keys: [] })
+  await flush(protectedView)
+  assert.equal(protectedView.tree, null)
+  assert.deepEqual(protectedAdmin.navigations, [])
+})
+
+test('the mfa_setup_required error is shown in German (REQ-AUTH-020)', async () => {
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async () => ({ ok: false, status: 403, statusText: 'Forbidden', headers: { get: () => 'application/json' }, json: async () => ({ error: { code: 'mfa_setup_required', message: 'admin requires a second factor' } }), text: async () => '{"error":{"code":"mfa_setup_required","message":"admin requires a second factor"}}' })
+  try {
+    const s = setup({ id: 7, role: 'ADMIN' })
+    const real = s.load('api.ts')
+    await assert.rejects(real.api.get('/api/v1/audit-log'), (err) => err.code === 'mfa_setup_required' && /zweiten Faktor/.test(err.message))
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+test('the last_admin error is shown in German (REQ-ACCOUNT-015)', async () => {
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async () => ({ ok: false, status: 409, statusText: 'Conflict', headers: { get: () => 'application/json' }, json: async () => ({ error: { code: 'last_admin', message: 'at least one active admin must remain' } }), text: async () => '{"error":{"code":"last_admin","message":"at least one active admin must remain"}}' })
+  try {
+    const s = setup({ id: 7, role: 'ADMIN' })
+    const real = s.load('api.ts')
+    await assert.rejects(real.api.get('/api/v1/players'), (err) => err.code === 'last_admin' && /mindestens ein aktiver Admin/.test(err.message))
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+test('the account-security deep link opens the profile account tab (ADR 092)', async () => {
+  const s = setup({ id: 2, role: 'MEMBER' })
+  const { PlayerDetailPage } = s.load('pages/PlayerDetail.tsx')
+  const view = s.mount(PlayerDetailPage, { playerID: 2, initialView: 'account' })
+  resolvePlayer(s, 2)
+  await flush(view)
+  const account = nodes(view.tree, (n) => n.type === 'section' && n.props.id === 'profile-account')[0]
+  assert.ok(account)
+  assert.equal(account.props.hidden, false)
+  const plain = s.mount(PlayerDetailPage, { playerID: 2 })
+  resolvePlayer(s, 2)
+  await flush(plain)
+  assert.equal(nodes(plain.tree, (n) => n.type === 'section' && n.props.id === 'profile-account')[0].props.hidden, true)
+})
+
+test('loot that went to nobody: listed for everyone, staff remove entries (ADR 089)', async () => {
   const s = setup()
-  const bosses = [{ id: '36612', instance_id: '631', name: 'Lord Mark’gar' }]
-  const view = s.mount(s.load('components/UnclaimedLoot.tsx').UnclaimedLoot, { raidID: 1, canWrite: true, needsReason: false, bosses, version: 0 })
+  const { UnclaimedLootList } = s.load('components/UnclaimedLoot.tsx')
+  const view = s.mount(UnclaimedLootList, { raidID: 1, canWrite: true, needsReason: false, version: 0 })
   assert.equal(resolveIf(s, '/api/v1/raids/1/unclaimed-loot', [{ id: 1, boss: 'Saurfang', item_id: '50667', item_name: 'Gürtelbund des gerechten Zorns', outcome: 'DISENCHANTED', holder_name: 'Shanna', notes: '', source: 'addon' }]), true)
   await flush(view)
   assert.match(text(view.tree), /Gürtelbund des gerechten Zorns/)
   assert.match(text(view.tree), /Entzaubert/)
   assert.match(text(view.tree), /\(Addon\)/)
-  input(view, 'Name des Gegenstands').props.onChange(change('Bryntroll'))
-  view.render()
-  nodes(view.tree, (n) => n.type === 'form')[0].props.onSubmit({ preventDefault() {} })
-  assert.equal(writes(s)[0].url, '/api/v1/raids/1/unclaimed-loot')
-  assert.deepEqual(writes(s)[0].body, { catalog_boss_id: '', item_name: 'Bryntroll', outcome: 'NOBODY', holder_name: '', notes: '', reason: '' })
+  assert.equal(nodes(view.tree, (n) => n.type === 'form').length, 0)
+  button(view, 'Entfernen').props.onClick()
+  assert.equal(writes(s)[0].url, '/api/v1/unclaimed-loot/1/remove')
 
   const reader = setup({ id: 2, role: 'MEMBER' })
-  const empty = reader.mount(reader.load('components/UnclaimedLoot.tsx').UnclaimedLoot, { raidID: 1, canWrite: false, needsReason: false, bosses: [], version: 0 })
+  const empty = reader.mount(reader.load('components/UnclaimedLoot.tsx').UnclaimedLootList, { raidID: 1, canWrite: false, needsReason: false, version: 0 })
   assert.equal(resolveIf(reader, '/api/v1/raids/1/unclaimed-loot', []), true)
   await flush(empty)
   assert.doesNotMatch(text(empty.tree) || '', /Beute ohne Empfänger/)
 })
 
-test('declining from the roster asks first, because it removes the slot and withdraws the signup (ADR 093)', async () => {
-  const s = setup({ id: 2, role: 'MEMBER' })
-  const { RaidSignups } = s.load('components/RaidSignups.tsx')
-  const view = s.mount(RaidSignups, { raid: { ...raid(8), scheduled_start: '2099-01-01T20:00:00Z' }, attendance: [{ id: 5, raid_id: 8, player_id: 2, character_id: 9 }], players: [{ id: 2, name: 'Ich' }], onRosterChange: async () => {} })
-  resolveIf(s, '/api/v1/raids/8/signups', { is_enabled: true, is_open: true, class_specs: {}, entries: [{ id: 1, player_id: 2, character_id: 9, character_name: 'Held', class: 'Paladin', spec: 'Vergeltung', is_withdrawn: false, is_accepted: true, attendance_id: 5 }], absences: [] })
-  resolveIf(s, '/api/v1/players/2/characters', [])
+test('loot entry uses the same form for player awards and unclaimed outcomes', async () => {
+  const s = setup()
+  const view = s.mount(s.load('pages/RaidDetail.tsx').RaidDetailPage, { raidID: 1 })
+  resolveRaid(s, 1, sourceLoot({ attendance: [recipientRow] }))
   await flush(view)
-  assert.match(text(view.tree), /Anmeldung zurückgezogen und ein Platz in der Aufstellung frei/)
+  const method = () => select(view, 'Loot-Vergabemethode')
+  const recipient = () => nodes(view.tree, (n) => n.type === 'input' && n.props['aria-label'] === 'Loot-Empfänger')[0]
+  const holder = () => nodes(view.tree, (n) => n.type === 'input' && n.props['aria-label'] === 'Loot-Verbleib bei')[0]
+  assert.equal(method().props.value, 'MAIN')
+  assert.ok(select(view, 'Loot-Boss'))
+  assert.ok(recipient())
+  assert.equal(holder(), undefined)
+  for (const outcome of ['BANK', 'NOBODY']) {
+    method().props.onChange(change(outcome))
+    view.render()
+    assert.equal(method().props.value, outcome)
+    assert.ok(select(view, 'Loot-Boss'), 'boss selector remains in the same form')
+    assert.equal(recipient(), undefined, 'this outcome has no player')
+    assert.ok(holder())
+  }
+  method().props.onChange(change('DISENCHANTED'))
+  view.render()
+  assert.ok(recipient(), 'disenchanting names the roster character')
+  assert.equal(holder(), undefined)
+  assert.match(text(view.tree), /Entzaubert von/)
+  method().props.onChange(change('MAIN'))
+  view.render()
+  assert.ok(recipient())
+  assert.ok(nodes(view.tree, (n) => typeof n.type === 'function' && n.type.name === 'UnclaimedLootList')[0])
+})
+
+test('disenchanting needs a roster character and sends it instead of a holder name', async () => {
+  const s = setup()
+  const view = s.mount(s.load('pages/RaidDetail.tsx').RaidDetailPage, { raidID: 1 })
+  resolveRaid(s, 1, sourceLoot({ attendance: [recipientRow] }))
+  await flush(view)
+  select(view, 'Loot-Vergabemethode').props.onChange(change('DISENCHANTED'))
+  view.render()
+  await chooseSourceDrop(s, view)
+  const submit = () => nodes(view.tree, (n) => n.type === 'button' && n.props.type === 'submit' && n.props.className === 'primary-action').at(-1)
+  assert.equal(submit().props.disabled, true)
+  assert.match(text(view.tree), /Charakter wählen, der entzaubert hat/)
+  const recipient = nodes(view.tree, (n) => n.type === 'input' && n.props['aria-label'] === 'Loot-Empfänger')[0]
+  recipient.props.onChange(change('20'))
+  view.render()
+  assert.equal(submit().props.disabled, false)
+  const lootForm = nodes(view.tree, (n) => n.type === 'form' && nodes(n, (child) => child.props?.['aria-label'] === 'Loot-Boss').length > 0)[0]
+  void lootForm.props.onSubmit({ preventDefault() {} })
+  await flush(view)
+  const write = writes(s).at(-1)
+  assert.equal(write.url, '/api/v1/raids/1/unclaimed-loot')
+  assert.equal(write.body.disenchanter_character_id, 20)
+  assert.equal('holder_name' in write.body, false)
+})
+
+test('an unclaimed outcome saves the catalog drop with its difficulty and needs no roster', async () => {
+  const s = setup()
+  const view = s.mount(s.load('pages/RaidDetail.tsx').RaidDetailPage, { raidID: 1 })
+  resolveRaid(s, 1, sourceLoot({ attendance: [] }))
+  await flush(view)
+  assert.match(text(view.tree), /Keine Empfänger verfügbar/)
+  const submit = () => nodes(view.tree, (n) => n.type === 'button' && n.props.type === 'submit' && n.props.className === 'primary-action').at(-1)
+  select(view, 'Loot-Vergabemethode').props.onChange(change('BANK'))
+  view.render()
+  assert.doesNotMatch(text(view.tree), /Keine Empfänger verfügbar/)
+  assert.equal(submit().props.disabled, true, 'an item from the catalog stays required')
+  await chooseSourceDrop(s, view)
+  assert.equal(submit().props.disabled, false)
+  assert.match(text(submit()), /Eintragen/)
+  const holder = nodes(view.tree, (n) => n.type === 'input' && n.props['aria-label'] === 'Loot-Verbleib bei')[0]
+  holder.props.onChange(change('Bankchar'))
+  view.render()
+  const lootForm = nodes(view.tree, (n) => n.type === 'form' && nodes(n, (child) => child.props?.['aria-label'] === 'Loot-Boss').length > 0)[0]
+  void lootForm.props.onSubmit({ preventDefault() {} })
+  await flush(view)
+  const write = writes(s).at(-1)
+  assert.equal(write.url, '/api/v1/raids/1/unclaimed-loot')
+  assert.deepEqual(Object.keys(write.body).sort(), ['catalog_boss_id', 'difficulty', 'holder_name', 'item_id', 'notes', 'outcome', 'reason'])
+  assert.equal(write.body.catalog_boss_id, 'boss:1')
+  assert.equal(write.body.outcome, 'BANK')
+  assert.equal(write.body.holder_name, 'Bankchar')
+  assert.ok(write.body.difficulty)
+  write.resolve({ id: 7 })
+  await flush(view)
+  assert.match(text(view.tree), /Loot ohne Empfänger gespeichert/)
+  assert.equal(select(view, 'Loot-Vergabemethode').props.value, 'MAIN')
+  assert.equal(select(view, 'Loot-Boss').props.value, 'boss:1', 'the boss stays for the next item')
+})
+
+test('staff see the signup list with class emblems first and their own signup folded away', async () => {
+  const s = setup({ id: 1, role: 'RAIDASSISTENT' })
+  const view = s.mount(s.load('components/RaidSignups.tsx').RaidSignups, {
+    raid: { ...raid(8), scheduled_start: '2099-01-01T20:00:00Z' },
+    attendance: [{ id: 44, player_id: 3, character_id: 30, character_name: 'Direkt', class: 'Priester', spec: 'Heilig', role: 'HEAL' }],
+    players: [{ id: 1, name: 'Leitung', active: true }, { id: 2, name: 'Neu', active: true }, { id: 3, name: 'Gesetzt', active: true }], onRosterChange: async () => {},
+  })
+  resolveIf(s, '/api/v1/raids/8/signups', { is_enabled: true, is_open: true, class_specs: {}, absences: [], entries: [
+    { id: 4, player_id: 2, character_id: 20, character_name: 'Funkenflug', class: 'Magier', spec: 'Feuer', attendance_id: 0, is_accepted: false, is_withdrawn: false },
+  ] })
+  resolveIf(s, '/api/v1/players/1/characters', [])
+  await flush(view)
+  const flat = text(view.tree)
+  assert.match(flat, /Anmeldeliste.*Neu.*Ausstehend.*Funkenflug.*Magier\s+·\s+Feuer.*Gesetzt.*In der Aufstellung.*Direkt.*Priester\s+·\s+Heilig.*Von der Raidleitung eingetragen.*Eigene Anmeldung/s)
+  assert.deepEqual(nodes(view.tree, (n) => n.type?.name === 'ClassEmblem').map((n) => n.props.characterClass), ['Magier', 'Priester'])
+  assert.equal(nodes(view.tree, (n) => n.type === 'details').length, 1, 'own signup is folded for staff')
+  button(view, 'In Aufstellung übernehmen').props.onClick()
+  assert.equal(writes(s)[0].url, '/api/v1/raids/8/signups/4/accept')
+})
+
+test('poll editor keeps option ids so renamed options keep their votes, and can reopen a poll', () => {
+  const s = setup({ id: 1, role: 'RAIDASSISTENT' })
+  const saved = []
+  const poll = { id: 5, title: 'Raidtag', description: '', poll_type: 'CHOICE', allow_multiple: false, status: 'CLOSED', closes_at: null, options: [{ id: 11, label: 'Mittwoch' }, { id: 12, label: 'Donnerstag' }] }
+  const view = s.mount(s.load('components/PollEditor.tsx').PollEditor, { poll, pending: false, onSave: (body) => saved.push(body), onCancel: () => {} })
+  nodes(view.tree, (n) => n.type === 'input' && n.props['aria-label'] === 'Antwort 2')[0].props.onChange(change('Donnerstag 20 Uhr'))
+  view.render()
+  nodes(view.tree, (n) => n.type === 'button' && n.props['aria-label'] === 'Antwort 2 nach oben')[0].props.onClick()
+  view.render()
+  button(view, 'Antwort hinzufügen').props.onClick()
+  view.render()
+  nodes(view.tree, (n) => n.type === 'input' && n.props['aria-label'] === 'Antwort 3')[0].props.onChange(change('Samstag'))
+  nodes(view.tree, (n) => n.type === 'select')[0].props.onChange(change('OPEN'))
+  view.render()
+  form(view).props.onSubmit(event)
+  assert.deepEqual(saved, [{ title: 'Raidtag', description: '', status: 'OPEN', closes_at: '', options: [{ id: 12, label: 'Donnerstag 20 Uhr' }, { id: 11, label: 'Mittwoch' }, { id: 0, label: 'Samstag' }] }])
+})
+
+test('install hint picks the browser prompt, iPhone steps, or nothing (FR-28.5)', () => {
+  const s = setup({ id: 1, role: 'MEMBER' })
+  const { installHint } = s.load('installHint.ts')
+  const base = { isStandalone: false, isDismissed: false, hasPrompt: false, isIOS: false }
+  assert.equal(installHint(base), 'none', 'no prompt and no iPhone: nothing to offer')
+  assert.equal(installHint({ ...base, hasPrompt: true }), 'prompt')
+  assert.equal(installHint({ ...base, isIOS: true }), 'ios')
+  assert.equal(installHint({ ...base, hasPrompt: true, isStandalone: true }), 'none', 'already installed')
+  assert.equal(installHint({ ...base, isIOS: true, isDismissed: true }), 'none', 'hidden for this session')
+})
+
+test('install hint shows the iPhone steps and can be hidden (FR-28.5)', () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, writable: true, value: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', maxTouchPoints: 5 } })
+  try {
+    const s = setup({ id: 1, role: 'MEMBER' })
+    const view = s.mount(s.load('components/PWAInstall.tsx').PWAInstall)
+    view.render()
+    assert.match(text(view.tree), /Zum Home-Bildschirm/)
+    assert.equal(nodes(view.tree, (n) => n.type === 'button' && text(n) === 'Installieren').length, 0, 'iPhone has no install button')
+    nodes(view.tree, (n) => n.type === 'button' && n.props['aria-label'] === 'Hinweis für diese Sitzung ausblenden')[0].props.onClick()
+    view.render()
+    assert.equal(view.tree, null)
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'navigator', previous)
+    else delete globalThis.navigator
+  }
+})
+
+test('the service worker caches nothing and handles no requests (FR-28.5, SC-052)', () => {
+  const worker = fs.readFileSync(path.resolve(__dirname, '../public/sw.js'), 'utf8')
+  assert.doesNotMatch(worker, /addEventListener\(\s*['"]fetch['"]/)
+  assert.doesNotMatch(worker, /caches\.|CacheStorage|importScripts/)
+  const manifest = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../public/manifest.webmanifest'), 'utf8'))
+  for (const size of ['192x192', '512x512']) {
+    const icon = manifest.icons.find((entry) => entry.sizes === size && entry.type === 'image/png')
+    assert.ok(icon && fs.existsSync(path.resolve(__dirname, '../public', icon.src.slice(1))), `PNG icon ${size}`)
+  }
+})
+
+function runServiceWorker() {
+  const listeners = {}
+  const shown = []
+  const opened = []
+  const self = {
+    location: { origin: 'https://raid.example' },
+    addEventListener: (type, fn) => { listeners[type] = fn },
+    skipWaiting: () => {},
+    registration: { showNotification: (title, options) => { shown.push({ title, options }); return Promise.resolve() } },
+    clients: { claim: () => Promise.resolve(), matchAll: () => Promise.resolve([]), openWindow: (url) => { opened.push(url); return Promise.resolve() } },
+  }
+  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../public/sw.js'), 'utf8'), { self, URL })
+  const fire = (type, event) => {
+    let pending = Promise.resolve()
+    listeners[type]({ ...event, waitUntil: (p) => { pending = p } })
+    return pending
+  }
+  return { listeners, shown, opened, fire }
+}
+
+test('a push shows only a fixed German text for its kind (FR-32, SC-053)', async () => {
+  const sw = runServiceWorker()
+  const data = (value) => ({ json: () => JSON.parse(value) })
+  await sw.fire('push', { data: data('{"kind":"poll","title":"Geheimer Titel"}') })
+  await sw.fire('push', { data: data('{"kind":"raid"}') })
+  await sw.fire('push', { data: data('{"kind":"roster"}') })
+  await sw.fire('push', { data: data('{"kind":"replacement","player":"Geheim"}') })
+  await sw.fire('push', { data: data('{"kind":"<b>unbekannt</b>"}') })
+  await sw.fire('push', { data: { json: () => { throw new Error('not json') } } })
+  await sw.fire('push', { data: null })
+  assert.deepEqual(sw.shown.map((n) => n.options.body), [
+    'Es gibt eine neue Umfrage.',
+    'Es wurde ein neuer Raid geplant.',
+    'Du stehst in einer Raid-Aufstellung.',
+    'Du wirst als Ersatz angefragt.',
+    'Es gibt Neuigkeiten in RAID.',
+    'Es gibt Neuigkeiten in RAID.',
+    'Es gibt Neuigkeiten in RAID.',
+  ])
+  assert.ok(sw.shown.every((n) => n.title === 'RAID' && !JSON.stringify(n).includes('Geheim') && !JSON.stringify(n).includes('<b>')))
+  await sw.fire('notificationclick', { notification: { close: () => {}, data: sw.shown[0].options.data } })
+  assert.deepEqual(sw.opened, ['https://raid.example/#/polls'])
+})
+
+test('push opt-in states, including iPhone without installation (FR-32)', () => {
+  const s = setup({ id: 1, role: 'MEMBER' })
+  const { pushAvailability, base64URLToBytes, subscriptionBody } = s.load('pushNotifications.ts')
+  const base = { hasPushAPI: true, isIOS: false, isStandalone: false, permission: 'default', serverEnabled: true }
+  assert.equal(pushAvailability(base), 'available')
+  assert.equal(pushAvailability({ ...base, serverEnabled: false }), 'server-off')
+  assert.equal(pushAvailability({ ...base, isIOS: true }), 'ios-install')
+  assert.equal(pushAvailability({ ...base, isIOS: true, isStandalone: true }), 'available')
+  assert.equal(pushAvailability({ ...base, hasPushAPI: false, permission: 'unsupported' }), 'unsupported')
+  assert.equal(pushAvailability({ ...base, permission: 'denied' }), 'denied')
+  assert.deepEqual(Array.from(base64URLToBytes('-_8')), [0xfb, 0xff])
+  assert.deepEqual(subscriptionBody({ endpoint: 'https://fcm.googleapis.com/x', expirationTime: null, keys: { p256dh: 'p', auth: 'a' } }), { endpoint: 'https://fcm.googleapis.com/x', p256dh: 'p', auth: 'a' })
+})
+
+test('push changes run one at a time and a failed one does not block the next (ADR 103)', async () => {
+  const s = setup({ id: 1, role: 'MEMBER' })
+  const { runExclusive } = s.load('pushNotifications.ts')
+  const events = []
+  let releaseFirst
+  const first = runExclusive(() => new Promise((resolve) => { events.push('first:start'); releaseFirst = () => { events.push('first:end'); resolve('a') } }))
+  const second = runExclusive(async () => { events.push('second:start'); throw new Error('boom') })
+  const third = runExclusive(async () => { events.push('third:start'); return 'c' })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(events, ['first:start'])
+  releaseFirst()
+  assert.equal(await first, 'a')
+  await assert.rejects(second, /boom/)
+  assert.equal(await third, 'c')
+  assert.deepEqual(events, ['first:start', 'first:end', 'second:start', 'third:start'])
+})
+
+const pushCheckInHarness = () => {
+  const subscription = { endpoint: 'https://fcm.googleapis.com/x', drops: 0, unsubscribe: () => { subscription.drops++; return Promise.resolve(true) } }
+  return subscription
+}
+const immediateQueue = (step) => step(new AbortController().signal)
+const settle = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+test('the push check-in keeps only a subscription the server confirms and fails closed (FR-32.3, ADR 103)', async () => {
+  const s = setup({ id: 1, role: 'MEMBER' })
+  const { checkInWithDeadline } = s.load('pushNotifications.ts')
+  const run = (subscription, ask, deadlineMs = 1000) => checkInWithDeadline({ queue: immediateQueue, getSubscription: () => Promise.resolve(subscription), ask, deadlineMs })
+
+  assert.equal(await run(null, () => Promise.resolve(true)), 'none')
+  const own = pushCheckInHarness()
+  assert.equal(await run(own, () => Promise.resolve(true)), 'active')
+  assert.equal(own.drops, 0)
+  const foreign = pushCheckInHarness()
+  assert.equal(await run(foreign, () => Promise.resolve(false)), 'dropped')
+  assert.equal(foreign.drops, 1)
+  const failed = pushCheckInHarness()
+  assert.equal(await run(failed, () => Promise.reject(new Error('offline'))), 'dropped')
+  assert.equal(failed.drops, 1)
+  let signal
+  const hanging = pushCheckInHarness()
+  assert.equal(await run(hanging, (_endpoint, given) => { signal = given; return new Promise(() => {}) }, 20), 'timeout')
+  await settle(5)
+  assert.equal(hanging.drops, 1)
+  assert.equal(signal.aborted, true)
+})
+
+test('a stalled unsubscribe never holds the check-in (ADR 103)', async () => {
+  const s = setup({ id: 1, role: 'MEMBER' })
+  const { checkInWithDeadline } = s.load('pushNotifications.ts')
+  const stalled = { endpoint: 'https://fcm.googleapis.com/x', drops: 0, unsubscribe: () => { stalled.drops++; return new Promise(() => {}) } }
+  const started = Date.now()
+  const outcome = await checkInWithDeadline({ queue: immediateQueue, getSubscription: () => Promise.resolve(stalled), ask: () => Promise.resolve(false), deadlineMs: 1000 })
+  assert.equal(outcome, 'dropped')
+  assert.equal(stalled.drops, 1)
+  assert.ok(Date.now() - started < 500, 'the check-in waited for unsubscribe')
+})
+
+test('a push step that never finishes ends at the deadline and still drops the subscription (ADR 103)', async () => {
+  const s = setup({ id: 1, role: 'MEMBER' })
+  const { checkInWithDeadline, runExclusive } = s.load('pushNotifications.ts')
+  const subscription = pushCheckInHarness()
+  const blocked = () => new Promise(() => {})
+  let asked = false
+  const outcome = await checkInWithDeadline({ queue: blocked, getSubscription: () => Promise.resolve(subscription), ask: () => { asked = true; return Promise.resolve(true) }, deadlineMs: 20 })
+  assert.equal(outcome, 'timeout')
+  await settle(5)
+  assert.equal(subscription.drops, 1)
+  assert.equal(asked, false)
+  // The real queue does not let one stalled step hold the next one forever.
+  void runExclusive(() => new Promise(() => {}), 20)
+  assert.equal(await runExclusive(async () => 'next', 20), 'next')
+})
+
+test('a timed-out check-in leaves a subscription alone that a newer change created (ADR 103)', async () => {
+  const s = setup({ id: 1, role: 'MEMBER' })
+  const { checkInWithDeadline } = s.load('pushNotifications.ts')
+  const previous = { ...pushCheckInHarness(), endpoint: 'https://fcm.googleapis.com/previous' }
+  const newer = { ...pushCheckInHarness(), endpoint: 'https://fcm.googleapis.com/newer' }
+  let held = previous
+  newer.unsubscribe = () => { newer.drops++; return Promise.resolve(true) }
+  const outcome = await checkInWithDeadline({
+    queue: immediateQueue,
+    getSubscription: () => Promise.resolve(held),
+    // While the server does not answer, the player turns push on again and the browser gets a new subscription.
+    ask: () => { held = newer; return new Promise(() => {}) },
+    deadlineMs: 20,
+  })
+  assert.equal(outcome, 'timeout')
+  await settle(5)
+  assert.equal(newer.drops, 0, 'the newer subscription was dropped by the old check-in')
+})
+
+test('a push change that starts after the wait limit cancels the stalled one (ADR 103)', async () => {
+  const s = setup({ id: 1, role: 'MEMBER' })
+  const { runExclusive } = s.load('pushNotifications.ts')
+  let stalledSignal
+  const stalled = runExclusive((signal) => { stalledSignal = signal; return settle(60).then(() => signal.aborted) }, 20)
+  const newer = await runExclusive(async (signal) => signal.aborted, 20)
+  assert.equal(newer, false, 'the newer change runs normally')
+  assert.equal(await stalled, true, 'the stalled change sees it was cancelled')
+  assert.equal(stalledSignal.aborted, true)
+  // A read-only step waits the same way but cancels nothing.
+  let readSignal
+  const slow = runExclusive((signal) => { readSignal = signal; return settle(60) }, 20)
+  await runExclusive(async () => undefined, 20, false)
+  await slow
+  assert.equal(readSignal.aborted, false)
+})
+
+test('a cancelled enable keeps a subscription that existed before and removes only one it created (ADR 103)', async () => {
+  const s = setup({ id: 1, role: 'MEMBER' })
+  const { enableSubscription } = s.load('pushNotifications.ts')
+  const browserSub = (endpoint) => {
+    const sub = { endpoint, drops: 0, unsubscribe: () => { sub.drops++; return Promise.resolve(true) }, toJSON: () => ({ endpoint, keys: { p256dh: 'p', auth: 'a' } }) }
+    return sub
+  }
+
+  // An existing subscription, a stalled enable, and a newer change that cancels it.
+  const existing = browserSub('https://fcm.googleapis.com/existing')
+  let controller = new AbortController()
+  let registered = 0
+  const stalledExisting = enableSubscription({
+    getSubscription: () => settle(30).then(() => existing),
+    subscribe: () => Promise.reject(new Error('must not subscribe')),
+    register: () => { registered++; return Promise.resolve() },
+  }, controller.signal)
+  controller.abort()
+  await assert.rejects(stalledExisting, /superseded/)
+  assert.equal(existing.drops, 0, 'the existing subscription was removed by the cancelled enable')
+  assert.equal(registered, 0)
+
+  // Cancelled while the browser created a new subscription: that one is removed again.
+  const fresh = browserSub('https://fcm.googleapis.com/fresh')
+  controller = new AbortController()
+  const stalledCreate = enableSubscription({
+    getSubscription: () => Promise.resolve(null),
+    subscribe: () => settle(30).then(() => fresh),
+    register: () => { registered++; return Promise.resolve() },
+  }, controller.signal)
+  await settle(5)
+  controller.abort()
+  await assert.rejects(stalledCreate, /superseded/)
+  assert.equal(fresh.drops, 1)
+  assert.equal(registered, 0)
+
+  // Cancelled before anything happened: nothing is created.
+  controller = new AbortController()
+  controller.abort()
+  let subscribed = 0
+  await assert.rejects(enableSubscription({ getSubscription: () => Promise.resolve(null), subscribe: () => { subscribed++; return Promise.resolve(fresh) }, register: () => Promise.resolve() }, controller.signal), /superseded/)
+  assert.equal(subscribed, 0)
+
+  // Cancelled while the server request runs: an existing subscription still stays.
+  const kept = browserSub('https://fcm.googleapis.com/kept')
+  controller = new AbortController()
+  const cancelledRegister = enableSubscription({
+    getSubscription: () => Promise.resolve(kept),
+    subscribe: () => Promise.reject(new Error('must not subscribe')),
+    register: (_sub, signal) => new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')))),
+  }, controller.signal)
+  await settle(5)
+  controller.abort()
+  await assert.rejects(cancelledRegister, /aborted/)
+  assert.equal(kept.drops, 0)
+
+  // Not cancelled: a failed registration removes the subscription the server does not know.
+  const unknown = browserSub('https://fcm.googleapis.com/unknown')
+  await assert.rejects(enableSubscription({ getSubscription: () => Promise.resolve(unknown), subscribe: () => Promise.reject(new Error('no')), register: () => Promise.reject(new Error('server')) }, new AbortController().signal), /server/)
+  assert.equal(unknown.drops, 1)
+})
+
+test('a late check-in answer after the deadline changes nothing (ADR 103)', async () => {
+  const s = setup({ id: 1, role: 'MEMBER' })
+  const { checkInWithDeadline } = s.load('pushNotifications.ts')
+  const subscription = pushCheckInHarness()
+  const outcome = await checkInWithDeadline({ queue: immediateQueue, getSubscription: () => Promise.resolve(subscription), ask: () => settle(60).then(() => true), deadlineMs: 20 })
+  assert.equal(outcome, 'timeout')
+  await settle(80)
+  assert.equal(subscription.drops, 1, 'dropped once at the deadline and not kept by the late answer')
+})
+
+test('every sign-in path checks push in before the player is shown as signed in (ADR 103)', () => {
+  const read = (file) => fs.readFileSync(path.resolve(__dirname, '..', file), 'utf8')
+  const auth = read('src/auth.tsx')
+  // login, MFA code, security key, and session load: each awaits the check-in before setPlayer.
+  assert.equal((auth.match(/await checkInPush\(\)\s*\n(\s*\/\/[^\n]*\n)?\s*if \(requestVersion === version\.current\)/g) ?? []).length, 4)
+  const push = read('src/pushNotifications.ts')
+  assert.doesNotMatch(push, /localStorage/)
+  assert.match(push, /\/api\/v1\/push\/subscriptions\/sync/)
+  const settings = read('src/components/PushNotificationSettings.tsx')
+  assert.match(settings, /await pushActiveOnThisDevice\(\)/)
+  assert.match(settings, /addEventListener\('visibilitychange'/)
+  // The permission prompt stays outside the queue so it still belongs to the click.
+  assert.match(push, /requestPermission\(\)[\s\S]*await runExclusive\(/)
+})
+
+test('the browser is asked for notification permission only after a click (FR-32)', () => {
+  const sources = ['src/pushNotifications.ts', 'src/components/PushNotificationSettings.tsx', 'src/auth.tsx', 'src/App.tsx', 'src/components/PWAInstall.tsx']
+    .map((file) => fs.readFileSync(path.resolve(__dirname, '..', file), 'utf8'))
+  const calls = sources.join('\n').match(/requestPermission\(/g) ?? []
+  assert.equal(calls.length, 1)
+  assert.match(sources[0], /export async function enablePush[\s\S]*requestPermission\(/)
+  assert.match(sources[2], /if \(browserHasPushAPI\(\)\) await disablePushOnLogout\(\)\s*\n\s*try \{\s*\n\s*await api\.post<void>\('\/api\/v1\/auth\/logout'\)/)
+})
+
+const statisticsFixture = {
+  raids_by_status: [{ status: 'PLANNED', count: 1 }, { status: 'OPEN', count: 0 }, { status: 'COMPLETED', count: 3 }, { status: 'CANCELLED', count: 0 }],
+  class_distribution: [{ class: 'Magier', count: 2 }],
+  role_history: [{ role: 'TANK', count: 4 }],
+  loot_by_class: [{ class: 'Magier', count: 5 }],
+  top_attendance: [{ player_id: 3, player_name: 'Anna', count: 3 }],
+  top_loot: [{ player_id: 3, player_name: 'Anna', count: 5 }],
+}
+
+test('TestReqStats011_AC01 statistics render from the endpoint without a session', async () => {
+  const s = setup(null)
+  const view = s.mount(s.load('pages/Statistics.tsx').StatisticsPage)
+  s.requests[0].resolve(statisticsFixture)
+  await flush(view)
+  const cards = nodes(view.tree, (n) => typeof n.type === 'function' && n.type.name === 'StatCard').map((n) => [n.props.label, n.props.value])
+  assert.deepEqual(cards, [['Raids', 4], ['Archivierte Raids', 3], ['Aktive Charaktere', 2], ['Loot-Einträge', 5]])
+  const tables = nodes(view.tree, (n) => typeof n.type === 'function' && n.type.name === 'LeaderTable')
+  assert.deepEqual(tables.map((n) => n.props.rows[0].player_name), ['Anna', 'Anna'])
+  const app = fs.readFileSync(path.resolve(__dirname, '../src/App.tsx'), 'utf8')
+  assert.match(app, /path !== '\/addons' && !path\.startsWith\('\/addons\/'\) && path !== '\/statistics'/)
+})
+
+test('TestReqStats011_AC02 the page calls only the statistics endpoint', async () => {
+  const s = setup(null)
+  const view = s.mount(s.load('pages/Statistics.tsx').StatisticsPage)
+  s.requests[0].resolve(statisticsFixture)
+  await flush(view)
+  assert.deepEqual(s.requests.map((r) => `${r.method} ${r.url}`), ['get /api/v1/statistics'])
+})
+
+test('TestReqStats011_AC03 a failing endpoint shows the shared error component', async () => {
+  const s = setup(null)
+  const view = s.mount(s.load('pages/Statistics.tsx').StatisticsPage)
+  s.requests[0].reject(new Error('down'))
+  await flush(view)
+  const errors = nodes(view.tree, (n) => typeof n.type === 'function' && n.type.name === 'ErrorMessage')
+  assert.equal(errors.length, 1)
+  assert.match(text(errors[0]), /Statistiken konnten nicht geladen werden/)
+})
+
+test('the class icons are bundled with the site', () => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  for (const name of ['deathknight', 'druid', 'hunter', 'mage', 'paladin', 'priest', 'shaman', 'rogue', 'warlock', 'warrior']) {
+    assert.ok(fs.statSync(path.join(__dirname, '..', 'public', 'class-icons', `classicon_${name}.jpg`)).size > 0)
+  }
+})
+
+test('the EP-floor warning names the player and the points not taken and asks before saving', () => {
+  const { EpShortfallWarning } = setup().load('components/EpShortfallWarning.tsx')
+  let confirmed = 0
+  let cancelled = 0
+  const view = setup().mount(EpShortfallWarning, {
+    shortfalls: [{ player_id: 3, player_name: 'Sternfall', balance: 5, points_taken: 5, points_not_taken: 5 }],
+    pending: false,
+    onConfirm: () => { confirmed++ },
+    onCancel: () => { cancelled++ },
+  })
+  assert.match(text(view.tree), /Sternfall\s*: Es werden nur\s+5\s+EP abgezogen,\s+5\s+EP werden nicht abgezogen/)
+  const buttons = nodes(view.tree, (n) => n.type === 'button')
+  buttons.find((b) => /Trotzdem speichern/.test(text(b))).props.onClick()
+  buttons.find((b) => /Abbrechen/.test(text(b))).props.onClick()
+  assert.equal(confirmed, 1)
+  assert.equal(cancelled, 1)
+})
+
+test('an Admin confirms before anonymising another player and a declined confirmation sends nothing (FR-30.2)', async () => {
+  const s = setup()
+  const view = s.mount(s.load('pages/PlayerDetail.tsx').PlayerDetailPage, { playerID: 2 })
+  resolvePlayer(s, 2)
+  await flush(view)
+  const anonymiseForm = () => nodes(view.tree, (node) => node.type === 'form' && node.props.onSubmit && nodes(node, (child) => child.type === 'button').some((b) => text(b) === 'Spieler anonymisieren'))[0]
+  assert.ok(anonymiseForm(), 'the anonymise form is shown to Admins on other profiles')
   s.confirmAnswers.push(false)
-  button(view, 'Ich kann nicht kommen').props.onClick()
-  assert.match(s.confirms[0], /aus der Aufstellung entfernt und deine Anmeldung zurückgezogen/)
-  assert.equal(writes(s).length, 0, 'cancelled refusal must not be sent')
-  button(view, 'Ich bin unsicher').props.onClick()
-  assert.equal(s.confirms.length, 1, 'unsure needs no confirmation')
-  assert.deepEqual(writes(s)[0].body, { reason: '', status: 'TENTATIVE' })
+  await anonymiseForm().props.onSubmit({ preventDefault() {} })
+  assert.match(s.confirms[0], /anonymisieren/)
+  assert.equal(writes(s).length, 0)
+  void anonymiseForm().props.onSubmit({ preventDefault() {} })
+  await flush(view)
+  assert.equal(writes(s).length, 1)
+  assert.equal(writes(s)[0].url, '/api/v1/players/2/anonymise')
+  writes(s)[0].resolve({})
+})
+
+test('the own profile offers no anonymise action', async () => {
+  const s = setup()
+  const view = s.mount(s.load('pages/PlayerDetail.tsx').PlayerDetailPage, { playerID: 1 })
+  resolvePlayer(s, 1)
+  await flush(view)
+  assert.equal(button(view, 'Spieler anonymisieren'), undefined)
+})
+
+test('TestReqRaid017_AC01 addon import asks once per missing boss and requires both choices', async () => {
+  const s = setup()
+  const view = s.mount(s.load('components/AddonLootImport.tsx').AddonLootImport, { raidID: 1, onImported: async () => {} })
+  nodes(view.tree, (n) => n.type === 'textarea')[0].props.onChange(change('RS1|LOOT|1|Recorder|1'))
+  view.render()
+  button(view, 'Vorschau').props.onClick()
+  const row = (key, boss) => ({ line_key: key, line_number: Number(key), state: 'given', item_id: 'item', item_name: 'Item', character_id: 10, character_name: 'Mage', recipient_name: 'Mage', catalog_boss_id: boss, boss_options: [{ id: boss, name: boss }], award_method: 'MAIN', is_importable: true, is_already_imported: false, is_unclaimed: false, warnings: [], errors: [] })
+  writes(s)[0].resolve({ raid_id: 1, recorder: 'Recorder', warnings: [], recipient_options: [{ character_id: 10, character_name: 'Mage' }], rows: [row('1', 'Boss A'), row('2', 'Boss A'), row('3', 'Boss B')], missing_kills: [{ boss_id: 'Boss A', boss_name: 'Boss A', difficulties: ['NORMAL', 'HEROIC'] }, { boss_id: 'Boss B', boss_name: 'Boss B', difficulties: ['NORMAL'] }] })
+  await flush(view)
+  assert.equal(nodes(view.tree, (n) => n.type === 'select' && n.props['aria-label']?.startsWith('Schwierigkeit für ')).length, 2)
+  assert.equal(button(view, '3 Gegenstände übernehmen').props.disabled, true)
+  select(view, 'Schwierigkeit für Boss A').props.onChange(change('HEROIC'))
+  view.render()
+  assert.equal(button(view, '3 Gegenstände übernehmen').props.disabled, true)
+  select(view, 'Schwierigkeit für Boss B').props.onChange(change('NORMAL'))
+  view.render()
+  assert.equal(button(view, '3 Gegenstände übernehmen').props.disabled, false)
+  button(view, '3 Gegenstände übernehmen').props.onClick()
+  assert.deepEqual(writes(s)[1].body.selections.map((row) => row.difficulty), ['HEROIC', 'HEROIC', 'NORMAL'])
+  writes(s)[1].reject(new Error('offline'))
+  await flush(view)
+})
+
+test('Admin reset codes appear once and replace direct password entry (REQ-ACCOUNT-017)', async () => {
+  const s = setup()
+  const view = s.mount(s.load('pages/PlayerDetail.tsx').PlayerDetailPage, { playerID: 2 })
+  resolvePlayer(s, 2)
+  await flush(view)
+  assert.equal(nodes(view.tree, (n) => n.props['aria-label'] === 'Passwort (leer = unverändert)').length, 0)
+  button(view, 'Reset-Code erstellen').props.onClick()
+  const request = s.requests.find((r) => r.url.endsWith('/2/reset-code'))
+  request.resolve({ code: 'BD-ONCE-ONLY-CODE' })
+  await flush(view)
+  assert.match(text(view.tree), /nur jetzt angezeigt/)
+  assert.equal(nodes(view.tree, (n) => n.props['aria-label'] === 'Reset-Code')[0].props.value, 'BD-ONCE-ONLY-CODE')
+  view.render({ playerID: 3 })
+  resolvePlayer(s, 3)
+  await flush(view)
+  assert.equal(nodes(view.tree, (n) => n.props['aria-label'] === 'Reset-Code').length, 0)
+})
+
+test('reset password page submits once and clears the secret after success (REQ-ACCOUNT-018)', async () => {
+  const s = setup(null)
+  const view = s.mount(s.load('pages/ResetPassword.tsx').ResetPasswordPage)
+  nodes(view.tree, (n) => n.props['aria-label'] === 'Reset-Code')[0].props.onChange(change('BD-CODE-ONLY-ONCE'))
+  nodes(view.tree, (n) => n.props['aria-label'] === 'Neues Passwort')[0].props.onChange(change('new-password-123'))
+  view.render()
+  const handler = form(view).props.onSubmit
+  const first = handler(event)
+  await handler(event)
+  assert.equal(writes(s).length, 1)
+  assert.deepEqual(writes(s)[0].body, { code: 'BD-CODE-ONLY-ONCE', password: 'new-password-123' })
+  writes(s)[0].resolve(undefined)
+  await first
+  await flush(view)
+  assert.match(text(view.tree), /Dein Passwort wurde geändert/)
+  assert.equal(nodes(view.tree, (n) => n.type === 'input').length, 0)
+})
+
+test('only Admins can start the personal-data download (REQ-PRIVACY-012)', async () => {
+  const s = setup()
+  const downloads = []
+  s.api.downloadJSON = async (...args) => downloads.push(args)
+  const view = s.mount(s.load('pages/PlayerDetail.tsx').PlayerDetailPage, { playerID: 2 })
+  resolvePlayer(s, 2)
+  await flush(view)
+  button(view, 'Daten als JSON herunterladen').props.onClick()
+  await flush(view)
+  assert.deepEqual(downloads, [['/api/v1/players/2/export', 'spieler-2.json']])
+  const member = setup({ id: 2, role: 'MEMBER' })
+  const own = member.mount(member.load('pages/PlayerDetail.tsx').PlayerDetailPage, { playerID: 2 })
+  resolvePlayer(member, 2)
+  await flush(own)
+  assert.equal(button(own, 'Daten als JSON herunterladen'), undefined)
+})
+
+test('visitor search limit is shown in German on registration (REQ-ACCOUNT-014)', async () => {
+  const s = setup(null)
+  const { ApiError } = s.load('api.ts')
+  const view = s.mount(s.load('pages/Login.tsx').LoginPage)
+  button(view, 'Code anfordern').props.onClick()
+  view.render()
+  input(view, 'Mindestens 3 Zeichen').props.onChange(change('Mage'))
+  view.render()
+  const pending = button(view, 'Suchen').props.onClick()
+  const request = s.requests.find((r) => r.url.includes('/external/rising-gods/characters'))
+  request.reject(new ApiError(429, 'search_limit', 'Zu viele Anfragen. Bitte in zehn Minuten erneut versuchen.'))
+  await pending
+  await flush(view)
+  assert.match(text(view.tree), /Zu viele Anfragen.*zehn Minuten/)
+})
+
+test('calendar answers are previewed first; only ticked proposals are applied (ADR 134)', async () => {
+  const s = setup({ id: 1, role: 'RAIDASSISTENT' })
+  let reloads = 0
+  const view = s.mount(s.load('components/AddonCalendarImport.tsx').AddonCalendarImport, { raidID: 8, onImported: async () => { reloads++ } })
+  const row = (id, name, answer, action, notes = []) => ({ line_number: id, name, answer, status: 'known', character_id: id, character_name: name, player_id: id, class: 'Magier', website_states: id === 21 ? ['roster'] : [], roster_character: '', action, spec: '', notes, errors: [] })
+  nodes(view.tree, (n) => n.type === 'textarea')[0].props.onChange(change('RS2;CAL;8;Leitung;1'))
+  view.render()
+  button(view, 'Abgleichen').props.onClick()
+  assert.equal(writes(s)[0].url, '/api/v1/raids/8/addon-calendar-import/preview')
+  writes(s)[0].resolve({ raid_id: 8, header_raid_id: 8, recorder: 'Leitung', warnings: [], rows: [
+    row(20, 'Zusager', 'accepted', 'signup'),
+    row(21, 'Absager', 'declined', 'decline', ['Bleibt mit Absager in der Aufstellung; dort lässt sich Ersatz suchen.']),
+    row(22, 'Still', 'invited', 'none'),
+  ] })
+  await flush(view)
+  assert.match(text(view.tree), /An der Aufstellung ändert sich dabei nichts/)
+  assert.match(text(view.tree), /Bleibt mit Absager in der Aufstellung/)
+  const boxes = nodes(view.tree, (n) => n.type === 'input' && n.props.type === 'checkbox')
+  assert.equal(boxes.length, 2, 'a row without a proposal cannot be ticked')
+  boxes[1].props.onChange({ target: { checked: false } })
+  view.render()
+  button(view, '1 Antwort übernehmen').props.onClick()
+  assert.equal(writes(s)[1].url, '/api/v1/raids/8/addon-calendar-import')
+  assert.deepEqual(writes(s)[1].body, { payload: 'RS2;CAL;8;Leitung;1', selections: [{ character_id: 20, action: 'signup' }] })
+  writes(s)[1].resolve([{ character_id: 20, character_name: 'Zusager', status: 'signed_up', code: '', message: '' }])
+  await flush(view)
+  assert.equal(reloads, 1)
+  assert.match(text(view.tree), /Zusager.*Angemeldet/)
+})
+
+test('the calendar import needs every right its changes need (FR-20.18)', () => {
+  const { actionBits } = setup().load('raidPermissionTasks.ts')
+  assert.equal(actionBits.previewRoster, 2 ** 12)
+  assert.equal(actionBits.importCalendar, 2 ** 0 + 2 ** 4 + 2 ** 13)
 })

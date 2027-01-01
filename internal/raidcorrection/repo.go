@@ -7,11 +7,14 @@ import (
 
 	"raid-website/internal/attendance"
 	"raid-website/internal/audit"
+	"raid-website/internal/bosskill"
 	"raid-website/internal/character"
 	"raid-website/internal/enhancepoints"
 	"raid-website/internal/loot"
+	"raid-website/internal/lootcatalog"
 	"raid-website/internal/player"
 	"raid-website/internal/raid"
+	"raid-website/internal/unclaimedloot"
 )
 
 // Repo owns the transaction boundary for cross-domain corrections.
@@ -24,10 +27,13 @@ type Repo struct {
 	characters *character.Repo
 	points     *enhancepoints.Repo
 	audit      *audit.Repo
+	kills      *bosskill.Repo
+	unclaimed  *unclaimedloot.Service
 }
 
 func NewRepo(db bun.IDB) *Repo {
-	return &Repo{db: db, attendance: attendance.NewRepo(db), loot: loot.NewRepo(db), raids: raid.NewRepo(db), players: player.NewRepo(db), characters: character.NewRepo(db), points: enhancepoints.NewRepo(db), audit: audit.NewRepo(db)}
+	unclaimed := unclaimedloot.NewService(unclaimedloot.NewRepo(db), raid.NewRepo(db), lootcatalog.NewService(lootcatalog.NewRepo(db)))
+	return &Repo{unclaimed: unclaimed, db: db, attendance: attendance.NewRepo(db), loot: loot.NewRepo(db), raids: raid.NewRepo(db), players: player.NewRepo(db), characters: character.NewRepo(db), points: enhancepoints.NewRepo(db), audit: audit.NewRepo(db), kills: bosskill.NewRepo(db)}
 }
 
 func (r *Repo) WithTx(tx bun.Tx) *Repo { return NewRepo(tx) }
@@ -50,6 +56,13 @@ func (r *Repo) saveQuickAddRequest(ctx context.Context, raidID, actor int64, req
 // roster row; they only exist to replay a quick-add and reference the row by FK.
 func (r *Repo) deleteQuickAddRequests(ctx context.Context, attendanceID int64) error {
 	_, err := r.db.ExecContext(ctx, "DELETE FROM raid_quick_add_requests WHERE attendance_id = ?", attendanceID)
+	return err
+}
+
+// repointQuickAddRequests preserves the idempotency receipts when a bench row is
+// consumed by a replacement. A retry resolves to the final roster seat.
+func (r *Repo) repointQuickAddRequests(ctx context.Context, sourceAttendanceID, targetAttendanceID int64) error {
+	_, err := r.db.ExecContext(ctx, "UPDATE raid_quick_add_requests SET attendance_id = ? WHERE attendance_id = ?", targetAttendanceID, sourceAttendanceID)
 	return err
 }
 

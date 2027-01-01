@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"raid-website/internal/attendance"
 	"raid-website/internal/audit"
 	"raid-website/internal/raid"
@@ -27,23 +26,26 @@ var (
 	ErrTooLate   = errors.New("raid has already started")
 )
 
-// Choice is a player's requested character and spec.
+// Choice is a player's requested character with one or more specs (ADR 109).
+// Spec alone is the single-spec form; Specs wins when both are sent.
 type Choice struct {
-	CharacterID int64  `json:"character_id"`
-	Spec        string `json:"spec"`
+	CharacterID int64    `json:"character_id"`
+	Spec        string   `json:"spec"`
+	Specs       []string `json:"specs"`
 }
 
 // Entry presents a signup together with its current roster association.
 type Entry struct {
-	ID            int64  `json:"id"`
-	PlayerID      int64  `json:"player_id"`
-	CharacterID   int64  `json:"character_id"`
-	CharacterName string `json:"character_name"`
-	Class         string `json:"class"`
-	Spec          string `json:"spec"`
-	IsWithdrawn   bool   `json:"is_withdrawn"`
-	IsAccepted    bool   `json:"is_accepted"`
-	AttendanceID  int64  `json:"attendance_id"`
+	ID            int64    `json:"id"`
+	PlayerID      int64    `json:"player_id"`
+	CharacterID   int64    `json:"character_id"`
+	CharacterName string   `json:"character_name"`
+	Class         string   `json:"class"`
+	Spec          string   `json:"spec"`
+	Specs         []string `json:"specs"`
+	IsWithdrawn   bool     `json:"is_withdrawn"`
+	IsAccepted    bool     `json:"is_accepted"`
+	AttendanceID  int64    `json:"attendance_id"`
 }
 
 // Absence marks a player who announced not to attend (DECLINED) or who is not
@@ -144,7 +146,7 @@ func (s *Service) Overview(ctx context.Context, raidID int64) (*Overview, error)
 			if err != nil {
 				return reference(err)
 			}
-			entry := Entry{ID: row.ID, PlayerID: row.PlayerID, CharacterID: row.CharacterID, CharacterName: c.Name, Class: attendance.NormalizeClass(c.Class), Spec: row.Spec, IsWithdrawn: row.IsWithdrawn}
+			entry := Entry{ID: row.ID, PlayerID: row.PlayerID, CharacterID: row.CharacterID, CharacterName: c.Name, Class: attendance.NormalizeClass(c.Class), Spec: row.Spec, Specs: row.specList(), IsWithdrawn: row.IsWithdrawn}
 			for _, a := range roster {
 				if a.PlayerID == row.PlayerID {
 					entry.AttendanceID = a.ID
@@ -243,9 +245,13 @@ func (s *Service) Save(ctx context.Context, raidID, actor int64, choices []Choic
 			if c.PlayerID != actor {
 				return ErrForbidden
 			}
-			spec := strings.TrimSpace(choice.Spec)
-			if !slices.Contains(validation.ClassSpecs[attendance.NormalizeClass(c.Class)], spec) {
-				return ErrInvalid
+			specs, err := choiceSpecs(choice, validation.ClassSpecs[attendance.NormalizeClass(c.Class)])
+			if err != nil {
+				return err
+			}
+			encodedSpecs, err := json.Marshal(specs)
+			if err != nil {
+				return err
 			}
 			for _, a := range roster {
 				if a.PlayerID == actor && a.CharacterID == c.ID {
@@ -253,7 +259,7 @@ func (s *Service) Save(ctx context.Context, raidID, actor int64, choices []Choic
 				}
 			}
 			now := s.now()
-			row := signupRow{RaidID: raidID, PlayerID: actor, CharacterID: c.ID, Spec: spec, CreatedAt: now, UpdatedAt: now}
+			row := signupRow{RaidID: raidID, PlayerID: actor, CharacterID: c.ID, Spec: specs[0], Specs: string(encodedSpecs), CreatedAt: now, UpdatedAt: now}
 			var before any
 			for _, existing := range rows {
 				if existing.CharacterID == c.ID {
@@ -326,7 +332,7 @@ func SpecRole(spec string) validation.AttendanceRole {
 var ErrAlreadySignedUp = errors.New("character already signed up")
 
 // SubmitForPlayer lets raid staff sign a player's character up, e.g. because
-// the player accepted the raid's invite in the game calendar (ADR 092). It
+// the player accepted the raid's invite in the game calendar (ADR 134). It
 // needs RAIDASSISTENT and an active raid, but not an open signup window: staff
 // may still review and accept choices after closing (ADR 033). An existing
 // pending choice is left as it is; a withdrawn one is submitted again with spec.
@@ -352,6 +358,10 @@ func (s *Service) SubmitForPlayer(ctx context.Context, raidID, actor, characterI
 		if !slices.Contains(validation.ClassSpecs[attendance.NormalizeClass(c.Class)], spec) {
 			return ErrInvalid
 		}
+		encodedSpecs, err := json.Marshal([]string{spec})
+		if err != nil {
+			return err
+		}
 		roster, err := r.attendance.ListByRaid(ctx, raidID)
 		if err != nil {
 			return err
@@ -366,7 +376,7 @@ func (s *Service) SubmitForPlayer(ctx context.Context, raidID, actor, characterI
 			return err
 		}
 		now := s.now()
-		row := signupRow{RaidID: raidID, PlayerID: c.PlayerID, CharacterID: c.ID, Spec: spec, CreatedAt: now, UpdatedAt: now}
+		row := signupRow{RaidID: raidID, PlayerID: c.PlayerID, CharacterID: c.ID, Spec: spec, Specs: string(encodedSpecs), CreatedAt: now, UpdatedAt: now}
 		var before any
 		for _, existing := range rows {
 			if existing.CharacterID != c.ID {
@@ -401,9 +411,28 @@ func (s *Service) SubmitForPlayer(ctx context.Context, raidID, actor, characterI
 	})
 }
 
+// choiceSpecs returns the trimmed specs of a choice, each valid for the class
+// and listed once. The first one is the signup's default spec.
+func choiceSpecs(choice Choice, classSpecs []string) ([]string, error) {
+	requested := choice.Specs
+	if len(requested) == 0 {
+		requested = []string{choice.Spec}
+	}
+	specs := make([]string, 0, len(requested))
+	for _, spec := range requested {
+		spec = strings.TrimSpace(spec)
+		if !slices.Contains(classSpecs, spec) || slices.Contains(specs, spec) {
+			return nil, ErrInvalid
+		}
+		specs = append(specs, spec)
+	}
+	return specs, nil
+}
+
 // Accept creates attendance or explicitly switches an existing roster slot.
 // expectedAttendanceID prevents silently replacing a concurrently created slot.
-func (s *Service) Accept(ctx context.Context, raidID, id, actor, expectedAttendanceID, expectedCharacterID int64) error {
+// spec picks one of the signed-up specs; empty takes the first one.
+func (s *Service) Accept(ctx context.Context, raidID, id, actor, expectedAttendanceID, expectedCharacterID int64, spec string) error {
 	return s.repo.transaction(ctx, func(r *Repo) error {
 		if err := s.authorize(ctx, r, actor, validation.RoleRaidassistent); err != nil {
 			return err
@@ -426,7 +455,11 @@ func (s *Service) Accept(ctx context.Context, raidID, id, actor, expectedAttenda
 		if err != nil {
 			return reference(err)
 		}
-		if c.PlayerID != row.PlayerID || !slices.Contains(validation.ClassSpecs[attendance.NormalizeClass(c.Class)], row.Spec) {
+		spec = strings.TrimSpace(spec)
+		if spec == "" {
+			spec = row.Spec
+		}
+		if c.PlayerID != row.PlayerID || !slices.Contains(row.specList(), spec) || !slices.Contains(validation.ClassSpecs[attendance.NormalizeClass(c.Class)], spec) {
 			return ErrInvalid
 		}
 		roster, err := r.attendance.ListByRaid(ctx, raidID)
@@ -445,9 +478,9 @@ func (s *Service) Accept(ctx context.Context, raidID, id, actor, expectedAttenda
 		if current != nil && current.CharacterID == row.CharacterID {
 			return nil
 		}
-		role := SpecRole(row.Spec)
+		role := SpecRole(spec)
 		class := attendance.NormalizeClass(c.Class)
-		snapshot := raidcorrection.SnapshotPatch{CharacterName: &c.Name, Class: &class, Spec: &row.Spec}
+		snapshot := raidcorrection.SnapshotPatch{CharacterName: &c.Name, Class: &class, Spec: &spec}
 		var after *attendance.Attendance
 		if current == nil {
 			if expectedAttendanceID != 0 {
@@ -506,9 +539,7 @@ func (s *Service) absenceTarget(ctx context.Context, r *Repo, raidID, actor, tar
 
 // Decline records or updates an absence with an optional reason. status is
 // AbsenceDeclined ("kann nicht") or AbsenceTentative ("unsicher"); empty means declined.
-// A refusal also removes the player's roster rows (bench included) and
-// withdraws their open signups in the same transaction (ADR 093); loot in this
-// raid rejects it with raidcorrection.ErrHasLoot. "Unsicher" changes neither.
+// Neither changes the roster, the bench or a signup (FR-12.11).
 func (s *Service) Decline(ctx context.Context, raidID, actor, target int64, reason, status string) error {
 	reason = strings.TrimSpace(reason)
 	if len([]rune(reason)) > MaxAbsenceReason {
@@ -540,53 +571,11 @@ func (s *Service) Decline(ctx context.Context, raidID, actor, target int64, reas
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if status == AbsenceDeclined {
-			if err := s.leaveRaid(ctx, r, raidID, actor, target); err != nil {
-				return err
-			}
-		}
 		if err := r.saveAbsence(ctx, row); err != nil {
 			return err
 		}
 		return s.log(ctx, r, raidID, actor, action, before, row)
 	})
-}
-
-// leaveRaid takes a declining player out of the raid (ADR 093): their roster
-// rows are removed like a staff removal (ADR 076), then their open signups are
-// withdrawn. Removing the rows first turns accepted signups into open ones.
-func (s *Service) leaveRaid(ctx context.Context, r *Repo, raidID, actor, target int64) error {
-	roster, err := r.attendance.ListByRaid(ctx, raidID)
-	if err != nil {
-		return err
-	}
-	for _, a := range roster {
-		if a.PlayerID != target {
-			continue
-		}
-		if err := r.corrections.RemoveAttendance(ctx, raidID, a.ID, actor); err != nil {
-			return fmt.Errorf("remove roster row %d of declining player %d: %w", a.ID, target, err)
-		}
-	}
-	rows, err := r.list(ctx, raidID)
-	if err != nil {
-		return err
-	}
-	for _, row := range rows {
-		if row.PlayerID != target || row.IsWithdrawn {
-			continue
-		}
-		before := row
-		row.IsWithdrawn = true
-		row.UpdatedAt = s.now()
-		if err := r.save(ctx, &row); err != nil {
-			return err
-		}
-		if err := s.log(ctx, r, raidID, actor, "withdraw", before, row); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // Revoke removes an absence; it is idempotent.

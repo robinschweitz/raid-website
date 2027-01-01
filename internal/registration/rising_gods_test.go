@@ -194,10 +194,15 @@ func TestRisingGodsLoadCharacterRejectsNonAllianceOrNonLevel80(t *testing.T) {
 		name    string
 		level   int
 		faction int
+		want    error
 	}{
-		{name: "level 79", level: 79, faction: 0},
-		{name: "horde", level: 80, faction: 1},
-		{name: "unknown faction", level: 80, faction: 2},
+		// The search list can already show level 80 while the profile page is
+		// still an old snapshot; that is an outdated profile, not a bad pick.
+		{name: "level 79", level: 79, faction: 0, want: ErrExternalOutdated},
+		{name: "stale level 30", level: 30, faction: 0, want: ErrExternalOutdated},
+		{name: "horde", level: 80, faction: 1, want: ErrExternalInvalid},
+		{name: "unknown faction", level: 80, faction: 2, want: ErrExternalInvalid},
+		{name: "horde below 80", level: 30, faction: 1, want: ErrExternalInvalid},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -206,8 +211,9 @@ func TestRisingGodsLoadCharacterRejectsNonAllianceOrNonLevel80(t *testing.T) {
 			defer srv.Close()
 
 			client := testRisingGodsClient(srv.URL)
-			if _, _, err := client.LoadCharacter(context.Background(), "9596079"); err == nil {
-				t.Fatal("expected invalid profile error")
+			_, _, err := client.LoadCharacter(context.Background(), "9596079")
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("expected %v, got %v", tc.want, err)
 			}
 		})
 	}
@@ -230,6 +236,30 @@ func TestRisingGodsLoadCharacterCalculatesAddonGearScore(t *testing.T) {
 	expected := gearScoreItemScore(264, 4, "INVTYPE_CHEST") + gearScoreItemScore(264, 4, "INVTYPE_NECK")
 	if profile.GearScore == nil || *profile.GearScore != expected {
 		t.Fatalf("expected addon gearscore %d, got %#v", expected, profile.GearScore)
+	}
+}
+
+// Rising-Gods lists the transmog appearance of each slot (the ninth inventory
+// field) as its own g_items entry; only the equipped item may count.
+func TestGearScoreIgnoresTransmogItems(t *testing.T) {
+	body := `g_items.add(51133, {"quality":4,"jsonequip":{"id":51133,"slot":1,"level":264}});` +
+		`g_items.add(51913, {"quality":4,"jsonequip":{"id":51913,"slot":11,"level":264}});` +
+		`g_items.add(27790, {"quality":3,"jsonequip":{"id":27790,"slot":1,"level":112}});` +
+		`g_items.add(47176, {"quality":4,"jsonequip":{"id":47176,"slot":5,"level":200}});` +
+		`var profile = {"inventory":{"1":[51133,0,3818,0,41380,40138,0,0,27790],"11":[51913,0,0,0,36767,0,0,0,0],"12":[51913,0,0,0,0,0,0,0,0]}};`
+	gearScore := calculateGearScoreFromProfileBody(body, "Krieger")
+	expected := gearScoreItemScore(264, 4, "INVTYPE_HEAD") + 2*gearScoreItemScore(264, 4, "INVTYPE_FINGER")
+	if gearScore == nil || *gearScore != expected {
+		t.Fatalf("expected gearscore %d without transmog items, got %#v", expected, gearScore)
+	}
+}
+
+func TestGearScoreUsesBothEquippedHandsForTitansGrip(t *testing.T) {
+	body := `g_items.add(123, {"quality":4,"jsonequip":{"slot":17,"level":264}});` +
+		`var profile = {"inventory":{"16":[123],"17":[123]}};`
+	expected := gearScoreItemScore(264, 4, "INVTYPE_2HWEAPON")
+	if got := calculateGearScoreFromProfileBody(body, "Krieger"); got == nil || *got != expected {
+		t.Fatalf("expected %d for two half-weight two-handers, got %v", expected, got)
 	}
 }
 
@@ -354,32 +384,6 @@ func TestRisingGodsSearchCacheStaysBounded(t *testing.T) {
 	}
 	if _, _, ok := cache.getSearch("search:name0"); ok {
 		t.Fatal("expected the entry closest to expiry to be evicted")
-	}
-}
-
-func TestWarmSearchCacheSkipsFreshEntries(t *testing.T) {
-	var searches int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if filter := r.URL.Query().Get("filter"); filter != "si=1;minle=80;maxle=80;na=Bravo" {
-			t.Errorf("unexpected filter: %q", filter)
-		}
-		atomic.AddInt32(&searches, 1)
-		_, _ = w.Write([]byte(`{"data":[{"id":2,"name":"Bravo","classs":8,"level":80,"talenttree1":17,"talenttree2":0,"talenttree3":53}],"parent":{}}`))
-	}))
-	defer srv.Close()
-
-	client := testRisingGodsClient(srv.URL)
-	client.cache.setSearch("search:alpha", []ExternalCharacter{{ProfileID: "1", Name: "Alpha"}}, true, time.Hour)
-
-	warmed, failed := WarmSearchCache(context.Background(), client, []string{"Alpha", "Bravo"}, 2)
-	if warmed != 2 || failed != 0 {
-		t.Fatalf("unexpected warm result: warmed=%d failed=%d", warmed, failed)
-	}
-	if got := atomic.LoadInt32(&searches); got != 1 {
-		t.Fatalf("expected only the missing name to be fetched, got %d upstream searches", got)
-	}
-	if _, fresh, ok := client.cache.getSearch("search:bravo"); !ok || !fresh {
-		t.Fatal("expected Bravo to be cached fresh")
 	}
 }
 

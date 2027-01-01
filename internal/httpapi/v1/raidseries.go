@@ -6,22 +6,27 @@ import (
 	"time"
 
 	"raid-website/internal/lootcatalog"
+	"raid-website/internal/push"
 	"raid-website/internal/raid"
 	"raid-website/internal/raidseries"
 )
 
 type seriesRequest struct {
-	CatalogInstanceID *string `json:"catalog_instance_id"`
-	RaidSize          *int    `json:"raid_size"`
-	Name              *string `json:"name"`
-	NameTemplate      *string `json:"name_template"`
-	NextRaidNumber    *int    `json:"next_raid_number"`
-	RaidLeaderID      *int64  `json:"raid_leader_id"`
-	Weekdays          *[]int  `json:"weekdays"`
-	IntervalWeeks     *int64  `json:"interval_weeks"`
-	StartTime         *string `json:"start_time"`
-	Timezone          *string `json:"timezone"`
-	PlanWeeksAhead    *int    `json:"plan_weeks_ahead"`
+	CatalogInstanceID *string  `json:"catalog_instance_id"`
+	RaidSize          *int     `json:"raid_size"`
+	Name              *string  `json:"name"`
+	NameTemplate      *string  `json:"name_template"`
+	NextRaidNumber    *int     `json:"next_raid_number"`
+	RaidLeaderID      *int64   `json:"raid_leader_id"`
+	LeaderIDs         *[]int64 `json:"leader_ids"`
+	Weekdays          *[]int   `json:"weekdays"`
+	IntervalWeeks     *int64   `json:"interval_weeks"`
+	StartTime         *string  `json:"start_time"`
+	Timezone          *string  `json:"timezone"`
+	PlanWeeksAhead    *int     `json:"plan_weeks_ahead"`
+	// EPPoolID 0 means "no pool"; omitted keeps it, or on create uses the first pool.
+	EPPoolID *int64 `json:"ep_pool_id"`
+	EPAward  *int   `json:"ep_award"`
 }
 
 func (a *API) listRaidSeries(w http.ResponseWriter, r *http.Request) {
@@ -50,7 +55,8 @@ func (a *API) saveRaidSeries(w http.ResponseWriter, r *http.Request, update bool
 		BadRequest(w, "malformed json body")
 		return
 	}
-	series, err := raidseries.NewService(a.RaidSeries).Configure(r.Context(), id, raidseries.Changes{ActorID: actor, Name: req.Name, NameTemplate: req.NameTemplate, NextRaidNumber: req.NextRaidNumber, RaidLeaderID: req.RaidLeaderID, Weekdays: req.Weekdays, IntervalWeeks: req.IntervalWeeks, StartTime: req.StartTime, Timezone: req.Timezone, PlanWeeksAhead: req.PlanWeeksAhead, CatalogInstanceID: req.CatalogInstanceID, RaidSize: req.RaidSize})
+	// Changed EP settings reach the series' open raids in the same transaction (ADR 125).
+	series, epKept, err := raid.NewService(a.Raids).ConfigureSeries(r.Context(), id, raidseries.Changes{ActorID: actor, Name: req.Name, NameTemplate: req.NameTemplate, NextRaidNumber: req.NextRaidNumber, RaidLeaderID: req.RaidLeaderID, LeaderIDs: req.LeaderIDs, Weekdays: req.Weekdays, IntervalWeeks: req.IntervalWeeks, StartTime: req.StartTime, Timezone: req.Timezone, PlanWeeksAhead: req.PlanWeeksAhead, CatalogInstanceID: req.CatalogInstanceID, RaidSize: req.RaidSize, EPPoolID: req.EPPoolID, EPAward: req.EPAward})
 	if err != nil {
 		if !writeSeriesError(w, err) {
 			WriteError(w, http.StatusInternalServerError, "internal", "could not save series")
@@ -76,7 +82,17 @@ func (a *API) saveRaidSeries(w http.ResponseWriter, r *http.Request, update bool
 	if update {
 		status = http.StatusOK
 	}
-	WriteJSON(w, status, map[string]any{"data": series})
+	WriteJSON(w, status, map[string]any{"data": seriesResponse{Series: series, EPUnchangedRaids: epKept}})
+	if len(planned) > 0 {
+		a.notifyAll(w, r, push.KindRaid, actor)
+	}
+}
+
+// seriesResponse adds the open raids that kept their EP setting because they
+// already have EP transactions or item locks (ADR 125).
+type seriesResponse struct {
+	*raidseries.Series
+	EPUnchangedRaids []raid.RaidRef `json:"ep_unchanged_raids"`
 }
 
 type planSeriesRequest struct {
@@ -109,6 +125,9 @@ func (a *API) planRaidSeries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeListJSON(w, created)
+	if len(created) > 0 {
+		a.notifyAll(w, r, push.KindRaid, actor)
+	}
 }
 
 func writeSeriesError(w http.ResponseWriter, err error) bool {
@@ -121,6 +140,9 @@ func writeSeriesError(w http.ResponseWriter, err error) bool {
 	case errors.Is(err, raid.ErrOccurrenceConflict):
 		code = "occurrence_conflict"
 		status = http.StatusConflict
+	case errors.Is(err, raidseries.ErrPoolNotFound):
+		code = "ep_pool_not_found"
+		status = http.StatusNotFound
 	case errors.Is(err, raidseries.ErrNotFound):
 		code = "series_not_found"
 		status = http.StatusNotFound
@@ -128,6 +150,9 @@ func writeSeriesError(w http.ResponseWriter, err error) bool {
 		code = "invalid_series"
 	case errors.Is(err, raidseries.ErrLeaderNotFound):
 		code = "leader_not_found"
+	case errors.Is(err, raidseries.ErrLeadersInvalid):
+		code = "series_leaders_invalid"
+		status = http.StatusBadRequest
 	case errors.Is(err, raidseries.ErrSeriesRequired):
 		code = "series_required"
 		status = http.StatusConflict
@@ -152,6 +177,6 @@ func writeSeriesError(w http.ResponseWriter, err error) bool {
 	default:
 		return false
 	}
-	WriteError(w, status, code, err.Error())
+	WriteError(w, status, code, stableErrorMessage(code))
 	return true
 }

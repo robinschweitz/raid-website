@@ -51,7 +51,7 @@ type RosterPreviewRow struct {
 	SuggestedRole   validation.AttendanceRole `json:"suggested_role"`
 	SuggestLateJoin bool                      `json:"suggest_late_join"`
 	// PlayerInRosterAs names the character with which this character's player
-	// already holds a roster slot. Such a row cannot be added (ADR 092).
+	// already holds a roster slot. Such a row cannot be added (ADR 134).
 	PlayerInRosterAs string   `json:"player_in_roster_as"`
 	Errors           []string `json:"errors"`
 }

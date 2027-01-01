@@ -9,11 +9,10 @@ import (
 	"raid-website/internal/attendance"
 	"raid-website/internal/character"
 	"raid-website/internal/raid"
-	"raid-website/internal/raidcorrection"
 	"raid-website/internal/raidsignup"
 )
 
-// The game calendar sync (ADR 092) works in two directions:
+// The game calendar sync (ADR 134) works in two directions:
 //
 //   - website -> game: the invite export lists, after the roster, every player
 //     without a roster slot who answered on the website, with that answer.
@@ -188,7 +187,7 @@ type CalendarPreviewRow struct {
 	Notes           []string `json:"notes"`
 	Errors          []string `json:"errors"`
 	// absenceReason is the reason of the player's website absence; a calendar
-	// answer keeps it instead of writing calendarDeclineReason (ADR 093).
+	// answer keeps it instead of writing calendarDeclineReason.
 	absenceReason string
 }
 
@@ -312,7 +311,11 @@ func proposeCalendarAction(answer string, c *character.Character, state calendar
 	case CalendarAccepted, CalendarSignedUp:
 		switch {
 		case state.rosterCharacter != "":
-			return CalendarActionNone, "", []string{fmt.Sprintf("Steht schon mit %s in der Aufstellung.", state.rosterCharacter)}
+			notes := []string{fmt.Sprintf("Steht schon mit %s in der Aufstellung.", state.rosterCharacter)}
+			if state.absence != "" {
+				notes = append(notes, "Die Absage bzw. „unsicher“ auf der Webseite steht noch; bei Bedarf unter Anmeldungen zurücknehmen.")
+			}
+			return CalendarActionNone, "", notes
 		case state.pending[c.ID]:
 			return CalendarActionNone, "", []string{"Ist schon angemeldet."}
 		}
@@ -327,10 +330,7 @@ func proposeCalendarAction(answer string, c *character.Character, state calendar
 		}
 		notes := []string{"Wird als „kann nicht“ eingetragen."}
 		if state.rosterCharacter != "" {
-			notes = append(notes, fmt.Sprintf("Wird mit %s aus der Aufstellung entfernt.", state.rosterCharacter))
-		}
-		if len(state.pending) > 0 {
-			notes = append(notes, "Offene Anmeldung wird zurückgezogen.")
+			notes = append(notes, fmt.Sprintf("Bleibt mit %s in der Aufstellung; dort lässt sich Ersatz suchen.", state.rosterCharacter))
 		}
 		return CalendarActionDecline, "", append(notes, state.keptReasonNotes()...)
 	case CalendarTentative:
@@ -344,12 +344,13 @@ func proposeCalendarAction(answer string, c *character.Character, state calendar
 	return CalendarActionNone, "", []string{"Noch keine Antwort im Kalender."}
 }
 
-// keptReasonNotes tells staff that the website's reason stays (ADR 093).
+// keptReasonNotes tells staff that the website's reason stays. It does not
+// quote it: reading absence reasons is a right of its own (FR-12.15).
 func (state calendarState) keptReasonNotes() []string {
 	if state.absenceReason == "" {
 		return nil
 	}
-	return []string{fmt.Sprintf("Grund „%s“ bleibt erhalten.", state.absenceReason)}
+	return []string{"Der Grund auf der Webseite bleibt erhalten."}
 }
 
 // calendarReason is the absence reason a calendar refusal or unsure answer
@@ -452,7 +453,6 @@ func (s *Service) applyCalendarRow(ctx context.Context, raidID, actorID int64, r
 		err = s.signups.SubmitForPlayer(ctx, raidID, actorID, *row.CharacterID, row.Spec)
 		result.Status = ResultSignedUp
 	case CalendarActionDecline:
-		// Also removes the roster slot and withdraws open signups (ADR 093).
 		err = s.signups.Decline(ctx, raidID, actorID, playerID, calendarReason(row), raidsignup.AbsenceDeclined)
 		result.Status = ResultDeclined
 	case CalendarActionTentative:
@@ -463,8 +463,6 @@ func (s *Service) applyCalendarRow(ctx context.Context, raidID, actorID int64, r
 	case err == nil:
 	case errors.Is(err, raidsignup.ErrAlreadySignedUp):
 		result.Status = ResultUnchanged
-	case errors.Is(err, raidcorrection.ErrHasLoot):
-		result.Status, result.Code, result.Message = ResultFailed, "attendance_has_loot", "Spieler hat in diesem Raid schon Loot; zuerst den Loot zurückziehen"
 	case errors.Is(err, raidsignup.ErrInvalid):
 		result.Status, result.Code, result.Message = ResultFailed, "invalid_spec", "Die Main-Spec des Charakters passt nicht zu seiner Klasse; bitte am Charakter korrigieren"
 	case errors.Is(err, raidsignup.ErrRaidState), errors.Is(err, raidsignup.ErrTooLate):

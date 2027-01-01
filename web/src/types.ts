@@ -47,6 +47,10 @@ export interface Character {
   external_source: string
   external_profile_id: string
   external_profile_url: string
+  /** Last Rising-Gods reload; the owner may reload once per 7 days (FR-6.15). */
+  profile_reloaded_at?: string | null
+  /** Set once the owner chose the specs; reloads keep them (FR-6.16). */
+  specs_chosen_at?: string | null
   created_at: string
   updated_at: string
 }
@@ -83,6 +87,9 @@ export interface RegistrationRequest {
   updated_at: string
   // Redeemed requests: the player the code was used for (ADR 084).
   linked_player?: { player_id: number, player_name: string, username: string | null, used_at: string }
+  // Open new-account requests: a player without login owns a character with this name (SC-049).
+  name_match?: { player_id: number, player_name: string }
+  requester?: { player_id: number, player_name: string }
 }
 
 // Admin-only account overview (ADR 084).
@@ -112,6 +119,8 @@ export interface RegistrationCode {
   used_by_player_id: number | null
   used_by_username: string | null
   revoked_at: string | null
+  match_choice: '' | 'ATTACH' | 'NEW'
+  match_player_id: number | null
 }
 
 export interface AuditLogEntry {
@@ -145,8 +154,12 @@ export interface NameHistory {
 export type RaidStatus = 'PLANNED' | 'OPEN' | 'COMPLETED' | 'CANCELLED'
 
 export interface Raid {
+  staff_actions?: number
   id: number
   name: string
+  /** Copied from the series; null means no points and no ENHANCED or locks (ADR 113). */
+  ep_pool_id?: number | null
+  ep_award?: number
   raid_leader_id: number
   status: RaidStatus
   scheduled_start: string | null
@@ -173,6 +186,8 @@ export interface RaidSignup {
   character_name: string
   class: string
   spec: string
+  /** Signed-up specs, the first one is the default (ADR 109). */
+  specs?: string[]
   is_withdrawn: boolean
   is_accepted: boolean
   attendance_id: number
@@ -196,6 +211,43 @@ export interface SignupOverview {
   is_open: boolean
   entries: RaidSignup[]
   class_specs: Record<string, string[]>
+}
+
+export interface ReplacementCandidate {
+  player_id: number
+  character_id: number
+  character_name: string
+  class: string
+  spec: string
+  role: AttendanceRole
+  source: 'BENCH' | 'SIGNUP' | 'DIRECTORY'
+  stage: number
+  other_damage_group: boolean
+  gear_score: number | null
+  can_request: boolean
+  is_guest: boolean
+  recent_attendance_count: number
+  last_played_at: string | null
+  buffs: string[]
+  debuffs: string[]
+  new_buffs: string[]
+  new_debuffs: string[]
+  warnings: string[]
+}
+
+export interface ReplacementRequest {
+  id: number
+  raid_id: number
+  raid_name?: string
+  target_attendance_id: number
+  target_player_id: number
+  target_character_name?: string
+  candidate_player_id: number
+  candidate_character_name?: string
+  candidate_spec: string
+  candidate_role: AttendanceRole
+  status: 'PENDING' | 'ASSIGNED' | 'DECLINED' | 'LEAD_DECISION' | 'CANCELLED' | 'SUPERSEDED'
+  expires_at: string
 }
 
 export interface Attendance {
@@ -222,6 +274,8 @@ export interface RaidSeries {
   name_template: string
   next_raid_number: number
   raid_leader_id: number
+  /** All raid leaders in order; the first is raid_leader_id (ADR 112). */
+  leader_ids?: number[]
   weekdays: number[]
   interval_weeks: number
   start_time: string
@@ -229,6 +283,11 @@ export interface RaidSeries {
   plan_weeks_ahead?: number
   catalog_instance_id?: string | null
   raid_size?: number | null
+  /** EP pool of the series' raids; null means the raids give no points (ADR 113). */
+  ep_pool_id?: number | null
+  ep_award?: number
+  /** Open raids that kept their EP setting after a save, because they already have EP or locks (ADR 125). */
+  ep_unchanged_raids?: { id: number; name: string }[]
 }
 
 export interface CatalogSource {
@@ -277,6 +336,9 @@ export interface CatalogItem {
   dps?: number;
 }
 export type CatalogMode = 'NORMAL' | 'HEROIC' | 'HARDMODE'
+
+// A recorded boss kill of a raid (FR-29).
+export interface BossKill { id: number; raid_id: number; catalog_boss_id: string; boss: string; difficulty: CatalogMode }
 export const catalogModeLabels: Record<CatalogMode, string> = { NORMAL: 'Normal', HEROIC: 'Heroisch', HARDMODE: 'Hardmode' }
 export interface CatalogItemDrop extends CatalogItem {
   boss_id: string
@@ -306,6 +368,7 @@ export interface ArchiveResponse {
 }
 
 export interface LootAward {
+  difficulty?: string
   id: number
   raid_id: number
   boss: string
@@ -325,6 +388,8 @@ export interface LootAward {
   created_at: string
   updated_at: string
   token_award?: boolean
+  withdrawn_at?: string
+  withdrawn_reason?: string
 }
 
 export interface PointTransaction {
@@ -340,8 +405,12 @@ export interface PointTransaction {
   created_at: string
 }
 
+/** A separate EP balance; series choose one or none (ADR 113). */
+export interface EpPool { id: number; name: string }
+
 export interface PointsResponse {
   player_id: number
+  pool_id: number
   balance: number
   transactions: PointTransaction[]
 }
@@ -542,6 +611,7 @@ export interface AddonLootPreviewRow {
 }
 
 export interface AddonLootPreview {
+  missing_kills?: { boss_id: string; boss_name: string; difficulties: string[] }[]
   raid_id: number
   header_raid_id: number
   recorder: string
@@ -627,4 +697,20 @@ export interface AddonLootImportResult {
   character_name: string
   code: string
   message: string
+}
+
+export interface PlayerCount {
+  player_id: number
+  player_name: string
+  count: number
+}
+
+// Public aggregates of GET /api/v1/statistics (FR-27.3).
+export interface Statistics {
+  raids_by_status: { status: string; count: number }[]
+  class_distribution: { class: string; count: number }[]
+  role_history: { role: string; count: number }[]
+  loot_by_class: { class: string; count: number }[]
+  top_attendance: PlayerCount[]
+  top_loot: PlayerCount[]
 }

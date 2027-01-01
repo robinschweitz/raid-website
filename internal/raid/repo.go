@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -12,6 +13,8 @@ import (
 	"raid-website/internal/audit"
 	"raid-website/internal/lootcatalog"
 	"raid-website/internal/player"
+	"raid-website/internal/raidseries"
+	"raid-website/internal/validation"
 )
 
 type Repo struct {
@@ -28,6 +31,11 @@ func (r *Repo) WithTx(tx bun.Tx) *Repo {
 
 // Audit records a raid lifecycle change in the same transaction.
 func (r *Repo) Audit(ctx context.Context, actorID, raidID int64, action string, before, after *Raid) error {
+	return r.AuditReason(ctx, actorID, raidID, action, before, after, "")
+}
+
+// AuditReason records a raid change with the reason an archived raid requires.
+func (r *Repo) AuditReason(ctx context.Context, actorID, raidID int64, action string, before, after *Raid, reason string) error {
 	var b, a any
 	if before != nil {
 		b = before
@@ -35,7 +43,7 @@ func (r *Repo) Audit(ctx context.Context, actorID, raidID int64, action string, 
 	if after != nil {
 		a = after
 	}
-	return audit.NewRepo(r.db).Record(ctx, actorID, "raid", raidID, action, b, a, "")
+	return audit.NewRepo(r.db).Record(ctx, actorID, "raid", raidID, action, b, a, reason)
 }
 
 // OpenSignups enables signups for a raid; raids planned from a series open
@@ -117,11 +125,77 @@ func (r *Repo) RequireActor(ctx context.Context, actorID int64) error {
 }
 
 func (r *Repo) Create(ctx context.Context, rd *Raid) error {
-	_, err := r.db.NewInsert().Model(rd).Exec(ctx)
+	// EP pool and award keep their column defaults; SetEP writes them (ADR 113).
+	_, err := r.db.NewInsert().Model(rd).ExcludeColumn("ep_pool_id", "ep_award").Exec(ctx)
 	if err != nil && (strings.Contains(err.Error(), "UNIQUE constraint failed: raids.series_id, raids.scheduled_start") || strings.Contains(err.Error(), "UNIQUE constraint failed: raids.previous_raid_id")) {
 		return errors.Join(ErrOccurrenceConflict, err)
 	}
 	return err
+}
+
+// MaxID returns the highest raid ID, or 0 without raids. Comparing it before
+// and after a write tells whether the write created raids (FR-32.2).
+// ExtraLeaders lists the raid leaders after raids.raid_leader_id, in order (ADR 109).
+func (r *Repo) ExtraLeaders(ctx context.Context, raidID int64) ([]int64, error) {
+	ids := []int64{}
+	err := r.db.NewSelect().Table("raid_leaders").Column("player_id").Where("raid_id = ?", raidID).Order("position ASC").Scan(ctx, &ids)
+	return ids, err
+}
+
+// ReplaceExtraLeaders stores the raid leaders after the first one.
+func (r *Repo) ReplaceExtraLeaders(ctx context.Context, raidID int64, playerIDs []int64) error {
+	if _, err := r.db.NewDelete().Table("raid_leaders").Where("raid_id = ?", raidID).Exec(ctx); err != nil {
+		return err
+	}
+	for position, playerID := range playerIDs {
+		if _, err := r.db.ExecContext(ctx, "INSERT INTO raid_leaders (raid_id, player_id, position) VALUES (?, ?, ?)", raidID, playerID, position+1); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// CopySeriesLeaders gives a raid created from a series the series' leaders. The
+// raid's own first leader stays first; the others follow in series order (ADR 112).
+func (r *Repo) CopySeriesLeaders(ctx context.Context, rd *Raid, seriesLeaderIDs []int64) error {
+	extra := []int64{}
+	for _, id := range seriesLeaderIDs {
+		if id != rd.RaidLeaderID {
+			extra = append(extra, id)
+		}
+	}
+	return r.ReplaceExtraLeaders(ctx, rd.ID, extra)
+}
+
+// CopySeriesEP gives a raid the EP pool and award of its series (FR-16.11).
+func (r *Repo) CopySeriesEP(ctx context.Context, rd *Raid, series *raidseries.Series) error {
+	return r.SetEP(ctx, rd, series.EPPoolID, series.EPAward)
+}
+
+// SetEP stores a raid's EP pool and award.
+func (r *Repo) SetEP(ctx context.Context, rd *Raid, poolID *int64, award int) error {
+	if _, err := r.db.NewUpdate().Table("raids").Set("ep_pool_id = ?", poolID).Set("ep_award = ?", award).Where("id = ?", rd.ID).Exec(ctx); err != nil {
+		return fmt.Errorf("set raid %d EP pool: %w", rd.ID, err)
+	}
+	rd.EPPoolID, rd.EPAward = poolID, award
+	return nil
+}
+
+// LoadEP reads the stored EP pool and award back into rd after an insert,
+// because the columns are scan-only and fall back to their defaults.
+func (r *Repo) LoadEP(ctx context.Context, rd *Raid) error {
+	return r.db.NewSelect().Table("raids").Column("ep_pool_id", "ep_award").Where("id = ?", rd.ID).Scan(ctx, &rd.EPPoolID, &rd.EPAward)
+}
+
+// ActivePlayerExists reports whether a raid leader candidate is an active player.
+func (r *Repo) ActivePlayerExists(ctx context.Context, playerID int64) (bool, error) {
+	return r.db.NewSelect().Table("players").Where("id = ? AND active = TRUE", playerID).Exists(ctx)
+}
+
+func (r *Repo) MaxID(ctx context.Context) (int64, error) {
+	var id int64
+	err := r.db.NewSelect().Model((*Raid)(nil)).ColumnExpr("COALESCE(MAX(id), 0)").Scan(ctx, &id)
+	return id, err
 }
 
 func (r *Repo) Get(ctx context.Context, id int64) (*Raid, error) {
@@ -148,7 +222,7 @@ func (r *Repo) List(ctx context.Context, _ bool) ([]Raid, error) {
 }
 
 func (r *Repo) Update(ctx context.Context, rd *Raid) error {
-	_, err := r.db.NewUpdate().Model(rd).WherePK().Exec(ctx)
+	_, err := r.db.NewUpdate().Model(rd).ExcludeColumn("ep_pool_id", "ep_award").WherePK().Exec(ctx)
 	if err != nil && (strings.Contains(err.Error(), "UNIQUE constraint failed: raids.series_id, raids.scheduled_start") || strings.Contains(err.Error(), "UNIQUE constraint failed: raids.previous_raid_id")) {
 		return errors.Join(ErrOccurrenceConflict, err)
 	}
@@ -171,4 +245,14 @@ func (r *Repo) FindByName(ctx context.Context, name string) (*Raid, error) {
 		return nil, err
 	}
 	return rd, nil
+}
+
+// ListOpenBySeries lists the planned or open, unarchived raids of a series.
+func (r *Repo) ListOpenBySeries(ctx context.Context, seriesID int64) ([]Raid, error) {
+	rs := []Raid{}
+	err := r.db.NewSelect().Model(&rs).Where("series_id = ?", seriesID).
+		Where("archived_at IS NULL").
+		Where("status IN (?)", bun.List([]validation.RaidStatus{validation.RaidStatusPlanned, validation.RaidStatusOpen})).
+		Order("id ASC").Scan(ctx)
+	return rs, err
 }

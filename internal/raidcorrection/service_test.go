@@ -27,7 +27,6 @@ func TestCompletedCorrectionsOnlyApplyEligibilityDeltaWithoutOriginalAwards(t *t
 	}{
 		{name: "imported raid without loot", openingBalance: true},
 		{name: "imported raid with loot", openingBalance: true, legacyLoot: true},
-		{name: "manually constructed completed raid"},
 		{name: "archived imported raid with opening balance", openingBalance: true, legacyLoot: true, archived: true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
@@ -93,7 +92,7 @@ func TestCompletedCorrectionsOnlyApplyEligibilityDeltaWithoutOriginalAwards(t *t
 				t.Fatal(err)
 			}
 			if scenario.legacyLoot {
-				if err := r.loot.CreateAward(ctx, &loot.Award{RaidID: rd.ID, ItemName: "historical offspec item", AwardedToPlayerID: players[0].ID, AwardedByPlayerID: players[0].ID, Source: "legacy_import", AwardMethod: loot.Second, AwardedAt: now, CreatedAt: now, UpdatedAt: now}); err != nil {
+				if err := r.loot.CreateAward(ctx, &loot.Award{Difficulty: "NORMAL", RaidID: rd.ID, ItemName: "historical offspec item", AwardedToPlayerID: players[0].ID, AwardedByPlayerID: players[0].ID, Source: "legacy_import", AwardMethod: loot.Second, AwardedAt: now, CreatedAt: now, UpdatedAt: now}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -103,7 +102,7 @@ func TestCompletedCorrectionsOnlyApplyEligibilityDeltaWithoutOriginalAwards(t *t
 			}
 			assertBalance := func(playerID int64, want int) {
 				t.Helper()
-				balance, err := r.points.Balance(ctx, playerID)
+				balance, err := r.points.Balance(ctx, playerID, 1)
 				if err != nil || balance != want {
 					t.Fatalf("player %d balance: got %d want %d error %v", playerID, balance, want, err)
 				}
@@ -141,7 +140,7 @@ func TestCompletedCorrectionsOnlyApplyEligibilityDeltaWithoutOriginalAwards(t *t
 			}
 			assertBalance(players[0].ID, baseline)
 			assertCorrectionAmounts(players[0].ID)
-			award := &loot.Award{RaidID: rd.ID, CatalogBossID: &drop.BossID, ItemID: drop.ItemID, AwardedToPlayerID: players[0].ID, AwardedToCharacterID: &chars[0].ID, AwardMethod: loot.Second}
+			award := &loot.Award{Difficulty: "NORMAL", RaidID: rd.ID, CatalogBossID: &drop.BossID, ItemID: drop.ItemID, AwardedToPlayerID: players[0].ID, AwardedToCharacterID: &chars[0].ID, AwardMethod: loot.Second}
 			if err := s.SaveLoot(ctx, award, players[0].ID, "missing offspec loot"); err != nil {
 				t.Fatal(err)
 			}

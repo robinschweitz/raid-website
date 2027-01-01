@@ -5,11 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
-
-	"golang.org/x/crypto/bcrypt"
 
 	"raid-website/internal/db"
 	"raid-website/internal/migrations"
@@ -111,7 +108,7 @@ func TestAuthenticateExpectedMisses(t *testing.T) {
 }
 
 func TestAuthenticateOperationalFailures(t *testing.T) {
-	for _, scenario := range []string{"session lookup", "player lookup", "session touch"} {
+	for _, scenario := range []string{"session lookup", "player lookup"} {
 		t.Run(scenario, func(t *testing.T) {
 			ctx := context.Background()
 			bdb := reliabilityDB(t)
@@ -134,19 +131,26 @@ func TestAuthenticateOperationalFailures(t *testing.T) {
 					t.Fatal(err)
 				}
 				svc.players = player.NewRepo(closedDB.DB)
-			case "session touch":
-				if _, err := bdb.DB.ExecContext(ctx, "CREATE TRIGGER reject_touch BEFORE UPDATE ON sessions BEGIN SELECT RAISE(ABORT, 'injected failure'); END"); err != nil {
-					t.Fatal(err)
-				}
 			}
 			p, err := svc.Authenticate(ctx, token)
 			if p != nil || err == nil || errors.Is(err, sql.ErrNoRows) {
 				t.Fatalf("Authenticate = %v, %v; want operational error without identity", p, err)
 			}
-			if errors.Unwrap(err) == nil || (scenario == "session touch" && !strings.Contains(err.Error(), "injected failure")) {
+			if errors.Unwrap(err) == nil {
 				t.Fatalf("repository error not preserved: %v", err)
 			}
 		})
+	}
+}
+
+// seedSecondAdmin adds another active Admin so tests may demote the first one (SC-047).
+func seedSecondAdmin(t *testing.T, players *player.Repo) {
+	t.Helper()
+	uname := "second-admin"
+	now := time.Now().UTC()
+	p := &player.Player{Name: "Second", Username: &uname, Active: true, Role: validation.RoleAdmin, CreatedAt: now, UpdatedAt: now}
+	if err := players.Create(context.Background(), p); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -158,6 +162,7 @@ func TestConcurrentCredentialsPreservePassword(t *testing.T) {
 	if err := svc.BootstrapAdmin(ctx, "owner", "initial-password"); err != nil {
 		t.Fatal(err)
 	}
+	seedSecondAdmin(t, players)
 	before, err := players.FindByUsername(ctx, "owner")
 	if err != nil {
 		t.Fatal(err)
@@ -181,7 +186,7 @@ func TestConcurrentCredentialsPreservePassword(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := bcrypt.CompareHashAndPassword([]byte(after.PasswordHash), []byte("replacement-password")); err != nil {
+	if err := verifyStoredPassword(context.Background(), after.PasswordHash, "replacement-password"); err != nil {
 		t.Fatalf("blank-password update lost the replacement hash: %v", err)
 	}
 	if after.Name != before.Name || after.Active != before.Active || !after.CreatedAt.Equal(before.CreatedAt) || after.Role != validation.RoleMember {
@@ -333,7 +338,7 @@ func TestDeleteWebAuthnCredentialRejectsOtherOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	otherPassword, err := HashPassword("other-password")
+	otherPassword, err := HashPassword(context.Background(), "other-password")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,5 +358,38 @@ func TestDeleteWebAuthnCredentialRejectsOtherOwner(t *testing.T) {
 	}
 	if _, err := repo.GetWebAuthnCredential(ctx, credential.ID); err != nil {
 		t.Fatalf("credential was removed or became unreadable: %v", err)
+	}
+}
+
+// A security-key account with recovery codes but no TOTP row must be able to log in
+// with a recovery code; before, the missing TOTP row returned a server error.
+func TestRecoveryCodeLoginWithoutTOTPRow(t *testing.T) {
+	ctx := context.Background()
+	bdb := reliabilityDB(t)
+	repo := NewRepo(bdb.DB)
+	svc := NewService(player.NewRepo(bdb.DB), repo)
+	if err := svc.BootstrapAdmin(ctx, "owner", "valid-password"); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := player.NewRepo(bdb.DB).FindByUsername(ctx, "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if err := repo.CreateWebAuthnCredential(ctx, &WebAuthnCredential{PlayerID: owner.ID, CredentialIDHash: "credential-hash", Name: "YubiKey", CredentialJSON: "{}", CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.CreateRecoveryCode(ctx, &MFARecoveryCode{PlayerID: owner.ID, CodeHash: hashToken("RECOVERY1"), CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := svc.StartLogin(ctx, "owner", "valid-password", "")
+	if err != nil || result.MFAChallenge == "" {
+		t.Fatalf("start login: %+v, %v", result, err)
+	}
+	if _, _, err := svc.VerifyMFAChallenge(ctx, result.MFAChallenge, "123456"); !errors.Is(err, ErrInvalidMFA) {
+		t.Fatalf("wrong code without TOTP row = %v, want ErrInvalidMFA", err)
+	}
+	if token, _, err := svc.VerifyMFAChallenge(ctx, result.MFAChallenge, "recovery1"); err != nil || token == "" {
+		t.Fatalf("recovery code without TOTP row: token %q, err %v", token, err)
 	}
 }

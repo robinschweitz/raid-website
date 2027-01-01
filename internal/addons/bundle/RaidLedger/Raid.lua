@@ -17,7 +17,10 @@ local L = ns.L
 local FORMAT = "RS2"
 local INVITE_DELAY = 0.3    -- seconds between invites
 local INVITE_EXPIRY = 65    -- an unanswered invite stops reserving a party slot
-local MEMBER_ROWS = 14
+local MEMBER_HEIGHT = 15   -- the member list's row height
+local WHISPER_WORD = "inv"  -- the whisper that asks for an invite, unless the raid lead chose another
+local MAX_RAID = 40         -- a full raid invites nobody (FR-RL-037)
+local FULL_ANSWER_DELAY = 60   -- "the raid is full" goes to one sender at most once a minute
 
 local STATUS_LABELS = {
     open = L["open"], invited = L["invited"], joined = L["in raid"], declined = L["declined"],
@@ -41,6 +44,7 @@ local CALENDAR_MAX_INVITES = 100   -- the client's limit per event, the creator 
 local CALENDAR_TITLE_BYTES = 31
 local MAX_CONVERT_TRIES = 3  -- a party below level 10 cannot become a raid
 local queue, inviting, inviteDelay = {}, false, 0
+local fullAnswered = {}     -- lower(name) -> when that sender may get "the raid is full" again
 local convertTries, convertFailed = 0, false
 local memberOffset = 0
 local patterns
@@ -165,7 +169,7 @@ end
 
 local function canManageGroup()
     if (GetNumRaidMembers() or 0) > 0 then return IsRaidLeader() or IsRaidOfficer() end
-    if (GetNumPartyMembers() or 0) > 0 then return IsPartyLeader() end
+    if (GetNumPartyMembers() or 0) > 0 then return IsPartyLeader("player") end
     return true
 end
 
@@ -203,12 +207,13 @@ hint:SetWidth(300)
 hint:SetJustifyH("LEFT")
 hint:SetText(L["Paste the website's invite list (Raid > Aufstellung > Einladungen für Addon):"])
 
-local function textArea(name, top, height, left, width)
-    left, width = left or 12, width or 300
+-- textArea: a framed multi-line edit box; without a height it reaches down to
+-- the panel's bottom (back.fit(height) sizes the edit box then).
+local function textArea(name, top, height)
     local back = CreateFrame("Frame", nil, panel)
-    back:SetPoint("TOPLEFT", panel, "TOPLEFT", left, top)
-    back:SetWidth(width)
-    back:SetHeight(height)
+    back:SetPoint("TOPLEFT", panel, "TOPLEFT", 12, top)
+    back:SetWidth(300)
+    if height then back:SetHeight(height) else back:SetPoint("BOTTOM", panel, "BOTTOM", 0, 12) end
     ns.makeBackdrop(back, 0.01, 0.02, 0.03, 0.98)
     local scroll = CreateFrame("ScrollFrame", nil, back)
     scroll:SetPoint("TOPLEFT", back, "TOPLEFT", 6, -6)
@@ -218,8 +223,8 @@ local function textArea(name, top, height, left, width)
     edit:SetMultiLine(true)
     edit:SetAutoFocus(false)
     edit:SetFontObject(ChatFontNormal)
-    edit:SetWidth(width - 14)
-    edit:SetHeight(height - 12)
+    edit:SetWidth(286)
+    edit:SetHeight((height or 86) - 12)
     scroll:SetScrollChild(edit)
     scroll:SetScript("OnMouseWheel", function(self, delta)
         local range = self:GetVerticalScrollRange() or 0
@@ -236,7 +241,7 @@ local function textArea(name, top, height, left, width)
     back:SetScript("OnMouseDown", focus)
     scroll:EnableMouse(true)
     scroll:SetScript("OnMouseDown", focus)
-    return edit
+    return edit, back
 end
 
 local inviteText = textArea("RaidLedgerInviteText", -60, 84)
@@ -255,25 +260,37 @@ benchButton:SetPoint("TOPLEFT", readButton, "BOTTOMLEFT", 0, -6)
 local calendarButton = ns.flatButton(panel, L["CALENDAR EVENT"], 154, "RaidLedgerCalendar")
 calendarButton:SetHeight(20)
 calendarButton:SetPoint("LEFT", benchButton, "RIGHT", 6, 0)
+local whisperButton = ns.flatButton(panel, L["WHISPER INVITES: OFF"], 170, "RaidLedgerWhisperInvites")
+whisperButton:SetHeight(20)
+whisperButton:SetPoint("TOPLEFT", benchButton, "BOTTOMLEFT", 0, -4)
+local whisperBox = CreateFrame("EditBox", "RaidLedgerWhisperWord", panel, "InputBoxTemplate")
+whisperBox:SetPoint("LEFT", whisperButton, "RIGHT", 12, 0)
+whisperBox:SetWidth(118)
+whisperBox:SetHeight(20)
+whisperBox:SetAutoFocus(false)
+whisperBox:SetMaxLetters(20)
 
 local attendanceHeading = ns.label(panel, "GameFontNormal", 10, {1.00, 0.80, 0.32})
-attendanceHeading:SetPoint("TOPLEFT", panel, "TOPLEFT", 12, -212)
+attendanceHeading:SetPoint("TOPLEFT", panel, "TOPLEFT", 12, -236)
 attendanceHeading:SetText(L["ATTENDANCE FOR THE WEBSITE"])
 local attendanceButton = ns.flatButton(panel, L["EXPORT"], 70)
 _G.RaidLedgerAttendance = attendanceButton
 attendanceButton:SetHeight(20)
-attendanceButton:SetPoint("TOPRIGHT", panel, "TOPLEFT", 312, -206)
-local rosterText = textArea("RaidLedgerRosterText", -234, 86)
+attendanceButton:SetPoint("TOPRIGHT", panel, "TOPLEFT", 312, -230)
+local ROSTER_TOP = -258
+local rosterText = textArea("RaidLedgerRosterText", ROSTER_TOP)
 rosterText:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
 -- Read-only: typing restores the generated text.
 rosterText:SetScript("OnTextChanged", function(self, userInput)
     if userInput and self.generated and self:GetText() ~= self.generated then self:SetText(self.generated) end
 end)
 
+-- The invite list fills the rest of the tab, beside the left column. Under it
+-- come the calendar sync and SORT GROUPS, level with the attendance field.
+local LIST_TOP, LIST_BOTTOM = -34, 84
 local listBack = CreateFrame("Frame", "RaidLedgerRaidMembers", panel)
-listBack:SetPoint("TOPLEFT", panel, "TOPLEFT", 324, -34)
-listBack:SetWidth(232)
-listBack:SetHeight(MEMBER_ROWS * 15 + 30)
+listBack:SetPoint("TOPLEFT", panel, "TOPLEFT", 324, LIST_TOP)
+listBack:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -12, LIST_BOTTOM)
 ns.makeBackdrop(listBack, 0.02, 0.045, 0.07, 0.98)
 listBack:EnableMouseWheel(true)
 
@@ -283,48 +300,52 @@ listHeading:SetPoint("TOPRIGHT", listBack, "TOPRIGHT", -8, -8)
 listHeading:SetJustifyH("LEFT")
 listHeading:SetWordWrap(false)
 
-local memberRows = {}
-for i = 1, MEMBER_ROWS do
+local memberRows = ns.rowList(function(i)
     local row = CreateFrame("Frame", "RaidLedgerRaidMember" .. i, listBack)
-    row:SetPoint("TOPLEFT", listBack, "TOPLEFT", 8, -22 - (i - 1) * 15)
-    row:SetPoint("TOPRIGHT", listBack, "TOPRIGHT", -8, -22 - (i - 1) * 15)
+    row:SetPoint("TOPLEFT", listBack, "TOPLEFT", 8, -22 - (i - 1) * MEMBER_HEIGHT)
+    row:SetPoint("TOPRIGHT", listBack, "TOPRIGHT", -8, -22 - (i - 1) * MEMBER_HEIGHT)
     row:SetHeight(14)
     row.text = ns.label(row, "GameFontNormalSmall", 10, {0.82, 0.91, 0.96})
     row.text:SetPoint("LEFT", row, "LEFT", 0, 0)
-    row.text:SetPoint("RIGHT", row, "RIGHT", -96, 0)
+    row.text:SetPoint("RIGHT", row, "RIGHT", -184, 0)
     row.text:SetJustifyH("LEFT")
     row.text:SetWordWrap(false)
     row.state = ns.label(row, "GameFontNormalSmall", 9)
     row.state:SetPoint("RIGHT", row, "RIGHT", 0, 0)
     row.state:SetJustifyH("RIGHT")
-    memberRows[i] = row
-end
+    row.class = ns.label(row, "GameFontNormalSmall", 9, {0.55, 0.72, 0.80})
+    row.class:SetPoint("RIGHT", row, "RIGHT", -96, 0)
+    row.class:SetWidth(84)
+    row.class:SetJustifyH("LEFT")
+    row.class:SetWordWrap(false)
+    return row
+end)
 
 local sortButton = ns.flatButton(panel, L["SORT GROUPS"], 140)
-sortButton:SetPoint("TOPRIGHT", listBack, "BOTTOMRIGHT", 0, -8)
+sortButton:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -12, 12)
 
--- Calendar column (ADR 092 of the website): sync the existing calendar event
--- with the website's list and export the calendar answers for the website.
-local CALENDAR_LEFT, CALENDAR_WIDTH = 568, 154
-local calendarHeading = ns.label(panel, "GameFontNormal", 10, {1.00, 0.80, 0.32})
-calendarHeading:SetPoint("TOPLEFT", panel, "TOPLEFT", CALENDAR_LEFT, -11)
-calendarHeading:SetText(L["GAME CALENDAR"])
-local calendarInfo = ns.label(panel, "GameFontNormalSmall", 9, {0.55, 0.72, 0.80})
-calendarInfo:SetPoint("TOPLEFT", panel, "TOPLEFT", CALENDAR_LEFT, -34)
-calendarInfo:SetWidth(CALENDAR_WIDTH)
-calendarInfo:SetJustifyH("LEFT")
-calendarInfo:SetText(L["Create the event, then SYNC invites the missing and SET STATUSES sets everyone's status from the website list."])
-local calendarSyncButton = ns.flatButton(panel, L["SYNC"], CALENDAR_WIDTH, "RaidLedgerCalendarSync")
-calendarSyncButton:SetHeight(20)
-calendarSyncButton:SetPoint("TOPLEFT", panel, "TOPLEFT", CALENDAR_LEFT, -96)
-local calendarExportButton = ns.flatButton(panel, L["ANSWERS FOR THE WEBSITE"], CALENDAR_WIDTH, "RaidLedgerCalendarExport")
-calendarExportButton:SetHeight(20)
-calendarExportButton:SetPoint("TOPLEFT", panel, "TOPLEFT", CALENDAR_LEFT, -122)
-local calendarText = textArea("RaidLedgerCalendarText", -150, 170, CALENDAR_LEFT, CALENDAR_WIDTH)
-calendarText:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
-calendarText:SetScript("OnTextChanged", function(self, userInput)
-    if userInput and self.generated and self:GetText() ~= self.generated then self:SetText(self.generated) end
+-- A larger window: more invite rows and a taller attendance field.
+ns.onResize(function(_, height)
+    local listHeight = height + LIST_TOP - LIST_BOTTOM
+    memberRows.fit(math.max(1, math.floor((listHeight - 30) / MEMBER_HEIGHT)))
+    rosterText:SetHeight(height + ROSTER_TOP - 12 - 12)
 end)
+
+-- Calendar sync (ADR 134 of the website), between the invite list and SORT
+-- GROUPS: sync the existing calendar event with the website's list, and export
+-- the calendar answers into the text field for the website.
+local calendarInfo = ns.label(panel, "GameFontNormalSmall", 9, {0.55, 0.72, 0.80})
+calendarInfo:SetPoint("TOPLEFT", listBack, "BOTTOMLEFT", 0, -5)
+calendarInfo:SetPoint("TOPRIGHT", listBack, "BOTTOMRIGHT", 0, -5)
+calendarInfo:SetJustifyH("LEFT")
+calendarInfo:SetWordWrap(false)
+calendarInfo:SetText(L["Calendar: SYNC invites the missing, then sets the statuses."])
+local calendarSyncButton = ns.flatButton(panel, L["SYNC"], 190, "RaidLedgerCalendarSync")
+calendarSyncButton:SetHeight(20)
+calendarSyncButton:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 324, 42)
+local calendarExportButton = ns.flatButton(panel, L["ANSWERS FOR THE WEBSITE"], 190, "RaidLedgerCalendarExport")
+calendarExportButton:SetHeight(20)
+calendarExportButton:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -12, 42)
 
 local function updatePanel()
     local data = setup()
@@ -338,11 +359,14 @@ local function updatePanel()
         joined, rostered) or L["No invite list read yet."]
     if inviting then head = head .. L["  inviting..."] end
     listHeading:SetText(head)
-    memberOffset = math.max(0, math.min(memberOffset, table.getn(members) - MEMBER_ROWS))
-    for i = 1, MEMBER_ROWS do
-        local row, member = memberRows[i], members[i + memberOffset]
+    memberOffset = math.max(0, math.min(memberOffset, table.getn(members) - table.getn(memberRows)))
+    for i, row in ipairs(memberRows) do
+        local member = members[i + memberOffset]
         if member then
             row.text:SetText(string.format("%s  %s", member.name, ROLE_LABELS[member.role] or member.role or ""))
+            -- Players who only whispered (FR-RL-037) are not from the website's list.
+            if member.extra then row.text:SetTextColor(0.55, 0.55, 0.55) else row.text:SetTextColor(0.82, 0.91, 0.96) end
+            row.class:SetText(member.class or "")
             row.state:SetText(STATUS_LABELS[member.status] or member.status)
             local color = STATUS_COLORS[member.status] or STATUS_COLORS.open
             row.state:SetTextColor(color[1], color[2], color[3])
@@ -352,6 +376,9 @@ local function updatePanel()
         end
     end
     benchButton:SetText(data.includeBench and L["BENCH: YES"] or L["BENCH: NO"])
+    whisperButton:SetText(not data.whisperInvites and L["WHISPER INVITES: OFF"]
+        or data.whisperOpen and L["WHISPER INVITES: ALL"] or L["WHISPER INVITES: LIST"])
+    if not whisperBox:HasFocus() then whisperBox:SetText(data.whisperWord or WHISPER_WORD) end
 end
 
 listBack:SetScript("OnMouseWheel", function(_, delta)
@@ -388,6 +415,7 @@ local function readInvites()
 end
 
 local function startInvites(retryMissing)
+    if ns.testMode then return ns.say(L["not in test mode: end it first (/ledger test off)."]) end   -- FR-RL-041
     local data = setup()
     if table.getn(data.members) == 0 then
         ns.say(L["Read the website's invite list first."])
@@ -427,7 +455,7 @@ end
 
 local function inviteStep()
     if (GetNumRaidMembers() or 0) == 0 then
-        if (GetNumPartyMembers() or 0) > 0 and IsPartyLeader() and not convertFailed then
+        if (GetNumPartyMembers() or 0) > 0 and IsPartyLeader("player") and not convertFailed then
             -- More than five players need a raid; convert once someone joined.
             -- The server ignores it while someone is below level 10: then keep
             -- inviting into the party as long as there is room.
@@ -458,6 +486,63 @@ local function inviteStep()
     updatePanel()
 end
 
+-- An emptied box means the default word again.
+local function whisperWord()
+    local word = ns.lower(ns.trim(setup().whisperWord or ""))
+    return word ~= "" and word or WHISPER_WORD
+end
+
+-- onWhisper invites a player who asks with the exact word: with LIST only a
+-- listed one (FR-RL-020), with ALL anyone (FR-RL-037), who then joins the
+-- member list as not from the website. The sender comes from the event (SC-019).
+-- Every other whisper is ignored without an answer; only ALL tells a sender,
+-- at most once a minute, that the raid is full.
+local function onWhisper(text, sender)
+    if ns.testMode then return end   -- FR-RL-041: test mode invites nobody
+    local data = setup()
+    if not data.whisperInvites or ns.lower(ns.trim(text or "")) ~= whisperWord() or not canManageGroup() then return end
+    local name = ns.field(ns.trim(sender or ""))
+    local key = ns.lower(name)
+    if key == "" or groupNames()[key] then return end
+    if (GetNumRaidMembers() or 0) >= MAX_RAID then
+        if data.whisperOpen and GetTime() >= (fullAnswered[key] or 0) then
+            fullAnswered[key] = GetTime() + FULL_ANSWER_DELAY
+            SendChatMessage(L["The raid is full."], "WHISPER", nil, name)
+        end
+        return
+    end
+    pendingInvites()    -- an invite that ran out may be asked for again
+    local member
+    for _, listed in ipairs(data.members) do
+        if ns.lower(listed.name) == key then member = listed break end
+    end
+    if not member then
+        if not data.whisperOpen then return end
+        member = { name = name, role = "?", class = "", status = "open", extra = true }
+        table.insert(data.members, member)
+    end
+    -- Without a roster slot they are only on the list for the calendar event.
+    if member.answer and not data.whisperOpen then return end
+    if member.status == "invited" or (member.bench and not data.includeBench) then return end
+    for _, queued in ipairs(queue) do
+        if queued == member then return end
+    end
+    table.insert(queue, member)
+    if not inviting then
+        inviting, inviteDelay = true, 0
+        convertTries, convertFailed = 0, false
+    end
+    updatePanel()
+end
+
+-- setWhisperMode: "off", "list" (FR-RL-020) or "open" (FR-RL-037).
+local function setWhisperMode(mode)
+    local data = setup()
+    data.whisperInvites = (mode == "list" or mode == "open") or nil
+    data.whisperOpen = mode == "open" or nil
+    updatePanel()
+end
+
 -- recordAttendance remembers everyone in the raid and since when, so late
 -- additions (e.g. from the world chat) reach the website too.
 local function recordAttendance()
@@ -483,6 +568,7 @@ local function exportAttendance()
         ns.say(L["Nobody seen in the raid yet."])
         return
     end
+    attendanceHeading:SetText(L["ATTENDANCE FOR THE WEBSITE"])
     rosterText.generated = buildRoster(raidID, ns.playerName(), time(), data.seen)
     rosterText:SetText(rosterText.generated)
     rosterText:SetFocus()
@@ -581,7 +667,7 @@ end
 -- CALENDAR_UPDATE_EVENT_LIST, so reading the list on that event recursed.
 -- The 3.3.5 client sends at most one calendar invite about every 2 seconds and
 -- refuses the others with CALENDAR_ERROR_INVITE_THROTTLED (live run on a local
--- AzerothCore realm, website ADR 092: 0.5, 1 and 1.5 s lost the second invite,
+-- AzerothCore realm, website ADR 134: 0.5, 1 and 1.5 s lost the second invite,
 -- 2 s did not), so invites go out a little slower than that. A refused invite
 -- goes back into the queue (inviteThrottled).
 local CALENDAR_INVITE_DELAY = 2.2
@@ -608,6 +694,7 @@ for key, value in pairs(CAL) do CAL_NAMES[value] = key end
 -- confirmed, bench standby, website answers as answered. nil leaves it alone
 -- (an unsure answer: the 3.3.5 calendar has no "tentative").
 local function wantedStatus(member)
+    if member.extra then return nil end     -- only whispered (FR-RL-037), not on the website's list
     if member.answer == "signup" then return CAL.accepted end
     if member.answer == "absent" then return CAL.declined end
     if member.answer == "tentative" then return CAL.tentative end
@@ -757,6 +844,7 @@ local function calendarStep(elapsed)
 end
 
 local function createCalendarEvent()
+    if ns.testMode then return ns.say(L["not in test mode: end it first (/ledger test off)."]) end   -- FR-RL-041
     if calendarJob and calendarJob.ready then
         finishCalendarEvent()       -- this click or slash command is the key press the client wants
         return
@@ -806,7 +894,7 @@ end
 
 
 ---------------------------------------------------------------------------
--- Calendar sync (website ADR 092). SYNC opens the list's existing event,
+-- Calendar sync (website ADR 134). SYNC opens the list's existing event,
 -- invites whoever on the website list is missing and sets each status from the
 -- website list (mayOverwrite). ANSWERS FOR THE WEBSITE reads the event's
 -- invites with their answers into the RS2;CAL export for the website's
@@ -867,10 +955,11 @@ end
 
 local function showCalendarExport(sync)
     local text, count = buildCalendarExport(sync.raid.id)
-    calendarText.generated = text
-    calendarText:SetText(text)
-    calendarText:SetFocus()
-    calendarText:HighlightText()
+    attendanceHeading:SetText(L["ANSWERS FOR THE WEBSITE"])
+    rosterText.generated = text
+    rosterText:SetText(text)
+    rosterText:SetFocus()
+    rosterText:HighlightText()
     local answers = { accepted = 0, declined = 0 }
     for _, invite in pairs(listedInvites()) do
         if invite.status == CAL.accepted or invite.status == CAL.signedup then answers.accepted = answers.accepted + 1 end
@@ -892,7 +981,7 @@ local function startSyncInvites(sync)
     sync.queue = {}
     for _, member in ipairs(setup().members) do
         local key = ns.lower(member.name)
-        if key ~= me and not listed[key] then
+        if key ~= me and not member.extra and not listed[key] then
             if total + table.getn(sync.queue) < CALENDAR_MAX_INVITES then
                 table.insert(sync.queue, member.name)
             else
@@ -1005,6 +1094,7 @@ end
 
 -- startCalendarSync runs SYNC (mode "sync") or the answers export ("export").
 startCalendarSync = function(mode)
+    if ns.testMode then return ns.say(L["not in test mode: end it first (/ledger test off)."]) end   -- FR-RL-041
     if calendarSync and calendarSync.phase == "ready" then
         stopSync()      -- a new run replaces statuses still waiting for the click
     end
@@ -1067,6 +1157,7 @@ raidTab.view = function() inviteText:SetText(setup().text or "") end
 panel:SetScript("OnHide", function()
     inviteText:ClearFocus()
     rosterText:ClearFocus()
+    whisperBox:ClearFocus()
 end)
 local function showPanel() ns.ui.show("raid") end
 inviteText:SetScript("OnTextChanged", function(self) setup().text = self:GetText() end)
@@ -1082,6 +1173,18 @@ benchButton:SetScript("OnClick", function()
     end
     updatePanel()
 end)
+-- One click each: OFF -> LIST -> ALL -> OFF.
+whisperButton:SetScript("OnClick", function()
+    local data = setup()
+    setWhisperMode(not data.whisperInvites and "list" or not data.whisperOpen and "open" or "off")
+end)
+whisperBox:SetScript("OnTextChanged", function(self)
+    local word = ns.trim(self:GetText() or "")
+    setup().whisperWord = word ~= "" and word or nil
+end)
+whisperBox:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+whisperBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+whisperBox:SetScript("OnEditFocusLost", updatePanel)
 attendanceButton:SetScript("OnClick", exportAttendance)
 sortButton:SetScript("OnClick", sortGroups)
 calendarButton:SetScript("OnClick", createCalendarEvent)
@@ -1125,6 +1228,123 @@ local function onSystemMessage(message)
     end
 end
 
+local function currentMasterLooterName()
+    local method, partyMaster, raidMaster = GetLootMethod()
+    if method ~= "master" then return end
+    if (GetNumRaidMembers() or 0) > 0 and raidMaster then return UnitName("raid" .. raidMaster) end
+    if (GetNumPartyMembers() or 0) > 0 and partyMaster ~= nil then
+        return UnitName(partyMaster == 0 and "player" or "party" .. partyMaster)
+    end
+end
+ns.masterLooterName = currentMasterLooterName   -- TELL THE RAID (FR-RL-071)
+
+---------------------------------------------------------------------------
+-- Loot method button (FR-RL-019, FR-RL-021): the leader's reminder and
+-- one-click switch, shown only while the method does not fit: master loot in
+-- a boss fight, anything else outside one.
+---------------------------------------------------------------------------
+local lootButton = ns.flatButton(UIParent, L["LOOT: GROUP"], 240, "RaidLedgerLootMethod")
+lootButton:SetHeight(22)
+lootButton:SetPoint("TOP", UIParent, "TOP", 0, -60)
+lootButton:SetMovable(true)
+lootButton:SetClampedToScreen(true)
+lootButton:RegisterForDrag("LeftButton")
+lootButton:SetScript("OnDragStart", function(self) self:StartMoving() end)
+lootButton:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+lootButton:Hide()
+local inBossFight, lootForced
+-- After a boss fight in an instance the button stays quiet about master loot
+-- while the boss is looted: until the next fight starts, at most LOOT_QUIET
+-- seconds (raid feedback 2026-12-04). In a trash fight it shows again.
+local LOOT_QUIET = 300
+local bossFightEndedAt
+
+local function isGroupLeader()
+    if (GetNumRaidMembers() or 0) > 0 then return IsRaidLeader() end
+    return (GetNumPartyMembers() or 0) > 0 and IsPartyLeader("player")
+end
+
+-- A boss fight is a boss unit, or combat while the player or a group member
+-- targets a boss. It lasts until combat ends, so turning to an add keeps it.
+local function isBoss(unit)
+    if ns.isBossUnit then return ns.isBossUnit(unit) end
+    return UnitClassification(unit) == "worldboss"
+end
+
+local function bossTargeted()
+    if isBoss("target") then return true end
+    local prefix, count = "raid", GetNumRaidMembers() or 0
+    if count == 0 then prefix, count = "party", GetNumPartyMembers() or 0 end
+    for i = 1, count do
+        if isBoss(prefix .. i .. "target") then return true end
+    end
+    return false
+end
+
+local function readBossFight()
+    local was = inBossFight
+    local inCombat = UnitAffectingCombat("player")
+    if inCombat then bossFightEndedAt = nil end
+    for i = 1, 4 do
+        if UnitExists("boss" .. i) then
+            inBossFight = true
+            return
+        end
+    end
+    if not inCombat then
+        inBossFight = false
+        if was and IsInInstance() then bossFightEndedAt = GetTime() end
+    elseif bossTargeted() then
+        inBossFight = true
+    end
+end
+
+-- lootQuiet: a boss fight ended a moment ago and no new fight has started.
+local function lootQuiet()
+    if bossFightEndedAt and GetTime() - bossFightEndedAt >= LOOT_QUIET then bossFightEndedAt = nil end
+    return bossFightEndedAt ~= nil
+end
+
+local LOOT_TEXTS = { group = L["LOOT: GROUP"], master = L["LOOT: MASTER"] }
+local LOOT_CHANGES = {
+    group = L["! LOOT: GROUP > MASTER"], master = L["! LOOT: MASTER > GROUP"], other = L["! LOOT: OTHER > MASTER"],
+}
+
+-- The button shows only while the method does not fit. Its text and
+-- its hiding come from the client, so it never claims a change the server
+-- refused.
+local function updateLootButton()
+    readBossFight()
+    local method = GetLootMethod()
+    local wrong = IsInInstance() and (inBossFight and method ~= "master"
+        or not inBossFight and method == "master" and not lootQuiet())
+    if ns.ensureDatabase().lootButtonHidden or not isGroupLeader() or not (wrong or lootForced) then
+        lootButton:Hide()
+        return
+    end
+    if wrong then
+        lootButton:SetText(LOOT_CHANGES[method] or LOOT_CHANGES.other)
+        lootButton:SetBackdropColor(0.55, 0.10, 0.08, 0.98)
+    else
+        local master = method == "master" and currentMasterLooterName()
+        lootButton:SetText((master and not ns.isPlayer(master)) and string.format(L["LOOT: MASTER (%s)"], master)
+            or LOOT_TEXTS[method] or L["LOOT: OTHER"])
+        local c = lootButton.baseColor
+        lootButton:SetBackdropColor(c[1], c[2], c[3], 0.98)
+    end
+    lootButton:Show()
+end
+
+-- The master looter is named: the client reads the argument as a player name,
+-- so "player" would not work (live run 62c8ab7d3742).
+lootButton:SetScript("OnClick", function()
+    if GetLootMethod() == "master" then
+        SetLootMethod("group")
+    else
+        SetLootMethod("master", UnitName("player"))
+    end
+end)
+
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LOGIN")
 events:RegisterEvent("CHAT_MSG_SYSTEM")
@@ -1134,10 +1354,20 @@ events:RegisterEvent("CALENDAR_OPEN_EVENT")
 events:RegisterEvent("ADDON_ACTION_BLOCKED")
 events:RegisterEvent("ADDON_ACTION_FORBIDDEN")
 events:RegisterEvent("CALENDAR_UPDATE_ERROR")
+events:RegisterEvent("PARTY_LOOT_METHOD_CHANGED")
+events:RegisterEvent("PARTY_LEADER_CHANGED")
+events:RegisterEvent("PLAYER_ENTERING_WORLD")
+events:RegisterEvent("PLAYER_TARGET_CHANGED")
+events:RegisterEvent("PLAYER_REGEN_ENABLED")
+events:RegisterEvent("PLAYER_REGEN_DISABLED")
+events:RegisterEvent("UNIT_TARGET")
+events:RegisterEvent("INSTANCE_ENCOUNTER_ENGAGE_UNIT")
+events:RegisterEvent("CHAT_MSG_WHISPER")
 events:SetScript("OnEvent", function(_, event, ...)
     if event == "PLAYER_LOGIN" then
         setup()
         updatePanel()
+        updateLootButton()
         if ForgeTestBridge and ForgeTestBridge.RegisterFrame then
             ForgeTestBridge:RegisterFrame("RaidLedgerRaidButton", raidButton)
             ForgeTestBridge:RegisterFrame("RaidLedgerRaidPanel", panel)
@@ -1147,11 +1377,11 @@ events:SetScript("OnEvent", function(_, event, ...)
             ForgeTestBridge:RegisterFrame("RaidLedgerCalendar", calendarButton)
             ForgeTestBridge:RegisterFrame("RaidLedgerCalendarSync", calendarSyncButton)
             ForgeTestBridge:RegisterFrame("RaidLedgerCalendarExport", calendarExportButton)
-            ForgeTestBridge:RegisterFrame("RaidLedgerCalendarText", calendarText)
             ForgeTestBridge:RegisterFrame("RaidLedgerAttendance", attendanceButton)
             ForgeTestBridge:RegisterFrame("RaidLedgerRosterText", rosterText)
             ForgeTestBridge:RegisterFrame("RaidLedgerRaidStatus", listHeading)
             ForgeTestBridge:RegisterFrame("RaidLedgerRaidMember1", memberRows[1].state)
+            ForgeTestBridge:RegisterFrame("RaidLedgerLootMethod", lootButton)
         end
     elseif event == "CHAT_MSG_SYSTEM" then
         onSystemMessage(...)
@@ -1165,14 +1395,24 @@ events:SetScript("OnEvent", function(_, event, ...)
         end
     elseif event == "CALENDAR_UPDATE_ERROR" then
         inviteThrottled(...)
-
+    elseif event == "CHAT_MSG_WHISPER" then
+        onWhisper(...)
+    elseif event == "PARTY_LOOT_METHOD_CHANGED" or event == "PARTY_LEADER_CHANGED"
+        or event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_TARGET_CHANGED"
+        or event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_REGEN_DISABLED"
+        or event == "INSTANCE_ENCOUNTER_ENGAGE_UNIT" then
+        updateLootButton()
+    elseif event == "UNIT_TARGET" then
+        if UnitAffectingCombat("player") then updateLootButton() end
     else
         updateGroupStatus()
+        updateLootButton()
     end
 end)
 events:SetScript("OnUpdate", function(_, elapsed)
     calendarStep(elapsed)
     syncStep(elapsed)
+    if bossFightEndedAt and GetTime() - bossFightEndedAt >= LOOT_QUIET then updateLootButton() end
     if not inviting then return end
     inviteDelay = inviteDelay - elapsed
     if inviteDelay <= 0 then inviteStep() end
@@ -1186,32 +1426,72 @@ ns.tip(inviteButton, L["Invite everyone on the list who is not in the raid yet"]
 ns.tip(retryButton, L["Invite again whoever was offline, declined or did not answer"])
 ns.tip(benchButton, L["Also invite the players the website put on the bench"])
 ns.tip(calendarButton, L["Create a calendar raid event for the list's date and time, everyone on it invited"])
+ns.tip(whisperButton, L["Whisper invites: OFF, LIST (players on the invite list) or ALL (everyone who whispers the word in the box)"])
+ns.tip(whisperBox, L["The word players whisper you for an invite (empty: inv)"])
+ns.tip(lootButton, L["Click to switch between master loot and group loot; drag to move"])
 ns.tip(attendanceButton, L["Who was in the raid, for the website's roster import"])
-ns.tip(rosterText, L["Ctrl+C copies the attendance; paste it into the website"])
+ns.tip(rosterText, L["Ctrl+C copies the text; paste it into the website"])
 ns.tip(sortButton, L["Sort the raid groups: tanks, healers, then the rest"])
 ns.tip(calendarSyncButton, L["Invite the missing and set every status in the existing calendar event from the website list"])
 ns.tip(calendarExportButton, L["Who answered what in the calendar event, for the website's calendar import"])
-ns.tip(calendarText, L["Ctrl+C copies the calendar answers; paste them into the website"])
 
-ns.commands.setup = function() showPanel(true) end
-ns.commands.invite = function(rest) startInvites(ns.lower(rest) == "missing") end
-ns.commands.groups = sortGroups
-ns.commands.calendar = function(rest)
-    rest = ns.lower(rest or "")
-    if rest == "sync" then startCalendarSync("sync")
+local commands, help = {}, {}   -- registered at the end (FR-RL-060)
+commands.setup = function() showPanel(true) end
+commands.invite = function(rest) startInvites(ns.lower(rest) == "missing") end
+commands.groups = sortGroups
+commands.lootbutton = function(rest)
+    rest = ns.lower(ns.trim(rest or ""))
+    if rest == "show" then
+        lootForced = true
+    elseif rest == "on" or rest == "off" then
+        lootForced = nil
+        ns.ensureDatabase().lootButtonHidden = rest == "off" or nil
+    else
+        ns.say(L["usage: /ledger lootbutton on|off|show"])
+        return
+    end
+    updateLootButton()
+    ns.refreshOptions()
+end
+commands.calendar = function(rest)
+    rest = ns.lower(ns.trim(rest or ""))
+    if rest == "sync" then
+        startCalendarSync("sync")
     elseif rest == "export" then
         showPanel(true)
         startCalendarSync("export")
-    else createCalendarEvent() end
+    else
+        createCalendarEvent()
+    end
 end
-ns.commands.attendance = function()
+commands.whisper = function(rest)
+    local command, word = ns.trim(rest or ""):match("^(%S*)%s*(.-)$")
+    command = ns.lower(command or "")
+    if command == "off" or command == "list" or command == "open" then
+        setWhisperMode(command)
+        ns.say(whisperButton:GetText())
+    elseif command == "word" and ns.trim(word) ~= "" then
+        setup().whisperWord = ns.trim(word)
+        whisperBox:ClearFocus()
+        whisperBox:SetText(setup().whisperWord)
+        updatePanel()
+        ns.say(string.format(L["whisper word: %s"], whisperWord()))
+    else
+        ns.say(L["usage: /ledger whisper off|list|open  or  /ledger whisper word <word>"])
+    end
+end
+commands.attendance = function()
     showPanel(true)
     exportAttendance()
 end
-table.insert(ns.help, L["/ledger setup - invites, groups and attendance (RAID button)"])
-table.insert(ns.help, L["/ledger invite [missing] - invite the website's list (or retry the missing)"])
-table.insert(ns.help, L["/ledger groups - sort raid groups: tanks, healers, the rest"])
-table.insert(ns.help, L["/ledger calendar - calendar raid event from the invite list, everyone on it invited"])
-table.insert(ns.help, L["/ledger calendar sync - invite the missing and set statuses in the existing calendar event"])
-table.insert(ns.help, L["/ledger calendar export - the calendar answers for the website"])
-table.insert(ns.help, L["/ledger attendance - export who was in the raid for the website"])
+table.insert(help, L["/ledger setup - invites, groups and attendance (RAID button)"])
+table.insert(help, L["/ledger invite [missing] - invite the website's list (or retry the missing)"])
+table.insert(help, L["/ledger groups - sort raid groups: tanks, healers, the rest"])
+table.insert(help, L["/ledger calendar - calendar raid event from the invite list, everyone on it invited"])
+table.insert(help, L["/ledger calendar sync - invite the missing and set statuses in the existing calendar event"])
+table.insert(help, L["/ledger calendar export - the calendar answers for the website"])
+table.insert(help, L["/ledger attendance - export who was in the raid for the website"])
+table.insert(help, L["/ledger lootbutton on|off|show - the loot method button"])
+table.insert(help, L["/ledger whisper off|list|open, /ledger whisper word <word> - whisper invites"])
+
+RaidLedger:RegisterModule("RaidSetup", { commands = commands, help = help })   -- FR-RL-060

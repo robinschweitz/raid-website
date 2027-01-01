@@ -44,8 +44,8 @@ func TestArchiveAPIRosterIncompleteAndHistoricalCompatibility(t *testing.T) {
 	url := fmt.Sprintf("%s/api/v1/raids/%d/archive", srv.URL, rd.ID)
 	status, body := do(t, srv.Client(), http.MethodPost, url, token, nil)
 	assertArchiveCode(t, status, body, "roster_incomplete")
-	if !strings.Contains(string(body), fmt.Sprintf("attendance %d", row.ID)) {
-		t.Fatalf("missing incomplete attendance identifier: %s", body)
+	if !strings.Contains(string(body), "Die Teilnahme ist unvollständig.") {
+		t.Fatalf("missing fixed incomplete attendance message: %s", body)
 	}
 	stored, err := raids.Get(ctx, rd.ID)
 	if err != nil || stored.CompletedAt != nil || stored.ArchivedAt != nil {
@@ -55,7 +55,7 @@ func TestArchiveAPIRosterIncompleteAndHistoricalCompatibility(t *testing.T) {
 	if err != nil || storedRow.Spec != "" || storedRow.Class != "Priester" || storedRow.CharacterName != "PlayedCharacter" {
 		t.Fatalf("snapshot inferred from live character: %+v %v", storedRow, err)
 	}
-	balance, err := enhancepoints.NewRepo(database).Balance(ctx, actor)
+	balance, err := enhancepoints.NewRepo(database).Balance(ctx, actor, 1)
 	if err != nil || balance != 0 {
 		t.Fatalf("failed archive awarded EP: %d %v", balance, err)
 	}
@@ -84,7 +84,7 @@ func TestArchiveAPIRosterIncompleteAndHistoricalCompatibility(t *testing.T) {
 	if err != nil || storedUnknown.CharacterName != "" || storedUnknown.Class != "" || storedUnknown.Spec != "" {
 		t.Fatalf("historical unknown snapshots guessed: %+v %v", storedUnknown, err)
 	}
-	balance, err = enhancepoints.NewRepo(database).Balance(ctx, actor)
+	balance, err = enhancepoints.NewRepo(database).Balance(ctx, actor, 1)
 	if err != nil || balance != 10 {
 		t.Fatalf("historical EP regenerated: %d %v", balance, err)
 	}

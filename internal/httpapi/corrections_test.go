@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -94,6 +95,9 @@ func bundledICCDrops(t *testing.T, db *bun.DB) (tokenBoss, tokenItem, ordinaryBo
 }
 
 func (f *correctionFixture) selection(body map[string]any, token bool) map[string]any {
+	if _, ok := body["difficulty"]; !ok {
+		body["difficulty"] = "NORMAL"
+	}
 	body["catalog_boss_id"], body["item_id"] = f.ordinaryBoss, f.ordinaryItem
 	if token {
 		body["catalog_boss_id"], body["item_id"] = f.tokenBoss, f.tokenItem
@@ -103,6 +107,11 @@ func (f *correctionFixture) selection(body map[string]any, token bool) map[strin
 
 func (f *correctionFixture) request(method, suffix string, body any, want int) []byte {
 	f.t.Helper()
+	if method == http.MethodPatch && strings.HasPrefix(suffix, "/loot/") {
+		if values, ok := body.(map[string]any); ok {
+			delete(values, "difficulty")
+		}
+	}
 	status, result := do(f.t, f.srv.Client(), method, fmt.Sprintf("%s/api/v1/raids/%d%s", f.srv.URL, f.raidID, suffix), f.token, body)
 	if status != want {
 		f.t.Fatalf("%s %s: want %d got %d: %s", method, suffix, want, status, result)
@@ -125,7 +134,7 @@ func (f *correctionFixture) attend(playerID, charID int64) int64 {
 
 // legacyDuplicateSlot stores a second roster row for a player directly, as
 // legacy imports and account merges left them before one slot per player was
-// enforced (ADR 092). The API itself refuses such a row.
+// enforced (ADR 134). The API itself refuses such a row.
 func (f *correctionFixture) legacyDuplicateSlot(playerID, charID int64) int64 {
 	f.t.Helper()
 	ctx := context.Background()
@@ -167,7 +176,7 @@ func (f *correctionFixture) legacyCompleted(rewardedPlayerIDs ...int64) {
 
 func (f *correctionFixture) points(playerID int64, want int) {
 	f.t.Helper()
-	got, err := enhancepoints.NewRepo(f.db).Balance(context.Background(), playerID)
+	got, err := enhancepoints.NewRepo(f.db).Balance(context.Background(), playerID, 1)
 	if err != nil || got != want {
 		f.t.Fatalf("points player %d: got %d want %d error %v", playerID, got, want, err)
 	}
@@ -221,8 +230,8 @@ func TestLegacyCorrectionsRepeatedEPAndTokenCompensation(t *testing.T) {
 	suffix := fmt.Sprintf("/loot/%d", awardID)
 	for i := 0; i < 3; i++ {
 		f.request(http.MethodPatch, suffix, map[string]any{"awarded_to_player_id": f.second, "awarded_to_character_id": f.secondChar, "reason": "recipient correction"}, http.StatusOK)
-		f.points(f.first, 10)
-		f.points(f.second, 0)
+		f.points(f.first, 0)
+		f.points(f.second, 10)
 		f.tokenBalance(f.first, 0)
 		f.tokenBalance(f.second, 1)
 		f.request(http.MethodPatch, suffix, map[string]any{"awarded_to_player_id": f.first, "awarded_to_character_id": f.firstChar, "reason": "undo recipient correction"}, http.StatusOK)
@@ -232,7 +241,7 @@ func TestLegacyCorrectionsRepeatedEPAndTokenCompensation(t *testing.T) {
 		f.tokenBalance(f.second, 0)
 	}
 	f.request(http.MethodPatch, suffix, f.selection(map[string]any{"award_method": "SECOND", "reason": "item correction"}, false), http.StatusOK)
-	f.points(f.first, 10)
+	f.points(f.first, 0)
 	f.tokenBalance(f.first, 0)
 	f.request(http.MethodPatch, suffix, f.selection(map[string]any{"award_method": "MAIN", "reason": "restore"}, true), http.StatusOK)
 	f.points(f.first, 0)
@@ -399,7 +408,7 @@ func TestLegacyOrdinaryLootLockResolutionAndCorrectionDoesNotRevive(t *testing.T
 	}
 	f.legacyCompleted()
 	f.archiveHistory()
-	f.request(http.MethodPatch, fmt.Sprintf("/loot/%d", awardID), map[string]any{"awarded_to_player_id": f.second, "awarded_to_character_id": f.secondChar, "reason": "explicit recipient correction"}, http.StatusOK)
+	f.request(http.MethodPatch, fmt.Sprintf("/loot/%d", awardID), map[string]any{"awarded_to_player_id": f.second, "awarded_to_character_id": f.secondChar, "reason": "explicit recipient correction", "confirm_ep_shortfall": true}, http.StatusOK)
 	stored, err := enhancepoints.NewRepo(f.db).GetLock(context.Background(), lock.ID)
 	if err != nil {
 		t.Fatal(err)

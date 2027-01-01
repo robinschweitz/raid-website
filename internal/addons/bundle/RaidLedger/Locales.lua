@@ -20,6 +20,10 @@ L["RECIPIENT NAME"] = "EMPFÄNGER"
 L["RECORD AWARD"] = "ERFASSEN"
 L["PARK"] = "PARKEN"
 L["ROLL"] = "WÜRFELN"
+L["ASSIGN"] = "ZUWEISEN"
+L["START ROLL"] = "WÜRFELN STARTEN"
+L["LATER ROLL AT ..."] = "SPÄTER WÜRFELN BEI ..."
+L["CLOSE"] = "SCHLIESSEN"
 L["ALL (%d)"] = "ALLE (%d)"
 L["PASS"] = "PASST"
 L["ROLLS"] = "WÜRFE"
@@ -42,14 +46,14 @@ L["[Loot] %s - %s's roll counts as %s (%d)."] = "[Loot] %s - der Wurf von %s zä
 L["%s has no counted roll on the selected item."] = "%s hat keinen gezählten Wurf auf den gewählten Gegenstand."
 L["a free BoE roll only takes /rnd 100; pass or none only."] = "ein freier BoE-Wurf nimmt nur /rnd 100: nur pass oder none."
 L["usage: /ledger pass <name>"] = "Aufruf: /ledger pass <Name>"
-L["usage: /ledger count <name> ms|os|none|enh <0-50>"] = "Aufruf: /ledger count <Name> ms|os|none|enh <0-50>"
+L["usage: /ledger count <name> ms|os|none|allow|enh <0-50>"] = "Aufruf: /ledger count <Name> ms|os|none|allow|enh <0-50>"
 L["Points for %s's enhanced roll (1+X to 100+X, X 0-50; 0 = plain main spec):"] =
     "Punkte für den Enhanced-Wurf von %s (1+X bis 100+X, X 0-50; 0 = normaler Main-Spec):"
 L["  - corrected, rolled %s"] = "  - korrigiert, gewürfelt: %s"
 L["/ledger pass <name> - the player passes: the next-best roll wins"] =
     "/ledger pass <Name> - der Spieler passt: der nächstbeste Wurf gewinnt"
-L["/ledger count <name> ms|os|none|enh <0-50> - change how a roll on the selected item counts"] =
-    "/ledger count <Name> ms|os|none|enh <0-50> - ändern, wie ein Wurf auf den gewählten Gegenstand zählt"
+L["/ledger count <name> ms|os|none|allow|enh <0-50> - change how a roll on the selected item counts (allow: a late roll)"] =
+    "/ledger count <Name> ms|os|none|allow|enh <0-50> - ändern, wie ein Wurf auf den gewählten Gegenstand zählt (allow: ein später Wurf)"
 L["GROUP %d"] = "GRUPPE %d"
 L["RECENT AWARDS"] = "LETZTE VERGABEN"
 L["CLEAR"] = "LEEREN"
@@ -70,6 +74,7 @@ L["SCROLL FOR MORE"] = "SCROLLEN FÜR MEHR"
 L["#%d  %s  |  %s  ->  %s  (%d rolls)"] = "#%d  %s  |  %s  ->  %s  (%d Würfe)"
 L["No awards recorded in this ledger."] = "Noch keine Vergaben erfasst."
 L["NOW: %s (%s)"] = "JETZT: %s (%s)"
+L["NOW: %s"] = "JETZT: %s"
 L["RESTORE + SET"] = "WIEDERHERSTELLEN"
 L["CHANGE RECIPIENT"] = "EMPFÄNGER ÄNDERN"
 L["GIVE + RECORD"] = "GEBEN + ERFASSEN"
@@ -92,6 +97,7 @@ L["Unknown item"] = "Unbekannter Gegenstand"
 L["%s this raid: items %d MS / %d OS, tokens %d MS / %d OS"] = "%s in diesem Raid: Items %d MS / %d OS, Tokens %d MS / %d OS"
 L["  (token)"] = "  (Token)"
 L["Award #%d: %s (%s)"] = "Vergabe #%d: %s (%s)"
+L["Award #%d: %s"] = "Vergabe #%d: %s"
 L["Roll %d, %s"] = "Wurf %d, %s"
 L["spec unknown"] = "Spec unbekannt"
 
@@ -111,20 +117,19 @@ L["%d MS / %d OS items"] = "%d MS / %d OS Items"
 L["%d MS / %d OS tokens"] = "%d MS / %d OS Tokens"
 L["[Loot] %s - tie between %s (%d)! %s: /rnd again, %d seconds."] = "[Loot] %s - Gleichstand zwischen %s (%d)! %s: nochmal /rnd, %d Sekunden."
 L["[Loot] %s won by %s (%d) - %s%s, %s so far."] = "[Loot] %s gewonnen von %s (%d) - %s%s, bisher %s."
+L[" %s (%d) has more items this raid."] = " %s (%d) hat in diesem Raid mehr Items."
 L["[Loot] %s - %d seconds left."] = "[Loot] %s - noch %d Sekunden."
 L["[Loot] %s is parked with %s until it is rolled."] = "[Loot] %s wird bis zum Auswürfeln von %s verwahrt."
 L["[Loot] %s goes to %s%s%s."] = "[Loot] %s geht an %s%s%s."
-L["traded"] = "gehandelt"
 L["corrected"] = "korrigiert"
-L["with %s until traded"] = "bei %s bis zum Handel"
-L["%s hands it over"] = "%s gibt es weiter"
+L["pick it up from %s"] = "bei %s abholen"
 
 -- Status line
 L["%d-second raid roll started."] = "%d-Sekunden-Wurf gestartet."
 L["Select a master-loot item before starting a roll."] = "Vor dem Würfeln einen Gegenstand aus der Beute auswählen."
 L["Gave #%d to %s; waiting for the loot message."] = "#%d an %s gegeben; warte auf die Beutemeldung."
+L["Giving %s to %s; waiting for loot confirmation."] = "%s an %s vergeben; warte auf die Beutebestätigung."
 L["Award #%d confirmed: %s received the item."] = "Vergabe #%d bestätigt: %s hat den Gegenstand erhalten."
-L["Award #%d traded: %s has the item now."] = "Vergabe #%d gehandelt: %s hat den Gegenstand jetzt."
 L["Award #%d now goes to %s."] = "Vergabe #%d geht jetzt an %s."
 L["Award #%d removed; the export keeps it as deleted."] = "Vergabe #%d entfernt; der Export führt sie als gelöscht."
 L["Award #%d goes to %s (%s)."] = "Vergabe #%d geht an %s (%s)."
@@ -138,15 +143,23 @@ L["Choose or enter a recipient name."] = "Empfänger anklicken oder Namen eingeb
 L["Award #%d recorded for %s."] = "Vergabe #%d für %s erfasst."
 L["Enter the website's raid ID to build the export."] = "Raid-ID der Webseite eingeben, dann entsteht der Export."
 L["Export selected: press Ctrl+C and paste it into the raid website's loot import."] = "Export markiert: Strg+C drücken und im Loot-Import der Raid-Webseite einfügen."
-L["Clear all recorded loot and start a new raid? Export it first."] = "Alle erfassten Vergaben löschen und einen neuen Raid beginnen? Vorher exportieren."
+L["Start a new raid? The current raid is kept under HISTORY."] = "Neuen Raid beginnen? Der aktuelle Raid bleibt unter VERLAUF erhalten."
 
 -- Chat
-L["trade recorded: #%d %s -> %s"] = "Handel erfasst: #%d %s -> %s"
 L["no award #%s."] = "keine Vergabe #%s."
 L["give a name or target the recipient."] = "Namen angeben oder den Empfänger anvisieren."
-L["%s shares another raid's ledger; yours has its own awards, so it is not merged. Use CLEAR to follow theirs."] =
-    "%s teilt das Buch eines anderen Raids; deins hat eigene Vergaben und wird nicht zusammengeführt. Mit LEEREN folgst du dem anderen."
-L["new raid: the award ledger is empty."] = "neuer Raid: das Buch ist leer."
+L["%s's ledger holds another raid; it is kept under HISTORY. Yours stays the current raid."] =
+    "Das Buch von %s gehört zu einem anderen Raid; er wird unter VERLAUF gespeichert. Dein Raid bleibt der aktuelle."
+L["%s's ledger holds another raid. Make it your current raid? Yours is kept under HISTORY."] =
+    "Das Buch von %s gehört zu einem anderen Raid. Zu deinem aktuellen Raid machen? Deiner bleibt unter VERLAUF erhalten."
+L["now following %s's raid; asked the group for its awards."] = "folgt jetzt dem Raid von %s; die Gruppe wurde nach dessen Vergaben gefragt."
+L["new raid: the award ledger is empty; the last raid is kept under HISTORY."] = "neuer Raid: das Buch ist leer; der letzte Raid bleibt unter VERLAUF erhalten."
+L["raid of %s deleted from your ledger."] = "Raid vom %s aus deinem Buch gelöscht."
+L["the raid of %s is the current raid again."] = "der Raid vom %s ist wieder der aktuelle Raid."
+L["HISTORY keeps the last %d raids."] = "VERLAUF behält die letzten %d Raids."
+L["usage: /ledger keep <number> (at least 1)"] = "Aufruf: /ledger keep <Anzahl> (mindestens 1)"
+L["Continue the raid of %s? The current raid is kept under HISTORY."] = "Den Raid vom %s fortsetzen? Der aktuelle Raid bleibt unter VERLAUF erhalten."
+L["Delete the raid of %s from your ledger? Other players keep their copy."] = "Den Raid vom %s aus deinem Buch löschen? Die anderen Spieler behalten ihre Kopie."
 L["usage: /ledger set <#> [name]"] = "Aufruf: /ledger set <#> [Name]"
 L["usage: /ledger del <#>"] = "Aufruf: /ledger del <#>"
 L["usage: /ledger spec <#> ms|os|none"] = "Aufruf: /ledger spec <#> ms|os|none"
@@ -187,15 +200,17 @@ L["/ledger tally - items per player this raid (main spec / off spec)"] = "/ledge
 L["/ledger raid <id> - set the website raid ID"] = "/ledger raid <ID> - Raid-ID der Webseite setzen"
 L["/ledger export - show the website export"] = "/ledger export - Export für die Webseite zeigen"
 L["/ledger sync - ask the group's other ledgers for this raid's awards"] = "/ledger sync - andere Bücher der Gruppe nach den Vergaben fragen"
-L["/ledger newraid (or CLEAR) - empty the award ledger for the next raid; add confirm to skip the question"] =
-    "/ledger newraid (oder LEEREN) - Buch für den nächsten Raid leeren; mit confirm ohne Rückfrage"
-L["/ledger clear - drop all active rolls;  /ledger reset - recenter the window"] =
-    "/ledger clear - alle offenen Würfe verwerfen;  /ledger reset - Fenster zentrieren"
+L["/ledger newraid (or CLEAR) - start the next raid, the last one is kept under HISTORY; add confirm to skip the question"] =
+    "/ledger newraid (oder LEEREN) - nächsten Raid beginnen, der letzte bleibt unter VERLAUF; mit confirm ohne Rückfrage"
+L["/ledger keep <number> - how many finished raids HISTORY keeps"] = "/ledger keep <Anzahl> - wie viele beendete Raids VERLAUF behält"
+L["/ledger clear - drop all active rolls;  /ledger reset - the window back to the middle, normal size and scale"] =
+    "/ledger clear - alle offenen Würfe verwerfen;  /ledger reset - Fenster mittig, in normaler Größe und Skalierung"
 
 -- Disenchant and guild bank
 L["DE"] = "DE"
 L["BANK"] = "BANK"
 L["DISENCHANT"] = "ENTZAUBERN"
+L["DISENCHANT (%s)"] = "ENTZAUBERN (%s)"
 L["GUILD BANK"] = "GILDENBANK"
 L["[Loot] %s will be disenchanted (%s)."] = "[Loot] %s wird entzaubert (%s)."
 L["[Loot] %s goes to the guild bank (%s)."] = "[Loot] %s geht in die Gildenbank (%s)."
@@ -310,9 +325,8 @@ L["/ledger calendar - calendar raid event from the invite list, everyone on it i
 L["signed up"] = "angemeldet"
 L["unsure"] = "unsicher"
 L["can't come"] = "kann nicht"
-L["GAME CALENDAR"] = "SPIELKALENDER"
-L["Create the event, then SYNC invites the missing and SET STATUSES sets everyone's status from the website list."] =
-    "Termin anlegen, dann lädt ABGLEICHEN die Fehlenden ein und STATUS SETZEN setzt alle Status nach der Liste der Webseite."
+L["Calendar: SYNC invites the missing, then sets the statuses."] =
+    "Kalender: ABGLEICHEN lädt Fehlende ein und setzt dann die Status."
 L["SYNC"] = "ABGLEICHEN"
 L["SYNCING..."] = "GLEICHE AB..."
 L["ANSWERS FOR THE WEBSITE"] = "ANTWORTEN FÜR WEBSEITE"
@@ -346,19 +360,16 @@ L["Invite the missing and set every status in the existing calendar event from t
     "Im bestehenden Kalender-Termin die Fehlenden einladen und alle Status nach der Liste der Webseite setzen"
 L["Who answered what in the calendar event, for the website's calendar import"] =
     "Wer im Kalender-Termin was geantwortet hat, für den Kalender-Import der Webseite"
-L["Ctrl+C copies the calendar answers; paste them into the website"] =
-    "Strg+C kopiert die Kalender-Antworten; auf der Webseite einfügen"
 L["/ledger calendar sync - invite the missing and set statuses in the existing calendar event"] =
     "/ledger calendar sync - im bestehenden Kalender-Termin Fehlende einladen und Status setzen"
 L["/ledger calendar export - the calendar answers for the website"] =
     "/ledger calendar export - die Kalender-Antworten für die Webseite"
 
 -- Raid feedback 2026-10-19: token bundles, group loot, tooltips
+-- Raid feedback 2026-10-19: token bundles, tooltips
 L["WINNERS: %s"] = "GEWINNER: %s"
 L["[Loot] %dx %s won by %s."] = "[Loot] %dx %s gewonnen von %s."
 L["[Loot] %s - %d left: nobody wanted it."] = "[Loot] %s - %d übrig: wollte niemand."
-L["Group loot: #%d %s won by %s (no spec; /ledger spec %d ms|os)."] =
-    "Gruppenplündern: #%d %s gewonnen von %s (ohne Spec; /ledger spec %d ms|os)."
 L["This raid's awards appear here: click one for its rolls or to change it."] =
     "Hier stehen die Vergaben dieses Raids: anklicken zeigt die Würfe oder ändert die Vergabe."
 L["Close the ledger (/ledger opens it again)"] = "Schließen (/ledger öffnet es wieder)"
@@ -375,7 +386,40 @@ L["The whole raid by group: click a name to pick them"] = "Der ganze Raid nach G
 L["Click: recipient. Right-click: pass or count the roll differently."] =
     "Klick: Empfänger. Rechtsklick: passen oder den Wurf anders werten."
 L["Click: recipient"] = "Klick: Empfänger"
-L["New raid: empties the award list (export it first)"] = "Neuer Raid: leert die Vergaben (vorher exportieren)"
+L["New raid: starts an empty award list; this raid is kept under HISTORY"] = "Neuer Raid: beginnt leere Vergaben; dieser Raid bleibt unter VERLAUF erhalten"
+L["Back to the current raid's awards"] = "Zurück zu den Vergaben des aktuellen Raids"
+L["CURRENT RAID"] = "AKTUELLER RAID"
+L["RAID %s (%d)"] = "RAID %s (%d)"
+
+-- VERLAUF tab (raid history)
+L["HISTORY"] = "VERLAUF"
+L["KEEP"] = "BEHALTEN"
+L["No finished raids yet. NEW RAID keeps the current raid here."] = "Noch keine beendeten Raids. NEUER RAID legt den aktuellen hier ab."
+L["SELECTED RAID"] = "AUSGEWÄHLTER RAID"
+L["SHOW AWARDS"] = "VERGABEN ZEIGEN"
+L["CONTINUE"] = "FORTSETZEN"
+L["DELETE"] = "LÖSCHEN"
+L["SHARE"] = "TEILEN"
+L["Send this raid's awards to the group: their ledgers and wishlists keep it under their history"] = "Die Vergaben dieses Raids an die Gruppe senden: deren Bücher und Wunschlisten behalten ihn im Verlauf"
+L["not in a group: nothing to share."] = "nicht in einer Gruppe: nichts zu teilen."
+L["sharing the raid of %s: %d awards, about %d seconds."] = "teile den Raid vom %s: %d Vergaben, etwa %d Sekunden."
+L["%s shared the raid of %s; it is kept under HISTORY."] = "%s hat den Raid vom %s geteilt; er bleibt unter VERLAUF erhalten."
+L["FINISHED RAIDS (%d)"] = "BEENDETE RAIDS (%d)"
+L["FINISHED RAIDS (%d, SCROLL)"] = "BEENDETE RAIDS (%d, SCROLLEN)"
+L["%d awards"] = "%d Vergaben"
+L["1 award"] = "1 Vergabe"
+L["Select a raid on the left"] = "Links einen Raid auswählen"
+L["Show its awards and export, continue it, or delete it."] = "Vergaben und Export zeigen, fortsetzen oder löschen."
+L["recorded by %s  |  %s  |  raid ID %s"] = "erfasst von %s  |  %s  |  Raid-ID %s"
+L["TALLY OF THIS RAID (%d)"] = "ZÄHLUNG DIESES RAIDS (%d)"
+L["MS %d  OS %d"] = "MS %d  OS %d"
+L["tokens MS %d  OS %d"] = "Tokens MS %d  OS %d"
+L["Keep at least 1 raid."] = "Mindestens 1 Raid behalten."
+L["Finished raids: their awards, tallies and exports; continue or delete one"] = "Beendete Raids: Vergaben, Zählung und Export; fortsetzen oder löschen"
+L["How many finished raids are kept; the oldest go first. Press Enter to save."] = "Wie viele beendete Raids erhalten bleiben; die ältesten gehen zuerst. Mit Enter speichern."
+L["Open this raid's awards in AWARDS: correct them there or build its export"] = "Die Vergaben dieses Raids unter VERGABEN öffnen: dort korrigieren oder exportieren"
+L["Continue this raid (e.g. on a second evening): it becomes the current raid, the current one is kept here"] = "Diesen Raid fortsetzen (z. B. am zweiten Abend): er wird der aktuelle, der aktuelle bleibt hier"
+L["Delete this raid from your ledger only; other players keep theirs"] = "Diesen Raid nur aus deinem Buch löschen; die anderen behalten ihn"
 L["The raid's ID on the website (in its address)"] = "Die Raid-ID auf der Webseite (steht in der Adresse)"
 L["Back to the loot"] = "Zurück zur Beute"
 L["Ctrl+C copies the export; paste it into the website's loot import"] =
@@ -401,7 +445,7 @@ L["Also invite the players the website put on the bench"] = "Auch die Spieler ei
 L["Create a calendar raid event for the list's date and time, everyone on it invited"] =
     "Einen Kalender-Raidtermin zu Datum und Uhrzeit der Liste anlegen, alle darauf eingeladen"
 L["Who was in the raid, for the website's roster import"] = "Wer im Raid war, für den Roster-Import der Webseite"
-L["Ctrl+C copies the attendance; paste it into the website"] = "Strg+C kopiert die Anwesenheit; auf der Webseite einfügen"
+L["Ctrl+C copies the text; paste it into the website"] = "Strg+C kopiert den Text; auf der Webseite einfügen"
 L["Sort the raid groups: tanks, healers, then the rest"] = "Raidgruppen sortieren: Tanks, Heiler, dann der Rest"
 
 -- Editors and addon users (SETTINGS)
@@ -412,6 +456,35 @@ L["Empty: everyone may, as before. Click a name to remove it. Shared with the gr
 L["ADD"] = "HINZUFÜGEN"
 L["+ TARGET"] = "+ ZIEL"
 L["CHECK"] = "PRÜFEN"
+L["LOOT: GROUP"] = "BEUTE: GRUPPE"
+L["LOOT: MASTER"] = "BEUTE: PLÜNDERMEISTER"
+L["LOOT: MASTER (%s)"] = "BEUTE: PLÜNDERMEISTER (%s)"
+L["LOOT: OTHER"] = "BEUTE: ANDERE"
+L["! LOOT: GROUP > MASTER"] = "! BEUTE: GRUPPE > PLÜNDERMEISTER"
+L["! LOOT: MASTER > GROUP"] = "! BEUTE: PLÜNDERMEISTER > GRUPPE"
+L["! LOOT: OTHER > MASTER"] = "! BEUTE: ANDERE > PLÜNDERMEISTER"
+L["Click to switch between master loot and group loot; drag to move"] =
+    "Klick wechselt zwischen Plündermeister und Gruppenplündern; ziehen verschiebt"
+L["LOOT BUTTON: ON"] = "BEUTE-KNOPF: AN"
+L["LOOT BUTTON: OFF"] = "BEUTE-KNOPF: AUS"
+L["Show a button when the loot method does not fit a boss fight"] =
+    "Zeigt einen Knopf, wenn die Beuteart nicht zum Bosskampf passt"
+L["usage: /ledger lootbutton on|off|show"] = "Verwendung: /ledger lootbutton on|off|show"
+L["/ledger lootbutton on|off|show - the loot method button"] =
+    "/ledger lootbutton on|off|show - der Knopf für die Beuteart"
+L["WHISPER INVITES: LIST"] = "FLÜSTER-EINLADUNG: LISTE"
+L["WHISPER INVITES: ALL"] = "FLÜSTER-EINLADUNG: ALLE"
+L["WHISPER INVITES: OFF"] = "FLÜSTER-EINLADUNG: AUS"
+L["Whisper invites: OFF, LIST (players on the invite list) or ALL (everyone who whispers the word in the box)"] =
+    "Flüster-Einladung: AUS, LISTE (Spieler von der Einladungsliste) oder ALLE (jeder, der dir das Wort aus dem Feld flüstert)"
+L["The raid is full."] = "Der Raid ist leider voll."
+L["whisper word: %s"] = "Flüster-Wort: %s"
+L["usage: /ledger whisper off|list|open  or  /ledger whisper word <word>"] =
+    "Verwendung: /ledger whisper off|list|open  oder  /ledger whisper word <Wort>"
+L["/ledger whisper off|list|open, /ledger whisper word <word> - whisper invites"] =
+    "/ledger whisper off|list|open, /ledger whisper word <Wort> - Flüster-Einladung"
+L["The word players whisper you for an invite (empty: inv)"] =
+    "Das Wort, das Spieler dir für eine Einladung flüstern (leer: inv)"
 L["Green: RaidLedger (version)  |  blue: RaidWishlist only  |  grey: no addon  |  gold: editor"] =
     "Grün: RaidLedger (Version)  |  blau: nur RaidWishlist  |  grau: kein Addon  |  gold: freigegeben"
 L["No editors: everyone may change the ledger."] = "Keine Freigabeliste: alle dürfen ändern."
@@ -510,7 +583,8 @@ L["APPLY"] = "ÜBERNEHMEN"
 L["WINDOW"] = "FENSTER"
 L["MINIMAP: ON"] = "MINIMAP: AN"
 L["MINIMAP: OFF"] = "MINIMAP: AUS"
-L["CENTER WINDOW"] = "FENSTER MITTIG"
+L["RESET WINDOW"] = "FENSTER ZURÜCKSETZEN"
+L["Scale"] = "Skalierung"
 L["SYNC AWARDS"] = "VERGABEN ABGLEICHEN"
 L["How long a roll runs; reminders come at half and a quarter of it"] =
     "Wie lange ein Wurf läuft; Erinnerungen kommen nach der Hälfte und einem Viertel"
@@ -518,7 +592,15 @@ L["How long a tie-break runs"] = "Wie lange ein Gleichstand-Wurf läuft"
 L["Use these lengths for the next rolls (a running roll keeps its time)"] =
     "Diese Längen für die nächsten Würfe nehmen (ein laufender Wurf behält seine Zeit)"
 L["Show or hide the minimap button"] = "Den Minimap-Knopf zeigen oder verstecken"
-L["Move this window back to the middle of the screen"] = "Dieses Fenster wieder in die Bildschirmmitte setzen"
+L["Move this window back to the middle of the screen, at its normal size and scale"] =
+    "Dieses Fenster wieder in die Bildschirmmitte setzen, in normaler Größe und Skalierung"
+L["Make the window larger (up to 150%)"] = "Das Fenster größer machen (bis 150%)"
+L["Make the window smaller (down to 60%)"] = "Das Fenster kleiner machen (bis 60%)"
+L["Drag to resize the window"] = "Ziehen, um die Fenstergröße zu ändern"
+L["window scale: %d%%."] = "Fensterskalierung: %d%%."
+L["usage: /ledger scale <%d-%d> (percent)"] = "Aufruf: /ledger scale <%d-%d> (Prozent)"
+L["/ledger scale <percent> - make the window smaller or larger; drag its lower right corner to resize it"] =
+    "/ledger scale <Prozent> - Fenster kleiner oder größer; die rechte untere Ecke ziehen ändert die Größe"
 L["Ask the group's other ledgers for this raid's awards (e.g. after a crash)"] =
     "Die anderen Ledger der Gruppe nach den Vergaben dieses Raids fragen (z. B. nach einem Absturz)"
 L["RESULT"] = "WURF"
@@ -528,3 +610,287 @@ L["Every award of this raid: change recipient or tally, remove, export for the w
     "Alle Vergaben dieses Raids: Empfänger oder MS/OS ändern, entfernen, für die Webseite exportieren"
 L["Items and tokens per player this raid (what the fewest-items rule ranks by), with corrections"] =
     "Items und Tokens pro Spieler in diesem Raid (danach wird bei gleicher Spec gereiht), mit Korrekturen"
+
+-- Raid feedback 2026-10-26: disenchanter roll
+L["Disenchanter roll"] = "Entzauberer-Wurf"
+L["[Loot] Disenchanter roll: /rnd 100 now, %d seconds. The winner disenchants this raid's unwanted items."] =
+    "[Loot] Entzauberer-Wurf: jetzt /rnd 100, %d Sekunden. Der Gewinner entzaubert die ungewollten Items dieses Raids."
+L["%d-second disenchanter roll started."] = "%d-Sekunden-Entzauberer-Wurf gestartet."
+L["[Loot] %s is the disenchanter for this raid (%d)."] = "[Loot] %s ist der Entzauberer dieses Raids (%d)."
+L["[Loot] Nobody rolled to disenchant; DE gives items to the name in the box."] =
+    "[Loot] Niemand hat fürs Entzaubern gewürfelt; DE gibt Items an den Namen im Feld."
+L["%s disenchants this raid: DE gives items to them."] = "%s entzaubert in diesem Raid: DE gibt die Items an sie/ihn."
+L["a disenchanter roll is already running."] = "ein Entzauberer-Wurf läuft schon."
+L["finish the running roll first."] = "erst den laufenden Wurf beenden."
+L["Disenchant: give it to %s, this raid's disenchanter; counts for nobody"] =
+    "Entzaubern: an %s geben, den Entzauberer dieses Raids; zählt für niemanden"
+L["Roll the raid's disenchanter: everyone may /rnd 100, the winner gets every DE item"] =
+    "Den Entzauberer des Raids auswürfeln: alle dürfen /rnd 100, der Gewinner bekommt jedes DE-Item"
+L["/ledger deroll - roll the raid's disenchanter (/rnd 100); DE then gives items to them"] =
+    "/ledger deroll - den Entzauberer des Raids auswürfeln (/rnd 100); DE gibt Items dann an ihn"
+
+-- Window feedback 2026-10-26: BEUTE in two steps, VERGABEN only corrects
+L["click a roll or ALL, or type a name"] = "Wurf oder ALLE anklicken, oder Namen tippen"
+L["GIVE TO ..."] = "VERGEBEN AN ..."
+L["GIVE TO %s"] = "VERGEBEN AN %s"
+L["ROLL IT"] = "AUSWÜRFELN"
+L["DISENCHANTER: %s"] = "ENTZAUBERER: %s"
+L["%s won (%d)."] = "%s hat gewonnen (%d)."
+L["Nobody wanted it."] = "Wollte niemand."
+L["Already rolled: nobody wanted it."] = "Schon gewürfelt: wollte niemand."
+L["Open item, not rolled yet."] = "Offenes Item, noch nicht gewürfelt."
+L["Not rolled yet."] = "Noch nicht gewürfelt."
+L["Open: %s holds it."] = "Offen: %s hat es."
+L["BACK TO LOOT"] = "ZURÜCK IN BEUTE"
+L["Back to BEUTE as an open item with whoever holds it: roll it again or hand it out there"] =
+    "Zurück in BEUTE als offenes Item bei dem, der es hat: dort neu würfeln oder anders vergeben"
+
+-- Raid feedback 2026-10-26, second pass: later roll, chosen disenchanter
+L["LATER ROLL"] = "SPÄTER WÜRFELN"
+L["CHOOSE"] = "WÄHLEN"
+L["Choose the raid's disenchanter from the raid, without a roll"] = "Den Entzauberer des Raids aus dem Raid wählen, ohne Wurf"
+L["[Loot] %s is the disenchanter for this raid."] = "[Loot] %s ist der Entzauberer dieses Raids."
+L["usage: /ledger de <name>"] = "Aufruf: /ledger de <Name>"
+L["/ledger de <name> - make <name> the raid's disenchanter without a roll"] =
+    "/ledger de <Name> - <Name> ohne Wurf zum Entzauberer des Raids machen"
+L["Who gets the item?"] = "Wer bekommt das Item?"
+L["Who keeps it until the roll?"] = "Wer behält es bis zum Würfeln?"
+L["Who disenchants this raid?"] = "Wer entzaubert in diesem Raid?"
+L["Roll it later: pick who keeps it until then. A unique item you already have goes straight from the corpse to them."] =
+    "Später würfeln: wählen, wer es bis dahin behält. Ein Unique-Item, das du schon hast, geht direkt aus der Leiche an diese Person."
+
+-- Raid feedback 2026-11-17: add raid loot by hand (FR-RL-033)
+L["ADD ITEM"] = "ITEM HINZUFÜGEN"
+L["ADD"] = "HINZUFÜGEN"
+L["Shift-click the item, then type who has it:"] = "Item mit Shift-Klick einfügen, dann eintragen, wer es hat:"
+L["Shift-click an item into the item box first."] = "Erst ein Item mit Shift-Klick ins Itemfeld einfügen."
+L["%s is not in the raid."] = "%s ist nicht im Raid."
+L["Add an item by hand that RaidLedger did not see on a corpse (for example tokens)"] =
+    "Ein Item von Hand hinzufügen, das RaidLedger an keiner Leiche gesehen hat (zum Beispiel Tokens)"
+L["Shift-click the item here (from your bags or a chat link)"] = "Das Item hier mit Shift-Klick einfügen (aus der Tasche oder einem Chat-Link)"
+L["Who has the item (empty: you)"] = "Wer das Item hat (leer: du)"
+L["Add one open copy held by that player; press again for more copies"] =
+    "Eine offene Kopie bei diesem Spieler hinzufügen; nochmal drücken für weitere Kopien"
+
+-- Raid feedback 2026-11-17: late rolls can be allowed (FR-RL-034)
+L["too late"] = "zu spät"
+L["ALLOW"] = "ZULASSEN"
+L["The roll came too late: count it anyway"] = "Der Wurf kam zu spät: trotzdem zählen"
+L["[Loot] %s - %s's late roll counts (%d)."] = "[Loot] %s - der späte Wurf von %s zählt (%d)."
+L["%s has no late roll on the selected item."] = "%s hat keinen späten Wurf auf den ausgewählten Gegenstand."
+L["%s has no late roll on award #%d."] = "%s hat keinen späten Wurf auf Vergabe #%d."
+L["%s rolled too late (%d): right-click the roll to allow it."] = "%s hat zu spät gewürfelt (%d): Rechtsklick auf den Wurf lässt ihn zu."
+
+-- Raid feedback 2026-11-17: a shared trade log (FR-RL-032)
+L["TRADES (%d)"] = "HANDEL (%d)"
+L["TRADES OF THIS RAID (%d)"] = "HANDEL IN DIESEM RAID (%d)"
+L["TRADES OF THIS RAID (%d, SCROLL)"] = "HANDEL IN DIESEM RAID (%d, SCROLLEN)"
+L["No trades of raid loot yet. Every RaidLedger in the raid shares the trades it makes."] =
+    "Noch kein Handel mit Raid-Beute. Jeder RaidLedger im Raid teilt den Handel, den er macht."
+L["%s gave it to %s at %s."] = "%s hat es an %s gegeben (%s)."
+L["Who traded which raid loot to whom: yours and your raid mates' trades (it changes no award)"] =
+    "Wer welche Raid-Beute an wen gehandelt hat: dein Handel und der deiner Mitspieler (ändert keine Vergabe)"
+
+-- Boss names (FR-RL-040). ASSUMPTION: the German encounter names below; a
+-- learned client name wins for every boss but the grouped ones.
+L["From: %s"] = "Von: %s"
+L["Other"] = "Sonstiges"
+L["NPC %d"] = "NPC %d"
+L["no awards to list by boss."] = "keine Vergaben, die nach Boss aufgelistet werden können."
+L["%s: %d item(s)"] = "%s: %d Item(s)"
+L["/ledger bosses - the shown raid's loot per boss"] = "/ledger bosses - die Beute des angezeigten Raids pro Boss"
+L["Lord Marrowgar"] = "Lord Mark'gar"
+L["Lady Deathwhisper"] = "Lady Todeswisper"
+L["Gunship Battle"] = "Kanonenschiffsschlacht"
+L["Deathbringer Saurfang"] = "Todesbringer Saurfang"
+L["Festergut"] = "Fauldarm"
+L["Rotface"] = "Modermiene"
+L["Professor Putricide"] = "Professor Seuchenmord"
+L["Blood Prince Council"] = "Blutprinzenrat"
+L["Blood-Queen Lana'thel"] = "Blutkönigin Lana'thel"
+L["Valithria Dreamwalker"] = "Valithria Traumwandler"
+L["Sindragosa"] = "Sindragosa"
+L["The Lich King"] = "Der Lichkönig"
+
+-- Test mode (FR-RL-041)
+L["TEST MODE"] = "TESTMODUS"
+L["+ TEST ROLLS"] = "+ TESTWÜRFE"
+L["Add made-up rolls to the running test roll (start it with ROLL)"] =
+    "Erfundene Würfe zum laufenden Testwurf hinzufügen (vorher WÜRFELN starten)"
+L["test mode is already on (/ledger test off ends it)."] = "der Testmodus läuft schon (/ledger test off beendet ihn)."
+L["only editors can use test mode."] = "nur Editoren können den Testmodus nutzen."
+L["test mode works only outside a group."] = "der Testmodus geht nur außerhalb einer Gruppe."
+L["clear the loot list first (CLEAR), then start test mode."] = "erst die Beuteliste leeren (LEEREN), dann den Testmodus starten."
+L["test mode on: nothing is shared or exported; /ledger test off brings your raid back."] =
+    "Testmodus an: nichts wird geteilt oder exportiert; /ledger test off holt deinen Raid zurück."
+L["test mode is not on."] = "der Testmodus ist nicht an."
+L["test mode off: your raid's awards are back."] = "Testmodus aus: die Vergaben deines Raids sind zurück."
+L["test mode ended: you joined a group."] = "Testmodus beendet: du bist einer Gruppe beigetreten."
+L["Start a roll first (ROLL), then add test rolls."] = "Erst einen Wurf starten (WÜRFELN), dann Testwürfe hinzufügen."
+L["usage: /ledger test [on|off|rolls]"] = "Verwendung: /ledger test [on|off|rolls]"
+L["/ledger test [on|off|rolls] - test mode: try rolls without a raid"] =
+    "/ledger test [on|off|rolls] - Testmodus: Würfe ohne Raid ausprobieren"
+L["not in test mode: end it first (/ledger test off)."] = "nicht im Testmodus: erst beenden (/ledger test off)."
+L["No export in test mode."] = "Kein Export im Testmodus."
+
+-- Item rules and counted items (FR-RL-038, FR-RL-039)
+L["ITEM RULES"] = "BEUTEREGELN"
+L["Items that go to a fixed player by master loot, e.g. Shadowfrost Shards"] =
+    "Items, die per Plündermeister fest an einen Spieler gehen, z. B. Schattenfrostsplitter"
+L["RULE -> %s"] = "REGEL -> %s"
+L["RULES: ON"] = "REGELN: AN"
+L["RULES: OFF"] = "REGELN: AUS"
+L["ANNOUNCE: ON"] = "ANSAGEN: AN"
+L["ANNOUNCE: OFF"] = "ANSAGEN: AUS"
+L["Item"] = "Item"
+L["Player"] = "Spieler"
+L["Shift-click an item or type its ID. Rule items count for nobody."] =
+    "Item per Shift-Klick oder als ID eintragen. Regel-Items zählen für niemanden."
+L["Remove this rule"] = "Diese Regel entfernen"
+L["No rules yet."] = "Noch keine Regeln."
+L["Rules act only while this is on, you are the master looter and an editor"] =
+    "Regeln wirken nur, wenn dies an ist und du Plündermeister und Editor bist"
+L["Announce rule hand-outs in raid chat, or tell only you"] = "Regel-Vergaben im Raidchat ansagen oder nur dir zeigen"
+L["The item: shift-click it, or type its item ID"] = "Das Item: per Shift-Klick oder als Item-ID"
+L["Who gets it"] = "Wer es bekommt"
+L["Use your target's name"] = "Den Namen deines Ziels nehmen"
+L["Add the rule (an item has one rule; a new one replaces it)"] =
+    "Regel hinzufügen (ein Item hat eine Regel; eine neue ersetzt sie)"
+L["usage: /ledger rule add <item link or ID> <name>"] = "Verwendung: /ledger rule add <Item-Link oder ID> <Name>"
+L["rule: %s goes to %s."] = "Regel: %s geht an %s."
+L["no rule for that item."] = "keine Regel für dieses Item."
+L["rule removed: %s."] = "Regel entfernt: %s."
+L["Rule: %s cannot receive %s (not a master-loot candidate); it stays in BEUTE."] =
+    "Regel: %s kann %s nicht erhalten (kein Plündermeister-Kandidat); es bleibt in BEUTE."
+L["item rules are on."] = "Beuteregeln sind an."
+L["item rules are off."] = "Beuteregeln sind aus."
+L["rule hand-outs are announced."] = "Regel-Vergaben werden angesagt."
+L["rule hand-outs are told only to you."] = "Regel-Vergaben werden nur dir gezeigt."
+L["usage: /ledger rule add <item link or ID> <name> | del <ID> | on | off | announce on|off"] =
+    "Verwendung: /ledger rule add <Item-Link oder ID> <Name> | del <ID> | on | off | announce on|off"
+L["no counted items in the shown raid."] = "keine gezählten Items im angezeigten Raid."
+L["/ledger rule add <item> <name> | del <ID> | on | off, /ledger rules - item rules"] =
+    "/ledger rule add <Item> <Name> | del <ID> | on | off, /ledger rules - Beuteregeln"
+L["/ledger counted - counted items (Shadowfrost Shards) of the shown raid, per player"] =
+    "/ledger counted - gezählte Items (Schattenfrostsplitter) des angezeigten Raids, pro Spieler"
+
+-- The collector and the shard rule (FR-RL-066, FR-RL-038)
+L["COLLECT: ON"] = "SAMMELN: AN"
+L["COLLECT: OFF"] = "SAMMELN: AUS"
+L["Collector"] = "Sammler"
+L["SHARDS: ON"] = "SPLITTER: AN"
+L["SHARDS: OFF"] = "SPLITTER: AUS"
+L["Shards"] = "Splitter"
+L["Empty: you. Every item in BEUTE without the shard rule goes to this player as an open item, rolled later."] =
+    "Leer: du. Alle Items außer Splitter gehen als offene Items an diesen Spieler, gewürfelt wird später."
+L["Shadowfrost Shards go to this player and count for nobody."] =
+    "Schattenfrostsplitter gehen an diesen Spieler und zählen für niemanden."
+L["Hand every item in BEUTE to one player as an open item, while you are the master looter"] =
+    "Jedes Item in BEUTE als offenes Item an einen Spieler geben, solange du Plündermeister bist"
+L["Who collects (empty: you)"] = "Wer sammelt (leer: du)"
+L["Announce shard hand-outs in raid chat, or tell only you"] = "Splitter-Vergaben im Raidchat ansagen oder nur dir zeigen"
+L["The shard rule acts only while this is on, you are the master looter and an editor"] =
+    "Splitter- und Blut-Regel wirken nur, wenn dies an ist und du Plündermeister und Editor bist"
+L["Who gets the Shadowfrost Shards"] = "Wer die Schattenfrostsplitter bekommt"
+L["The collector and the Shadowfrost Shard rule: loot handed out by master loot at once"] =
+    "Sammler und Splitter-Regel: Beute, die per Plündermeister sofort verteilt wird"
+L["Collector: %s cannot receive %s (not a master-loot candidate); it stays in BEUTE."] =
+    "Sammler: %s kann %s nicht erhalten (kein Plündermeister-Kandidat); es bleibt in BEUTE."
+L["collector is on: loot goes to %s."] = "Sammeln ist an: Beute geht an %s."
+L["collector is off (it would be %s)."] = "Sammeln ist aus (Sammler wäre %s)."
+L["/ledger collect on|off|me|<name> - every item in BEUTE to one player, as open items"] =
+    "/ledger collect on|off|me|<Name> - jedes Item in BEUTE als offenes Item an einen Spieler"
+L["/ledger rule add 50274 <name> | del 50274 | on | off - the Shadowfrost Shard rule"] =
+    "/ledger rule add 50274 <Name> | del 50274 | on | off - die Schattenfrostsplitter-Regel"
+
+-- Awards grouped by boss (FR-RL-042)
+L["BOSS"] = "BOSS"
+L["Group BEUTE and VERGABEN by boss (click again: as before)"] = "BEUTE und VERGABEN nach Boss gruppieren (nochmal klicken: wie vorher)"
+L["usage: /ledger byboss [on|off]"] = "Verwendung: /ledger byboss [on|off]"
+L["BEUTE and VERGABEN are grouped by boss."] = "BEUTE und VERGABEN sind nach Boss gruppiert."
+L["BEUTE and VERGABEN are listed as before."] = "BEUTE und VERGABEN stehen wieder wie vorher."
+L["/ledger byboss [on|off] - group BEUTE and VERGABEN by boss"] = "/ledger byboss [on|off] - BEUTE und VERGABEN nach Boss gruppieren"
+
+-- Name menu (FR-RL-061)
+L["Nobody in the group."] = "Niemand in der Gruppe."
+L["Pick a member of your group (or type any name)"] = "Ein Gruppenmitglied auswählen (oder einen Namen eintippen)"
+
+-- Raid picker (FR-RL-062)
+L["Pick a player:"] = "Spieler wählen:"
+L["Pick a player from the whole raid, by group"] = "Einen Spieler aus dem ganzen Raid wählen, nach Gruppen"
+
+-- Chest bosses by hand (FR-RL-063)
+L["Which boss did this drop?"] = "Welcher Boss hat das fallen lassen?"
+L["(no boss)"] = "(kein Boss)"
+L["Click: choose the boss of these items"] = "Klick: den Boss dieser Items wählen"
+
+-- Trade the winner (FR-RL-066)
+L["TRADE (%d)"] = "HANDELN (%d)"
+L["Trade the winner: opens a trade and puts every item you hold for them in the window"] =
+    "Mit dem Gewinner handeln: öffnet den Handel und legt alle Items, die du für ihn hast, ins Fenster"
+L["You hold this item yourself: nothing to trade."] = "Das Item hast du selbst: nichts zu handeln."
+L["You hold no won items for %s."] = "Du hast keine gewonnenen Items für %s."
+L["%s is not in your group."] = "%s ist nicht in deiner Gruppe."
+L["%s is too far away to trade."] = "%s ist zu weit weg zum Handeln."
+L["%d won items for %s are in the trade window: check them and accept."] =
+    "%d gewonnene Items für %s liegen im Handelsfenster: prüfen und annehmen."
+L["%d items for %s are not in your bags: put them in by hand."] =
+    "%d Items für %s sind nicht in deinen Taschen: bitte von Hand hineinlegen."
+L["%s won more than 6 items from you: trade again for the rest."] =
+    "%s hat mehr als 6 Items bei dir gewonnen: für den Rest noch einmal handeln."
+L["/ledger trade [name] - trade a winner the items you hold for them"] =
+    "/ledger trade [Name] - einem Gewinner die Items handeln, die du für ihn hast"
+
+-- The shard rule owns its shards in BEUTE (raid feedback 2026-12-04)
+L["Goes to %s by the shard rule (SHARDS: OFF to hand it out yourself)."] =
+    "Geht per Splitter-Regel an %s (SPLITTER: AUS, um ihn selbst zu vergeben)."
+
+-- The blood rule for the Shadowmourne quest (FR-RL-068)
+L["Blood"] = "Blut"
+L["Empty: like Shards. Festergut's and Rotface's Acidic Blood (Shadowmourne quest)."] =
+    "Leer: wie Splitter. Ätzendes Blut von Fauldarm und Modermiene (Schattengram-Quest)."
+L["Who gets the Acidic Blood of Festergut and Rotface (empty: the shard player)"] =
+    "Wer das ätzende Blut von Fauldarm und Modermiene bekommt (leer: der Splitter-Spieler)"
+L["Goes to %s by the blood rule (SHARDS: OFF to hand it out yourself)."] =
+    "Geht per Blut-Regel an %s (SPLITTER: AUS, um es selbst zu vergeben)."
+L["only Shadowfrost Shards and the Acidic Bloods have a rule; the collector takes everything else."] =
+    "nur Schattenfrostsplitter und das ätzende Blut haben eine Regel; alles andere nimmt der Sammler."
+L["/ledger rule add 50226|50231 <name> | del 50226 - the Acidic Blood rule (Festergut, Rotface)"] =
+    "/ledger rule add 50226|50231 <Name> | del 50226 - die Blut-Regel (Fauldarm, Modermiene)"
+-- Item rules reset by NEW RAID (FR-RL-069); a hand-out nobody answered (FR-RL-065)
+L["the item rules are back to their defaults (collector and shard rule off, no names)."] =
+    "Beuteregeln sind zurückgesetzt (Sammeln und Splitter-Regel aus, keine Namen)."
+L["[Loot] %s could not be handed to %s after %d tries; hand it out by hand."] =
+    "[Loot] %s konnte nicht an %s gegeben werden (%d Versuche); bitte von Hand vergeben."
+-- Who gets loot by rule: BEUTE's first line (FR-RL-070) and TELL THE RAID (FR-RL-071)
+L["Collector: %s   Shards: %s   Blood: %s"] = "Sammler: %s   Splitter: %s   Blut: %s"
+L["off"] = "aus"
+L["none"] = "keiner"
+L["TELL THE RAID"] = "IM RAID ANSAGEN"
+L["[Loot] Master looter: %s, collector: %s, shards: %s, blood: %s, rolls: %s."] =
+    "[Loot] Plündermeister: %s, Sammler: %s, Splitter: %s, Blut: %s, Würfelart: %s."
+L["Say in the group's chat who gets the loot: master looter, collector, shards and blood"] =
+    "Im Gruppenchat ansagen, wer die Beute bekommt: Plündermeister, Sammler, Splitter und Blut"
+-- The roll mode (FR-RL-073)
+L["normal"] = "Normal"
+L["enhanced"] = "Enhanced"
+L["focus"] = "Fokus"
+L["focus roll"] = "Fokus-Wurf"
+L["no focus left"] = "kein Fokus mehr"
+L["ROLLS: NORMAL"] = "WÜRFELART: NORMAL"
+L["ROLLS: ENHANCED"] = "WÜRFELART: ENHANCED"
+L["ROLLS: FOCUS"] = "WÜRFELART: FOKUS"
+L["roll mode: %s."] = "Würfelart: %s."
+L["usage: /ledger rollmode normal|enhanced|focus"] = "Verwendung: /ledger rollmode normal|enhanced|focus"
+L["/ledger rollmode normal|enhanced|focus - which rolls count (enhanced: 1+X to 100+X, focus: 101-200)"] =
+    "/ledger rollmode normal|enhanced|focus - welche Würfe zählen (Enhanced: 1+X bis 100+X, Fokus: 101-200)"
+L["Which rolls count: NORMAL /rnd 100 and 99; ENHANCED also 1+X to 100+X; FOCUS also 101-200, 2 won per player and raid"] =
+    "Welche Würfe zählen: NORMAL /rnd 100 und 99; ENHANCED auch 1+X bis 100+X; FOKUS auch 101-200, 2 Gewinne pro Spieler und Raid"
+L["[Loot] %s - /rnd now! %d seconds. /rnd 100 main spec, /rnd 99 off spec."] =
+    "[Loot] %s - jetzt /rnd! %d Sekunden. /rnd 100 Main-Spec, /rnd 99 Second-Spec."
+L["[Loot] %s - /rnd now! %d seconds. /rnd 100 main spec, /rnd 99 off spec, /rnd 101-200 focus (2 per raid)."] =
+    "[Loot] %s - jetzt /rnd! %d Sekunden. /rnd 100 Main-Spec, /rnd 99 Second-Spec, /rnd 101-200 Fokus (2 pro Raid)."
+L[" Only main-spec roll: %s keeps the points."] = " Einziger Main-Spec-Wurf: %s behält die Punkte."
+-- Whether the winner has the item, in VERGABEN (FR-RL-072)
+L["%s has the item."] = "%s hat das Item."
+L["%s still holds it for %s."] = "%s hat es noch für %s."

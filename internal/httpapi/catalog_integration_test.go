@@ -117,7 +117,7 @@ func TestCatalogBundledAwardsValidateAndPreserveSnapshots(t *testing.T) {
 	if err != nil || len(awards) != 0 {
 		t.Fatalf("invalid award persisted: %v %v", awards, err)
 	}
-	body := map[string]any{"catalog_boss_id": "36612", "item_id": "50759", "boss": "Untrusted", "item_name": "Untrusted", "award_method": "ENHANCED", "awarded_to_player_id": f.first, "awarded_to_character_id": f.firstChar, "request_id": "catalog-award"}
+	body := map[string]any{"difficulty": "NORMAL", "catalog_boss_id": "36612", "item_id": "50759", "boss": "Untrusted", "item_name": "Untrusted", "award_method": "ENHANCED", "awarded_to_player_id": f.first, "awarded_to_character_id": f.firstChar, "request_id": "catalog-award"}
 	id := correctionID(t, f.request(http.MethodPost, "/loot", body, http.StatusCreated))
 	if retry := correctionID(t, f.request(http.MethodPost, "/loot", body, http.StatusCreated)); retry != id {
 		t.Fatal("duplicate catalog award")
@@ -145,7 +145,7 @@ func TestChestEncounterAwardsAndPermissionBoundary(t *testing.T) {
 		if err != nil || len(items) == 0 {
 			t.Fatal("missing encounter", bossID, err)
 		}
-		body := map[string]any{"catalog_boss_id": bossID, "item_id": items[0].ItemID, "award_method": "SECOND", "awarded_to_player_id": f.first, "awarded_to_character_id": f.firstChar, "request_id": "chest-" + bossID}
+		body := map[string]any{"difficulty": "NORMAL", "catalog_boss_id": bossID, "item_id": items[0].ItemID, "award_method": "SECOND", "awarded_to_player_id": f.first, "awarded_to_character_id": f.firstChar, "request_id": "chest-" + bossID}
 		status, response := do(t, f.srv.Client(), http.MethodPost, fmt.Sprintf("%s/api/v1/raids/%d/loot", f.srv.URL, f.raidID), member, body)
 		if status != http.StatusForbidden {
 			t.Fatalf("member chest award: %d %s", status, response)
@@ -173,9 +173,9 @@ func TestCatalogRaidSeriesInheritanceAndPreplannedReuse(t *testing.T) {
 				}
 				return result
 			}
-			config := map[string]any{"name": "Explicit series", "raid_leader_id": f.actor, "weekdays": []int{1}, "interval_weeks": 1, "start_time": "20:00", "timezone": "UTC", "catalog_instance_id": "631", "raid_size": 10}
+			config := map[string]any{"name": "Explicit series", "raid_leader_id": f.actor, "weekdays": []int{1}, "interval_weeks": 1, "start_time": "20:00", "timezone": "Europe/Berlin", "catalog_instance_id": "631", "raid_size": 10}
 			seriesID := correctionID(t, request(http.MethodPost, "/raid-series", config, http.StatusCreated))
-			start := time.Date(2090, 1, 2, 20, 0, 0, 0, time.UTC)
+			start := time.Date(2090, 1, 2, 19, 0, 0, 0, time.UTC) // 20:00 Europe/Berlin
 			f.raidID = correctionID(t, request(http.MethodPost, "/raids", map[string]any{"name": "Manual", "raid_leader_id": f.actor, "series_id": seriesID, "scheduled_start": start.Format(time.RFC3339)}, http.StatusCreated))
 			rd, err := raid.NewRepo(f.db).Get(context.Background(), f.raidID)
 			if err != nil || rd.CatalogInstanceID == nil || *rd.CatalogInstanceID != "631" || rd.RaidSize == nil || *rd.RaidSize != 10 {

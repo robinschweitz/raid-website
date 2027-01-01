@@ -14,6 +14,7 @@ import (
 	"raid-website/internal/attendance"
 	"raid-website/internal/audit"
 	"raid-website/internal/auth"
+	"raid-website/internal/bosskill"
 	"raid-website/internal/character"
 	"raid-website/internal/enhancepoints"
 	v1 "raid-website/internal/httpapi/v1"
@@ -21,27 +22,39 @@ import (
 	"raid-website/internal/lootcatalog"
 	"raid-website/internal/player"
 	"raid-website/internal/poll"
+	"raid-website/internal/push"
 	"raid-website/internal/raid"
 	"raid-website/internal/raidcompletion"
 	"raid-website/internal/raidcorrection"
+	"raid-website/internal/raidpermission"
 	"raid-website/internal/raidseries"
 	"raid-website/internal/raidsignup"
 	"raid-website/internal/recruitment"
 	"raid-website/internal/registration"
+	"raid-website/internal/replacement"
 	"raid-website/internal/roster"
 	"raid-website/internal/shadowmourne"
+	"raid-website/internal/statistics"
 	"raid-website/internal/unclaimedloot"
 	"raid-website/internal/webui"
 )
 
 // Options controls optional runtime behaviour of the HTTP layer.
 type Options struct {
-	CookieSecure      bool
-	TrustProxyHeaders bool
-	PublicOrigin      string
-	AdminUsername     string
-	AdminPassword     string
-	RegistrationFeed  registration.ExternalClient
+	GearManagerDir        string
+	TOTPEncryption        *auth.TOTPEncryption
+	PrivacyContactName    string
+	PrivacyContactAddress string
+	CookieSecure          bool
+	TrustProxyHeaders     bool
+	PublicOrigin          string
+	AdminUsername         string
+	AdminPassword         string
+	RegistrationFeed      registration.ExternalClient
+	// VAPIDKey switches Web Push on (FR-32); nil leaves it off.
+	VAPIDKey *push.VAPIDKey
+	// PushSender replaces the HTTP push sender, for tests.
+	PushSender push.Sender
 }
 
 // New constructs the HTTP handler tree with all v1 dependencies wired.
@@ -69,7 +82,14 @@ func New(db *bun.DB, opts Options) (http.Handler, error) {
 	polls := poll.NewRepo(db)
 	audits := audit.NewRepo(db)
 
-	authSvc := auth.NewService(players, auth.NewRepo(db))
+	authRepo := auth.NewRepo(db)
+	if opts.TOTPEncryption != nil {
+		authRepo = authRepo.WithTOTPEncryption(opts.TOTPEncryption)
+		if err := authRepo.MigrateTOTPSecrets(context.Background()); err != nil {
+			return nil, err
+		}
+	}
+	authSvc := auth.NewService(players, authRepo)
 	registrationFeed := opts.RegistrationFeed
 	if registrationFeed == nil {
 		registrationFeed = registration.RisingGodsClient{}
@@ -80,45 +100,56 @@ func New(db *bun.DB, opts Options) (http.Handler, error) {
 		return nil, fmt.Errorf("bootstrap admin: %w", err)
 	}
 
+	pushSvc := push.NewService(push.NewRepo(db), opts.VAPIDKey, log.Printf)
+	if opts.PushSender != nil {
+		pushSvc = pushSvc.WithSender(opts.PushSender)
+	}
 	corrections := raidcorrection.NewService(raidcorrection.NewRepo(db)).WithExternalClient(registrationFeed)
 	signups := raidsignup.NewService(raidsignup.NewRepo(db))
 	api := v1.NewAPI(v1.Deps{
-		DB:                db,
-		Auth:              authSvc,
-		CookieSecure:      opts.CookieSecure,
-		TrustProxyHeaders: opts.TrustProxyHeaders,
-		PublicOrigin:      opts.PublicOrigin,
-		Players:           players,
-		Characters:        chars,
-		Raids:             raids,
-		RaidSeries:        raidseries.NewRepo(db),
-		Attendance:        att,
-		Loot:              loot.NewService(lootRepo),
-		LootRepo:          lootRepo,
-		Points:            points,
-		Polls:             polls,
-		Roster:            rosterRepo,
-		Audit:             audits,
-		Completion:        raidcompletion.NewService(raidcompletion.NewRepo(db)),
-		Corrections:       corrections,
-		Signups:           signups,
-		Recruitment:       recruitment.NewService(db),
-		Shadowmourne:      shadowmourne.NewService(shadowmourne.NewRepo(db), chars),
-		Registration:      registrationSvc,
-		AccountMerge:      accountmerge.NewService(accountmerge.NewRepo(db)),
+		DB:                  db,
+		Auth:                authSvc,
+		CookieSecure:        opts.CookieSecure,
+		TrustProxyHeaders:   opts.TrustProxyHeaders,
+		PublicOrigin:        opts.PublicOrigin,
+		Players:             players,
+		Characters:          chars,
+		Raids:               raids,
+		RaidSeries:          raidseries.NewRepo(db),
+		Attendance:          att,
+		Loot:                loot.NewService(lootRepo),
+		LootRepo:            lootRepo,
+		Points:              points,
+		Polls:               polls,
+		Roster:              rosterRepo,
+		Audit:               audits,
+		Completion:          raidcompletion.NewService(raidcompletion.NewRepo(db)),
+		Corrections:         corrections,
+		Signups:             signups,
+		Recruitment:         recruitment.NewService(db),
+		Shadowmourne:        shadowmourne.NewService(shadowmourne.NewRepo(db), chars),
+		Registration:        registrationSvc,
+		AccountMerge:        accountmerge.NewService(accountmerge.NewRepo(db)),
+		Push:                pushSvc,
+		ReplacementRequests: replacement.NewRequestService(db),
 	})
 
 	mux := http.NewServeMux()
 	api.Register(mux)
+	v1.RegisterGearManager(mux, opts.GearManagerDir)
 	v1.CatalogHandlers{Catalog: catalog}.Register(mux)
 	v1.AddonHandlers{Addons: bundledAddons}.Register(mux)
+	v1.StatisticsHandlers{Statistics: statistics.NewService(statistics.NewRepo(db))}.Register(mux)
+	v1.PrivacyHandlers{Contact: v1.PrivacyContact{Name: opts.PrivacyContactName, Address: opts.PrivacyContactAddress}}.Register(mux)
 	unclaimed := unclaimedloot.NewService(unclaimedloot.NewRepo(db), raids, catalog)
-	v1.UnclaimedHandlers{Unclaimed: unclaimed}.Register(mux)
-	v1.AddonSyncHandlers{AddonSync: addonsync.NewService(raids, raidseries.NewRepo(db), att, chars, players, catalog, lootRepo, points, corrections, unclaimed, signups)}.Register(mux)
+	v1.UnclaimedHandlers{Unclaimed: unclaimed, Corrections: corrections}.Register(mux)
+	v1.BossKillHandlers{Kills: bosskill.NewService(bosskill.NewRepo(db)), Corrections: corrections}.Register(mux)
+	v1.AddonSyncHandlers{AddonSync: addonsync.NewService(addonsync.NewRepo(db), raids, raidseries.NewRepo(db), att, chars, players, catalog, lootRepo, points, corrections, unclaimed, signups), Roster: api}.Register(mux)
 	mux.HandleFunc("GET /health", v1.Health)
 	if spa, err := webui.Handler(); err == nil {
 		mux.Handle("/", spa)
 	}
 
-	return requestID(securityHeaders(opts.CookieSecure)(logging(csrfProtection(authenticate(authSvc)(mux))))), nil
+	scoped := v1.WithRaidPermissions(raidpermission.Repo{DB: db}, api.SupportView(mux))
+	return requestID(securityHeaders(opts.CookieSecure)(logging(csrfProtection(opts.TrustProxyHeaders)(authenticate(authSvc)(scoped))))), nil
 }

@@ -25,23 +25,28 @@ var (
 	ErrExternalNotFound    = errors.New("rising-gods character not found")
 	ErrExternalInvalid     = errors.New("rising-gods profile invalid")
 	ErrExternalUnavailable = errors.New("rising-gods unavailable")
+	// ErrExternalOutdated marks an Alliance profile page that is not level 80
+	// yet: Rising-Gods can list a character as level 80 in its search while
+	// the profile page still shows an older snapshot.
+	ErrExternalOutdated = errors.New("rising-gods profile page is not level 80")
 
-	listviewProfileID = regexp.MustCompile(`"id"\s*:\s*(\d+)`)
-	listviewName      = regexp.MustCompile(`"name"\s*:\s*"([^"]+)"`)
-	listviewClass     = regexp.MustCompile(`"classs"\s*:\s*(\d+)`)
-	listviewLevel     = regexp.MustCompile(`"level"\s*:\s*(\d+)`)
-	listviewTree1     = regexp.MustCompile(`"talenttree1"\s*:\s*(\d+)`)
-	listviewTree2     = regexp.MustCompile(`"talenttree2"\s*:\s*(\d+)`)
-	listviewTree3     = regexp.MustCompile(`"talenttree3"\s*:\s*(\d+)`)
-	profileIDField    = regexp.MustCompile(`"id"\s*:\s*(\d+)`)
-	profileLevel      = regexp.MustCompile(`"level"\s*:\s*(\d+)`)
-	profileClass      = regexp.MustCompile(`"classs"\s*:\s*(\d+)`)
-	profileRace       = regexp.MustCompile(`"race"\s*:\s*(\d+)`)
-	profileFaction    = regexp.MustCompile(`"faction"\s*:\s*(\d+)`)
-	profileName       = regexp.MustCompile(`"name"\s*:\s*"([^"]+)"`)
-	profileTalent     = regexp.MustCompile(`"talents"\s*:\s*"([0-9]+)"`)
-	profilePageID     = regexp.MustCompile(`profilah\.initialize\([^)]*\{\s*id\s*:\s*(\d+)`)
-	risingGodsItemAdd = regexp.MustCompile(`g_items\.add\(\d+,\s*`)
+	listviewProfileID   = regexp.MustCompile(`"id"\s*:\s*(\d+)`)
+	listviewName        = regexp.MustCompile(`"name"\s*:\s*"([^"]+)"`)
+	listviewClass       = regexp.MustCompile(`"classs"\s*:\s*(\d+)`)
+	listviewLevel       = regexp.MustCompile(`"level"\s*:\s*(\d+)`)
+	listviewTree1       = regexp.MustCompile(`"talenttree1"\s*:\s*(\d+)`)
+	listviewTree2       = regexp.MustCompile(`"talenttree2"\s*:\s*(\d+)`)
+	listviewTree3       = regexp.MustCompile(`"talenttree3"\s*:\s*(\d+)`)
+	profileIDField      = regexp.MustCompile(`"id"\s*:\s*(\d+)`)
+	profileLevel        = regexp.MustCompile(`"level"\s*:\s*(\d+)`)
+	profileClass        = regexp.MustCompile(`"classs"\s*:\s*(\d+)`)
+	profileRace         = regexp.MustCompile(`"race"\s*:\s*(\d+)`)
+	profileFaction      = regexp.MustCompile(`"faction"\s*:\s*(\d+)`)
+	profileName         = regexp.MustCompile(`"name"\s*:\s*"([^"]+)"`)
+	profileTalent       = regexp.MustCompile(`"talents"\s*:\s*"([0-9]+)"`)
+	profilePageID       = regexp.MustCompile(`profilah\.initialize\([^)]*\{\s*id\s*:\s*(\d+)`)
+	risingGodsItemAdd   = regexp.MustCompile(`g_items\.add\((\d+),\s*`)
+	risingGodsInventory = regexp.MustCompile(`"inventory"\s*:\s*`)
 
 	defaultRisingGodsCache = newRisingGodsCache()
 )
@@ -78,6 +83,11 @@ type risingGodsCache struct {
 	profiles map[string]cachedProfile
 	slugs    map[string]cachedSlug
 	inflight map[string]*risingGodsCall
+	// resyncs holds the last resync request per profile ID and resyncLog the
+	// times of recent requests, so the server cannot flood the Rising-Gods
+	// queue (FR-7.7, SC-027).
+	resyncs   map[string]time.Time
+	resyncLog []time.Time
 }
 
 type cachedSearch struct {
@@ -104,7 +114,7 @@ type risingGodsCall struct {
 }
 
 func newRisingGodsCache() *risingGodsCache {
-	return &risingGodsCache{searches: map[string]cachedSearch{}, profiles: map[string]cachedProfile{}, slugs: map[string]cachedSlug{}, inflight: map[string]*risingGodsCall{}}
+	return &risingGodsCache{searches: map[string]cachedSearch{}, profiles: map[string]cachedProfile{}, slugs: map[string]cachedSlug{}, inflight: map[string]*risingGodsCall{}, resyncs: map[string]time.Time{}}
 }
 
 func (c RisingGodsClient) client() *http.Client {
@@ -156,22 +166,6 @@ func (c RisingGodsClient) SearchCharacters(ctx context.Context, query string) ([
 		return nil, err
 	}
 	return rowsAny.([]ExternalCharacter), nil
-}
-
-// WarmSearch makes sure the cache holds a fresh result for query. Unlike
-// SearchCharacters it waits for the upstream fetch instead of serving a stale
-// entry, so the caller controls how many upstream requests run at once.
-func (c RisingGodsClient) WarmSearch(ctx context.Context, query string) error {
-	q := strings.TrimSpace(query)
-	if len([]rune(q)) < 3 {
-		return ErrExternalInvalid
-	}
-	cacheKey := "search:" + strings.ToLower(q)
-	if _, fresh, ok := c.sharedCache().getSearch(cacheKey); ok && fresh {
-		return nil
-	}
-	_, err := c.sharedCache().do(ctx, cacheKey, c.refreshSearch(ctx, cacheKey, q))
-	return err
 }
 
 func (c RisingGodsClient) refreshSearch(ctx context.Context, cacheKey, q string) func() (any, error) {
@@ -281,8 +275,11 @@ func (c RisingGodsClient) loadCharacterLive(ctx context.Context, id string) (Ext
 	name := firstSubmatch(profileName, raw)
 	class := className(classID)
 	faction := factionName(factionID)
-	if loadedID != id || name == "" || class == "" || level != 80 || faction != "Alliance" {
+	if loadedID != id || name == "" || class == "" || faction != "Alliance" {
 		return ExternalCharacter{}, "", ErrExternalInvalid
+	}
+	if level != 80 {
+		return ExternalCharacter{}, "", fmt.Errorf("%w: level %d", ErrExternalOutdated, level)
 	}
 	talentMatches := profileTalent.FindAllStringSubmatch(raw, 2)
 	mainSpec := ""
@@ -412,8 +409,9 @@ func calculateGearScoreFromProfileBody(body, class string) *int {
 }
 
 func gearScoreItemsFromProfileBody(body string) []gearScoreItem {
-	matches := risingGodsItemAdd.FindAllStringIndex(body, -1)
+	matches := risingGodsItemAdd.FindAllStringSubmatchIndex(body, -1)
 	items := make([]gearScoreItem, 0, len(matches))
+	byID := map[string]gearScoreItem{}
 	for _, match := range matches {
 		object := extractJSONObjectAt(body, match[1])
 		if object == "" {
@@ -426,9 +424,46 @@ func gearScoreItemsFromProfileBody(body string) []gearScoreItem {
 		item, ok := gearScoreItemFromProfileItem(parsed)
 		if ok {
 			items = append(items, item)
+			byID[body[match[2]:match[3]]] = item
 		}
 	}
-	return items
+	equipped, ok := equippedItemIDs(body)
+	if !ok {
+		return items
+	}
+	// The page also lists each slot's transmog appearance; count only what is worn.
+	worn := make([]gearScoreItem, 0, len(equipped))
+	for position, id := range equipped {
+		if item, ok := byID[id]; ok {
+			item.inventorySlot = position
+			worn = append(worn, item)
+		}
+	}
+	return worn
+}
+
+// equippedItemIDs reads the worn item of each slot (the first field of every
+// inventory entry). It reports false when the profile has no inventory map.
+func equippedItemIDs(body string) (map[int]string, bool) {
+	match := risingGodsInventory.FindStringIndex(body)
+	if match == nil {
+		return nil, false
+	}
+	object := extractJSONObjectAt(body, match[1])
+	if object == "" {
+		return nil, false
+	}
+	var inventory map[int][]int64
+	if err := json.Unmarshal([]byte(object), &inventory); err != nil {
+		return nil, false
+	}
+	ids := make(map[int]string, len(inventory))
+	for position, slot := range inventory {
+		if len(slot) > 0 && slot[0] > 0 {
+			ids[position] = strconv.FormatInt(slot[0], 10)
+		}
+	}
+	return ids, true
 }
 
 func gearScoreItemFromProfileItem(item risingGodsProfileItem) (gearScoreItem, bool) {
@@ -594,7 +629,11 @@ func (c RisingGodsClient) resolveProfileSlug(ctx context.Context, ref string) (s
 }
 
 func (c RisingGodsClient) fetch(ctx context.Context, u string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	return c.send(ctx, http.MethodGet, u)
+}
+
+func (c RisingGodsClient) send(ctx context.Context, method, u string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, method, u, nil)
 	if err != nil {
 		return "", err
 	}

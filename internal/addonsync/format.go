@@ -29,7 +29,7 @@ const maxEnhancedPoints = 50
 var ErrInvalidPayload = errors.New("invalid addon export")
 
 // Website answers of players without a roster slot, written as the fifth
-// field of an invite line (ADR 092). RaidLedger never invites these characters
+// field of an invite line (ADR 134). RaidLedger never invites these characters
 // into the raid group; it only puts them into the calendar event with the
 // matching status.
 const (

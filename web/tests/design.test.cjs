@@ -99,19 +99,19 @@ function resolveOverview(s, raids = [], polls = []) {
   }
 }
 
-for (const [balance, range] of [[30, '31–130'], [70, '51–150'], [1, '2–101'], [0, 'Keine Verstärkung'], [-15, 'Keine Verstärkung']]) {
+for (const [balance, range] of [[30, '31–130'], [70, '51–150'], [1, '2–101'], [0, 'Nicht möglich'], [-15, 'Nicht möglich']]) {
   test(`EP card previews real balance ${balance}, never offers a spend control`, () => {
     const s = setup()
     const tree = s.load('components/EnhancePointsCard.tsx').EnhancePointsCard({ points: { balance, transactions: [] } })
     assert.match(text(tree), new RegExp(range))
     assert.match(text(tree), /Verlorene Würfe kosten keine EP/)
     assert.equal(nodes(tree, (n) => ['button', 'input', 'select', 'form'].includes(n.type)).length, 0)
-    if (balance < 1) assert.match(text(tree), /Kosten 0 EP/)
+    if (balance < 1) assert.match(text(tree), /Ohne EP ist kein Enhanced-Wurf möglich/)
     if (balance < 0) assert.match(text(tree), /-15/)
   })
 }
 
-test('EP ledger preserves reasons, signed amounts, actor and actual raid links', () => {
+test('EP ledger preserves reasons, signed amounts and actual raid links without booking IDs', () => {
   const s = setup()
   const tree = s.load('components/EnhancePointsCard.tsx').EnhancePointsCard({ showHistory: true, points: { balance: 10, transactions: [
     { id: 1, amount: 10, type: 'award_no_mainspec_loot', reason: 'Archivierung', raid_id: 42, actor_id: 2, created_at: '2026-10-01T18:00:00Z' },
@@ -119,7 +119,7 @@ test('EP ledger preserves reasons, signed amounts, actor and actual raid links',
   ] } })
   assert.match(text(tree), /Raidbonus ohne Main-Spec-Loot/)
   assert.match(text(tree), /Recorded winner/)
-  assert.match(text(tree), /Akteur # 3/)
+  assert.doesNotMatch(text(tree), /Akteur|Buchung #/)
   assert.equal(nodes(tree, (n) => n.props.className === 'positive').length, 1)
   assert.equal(nodes(tree, (n) => n.props.className === 'negative').length, 1)
   assert.deepEqual(nodes(tree, (n) => n.type === 'a').map((n) => n.props.to), ['/raids/42', '/raids/43'])
@@ -226,42 +226,6 @@ test('dashboard ignores late reads after leaving the page', async () => {
   await flush(s)
   assert.equal(s.requests.length, count)
   assert.doesNotMatch(text(s.tree), /Late raid|Late poll/)
-})
-
-test('statistics derive only from stored raids, attendance and loot', async () => {
-  const s = setup()
-  s.mount(s.load('pages/Statistics.tsx').StatisticsPage)
-  for (const request of s.requests) {
-    if (request.url === '/api/v1/raids?include_archived=true') request.resolve([
-      { id: 1, name: 'ICC-01', status: 'COMPLETED', archived_at: '2026-10-01T18:00:00Z', created_at: '2026-10-01T18:00:00Z' },
-      { id: 2, name: 'ICC-02', status: 'PLANNED', archived_at: null, created_at: '2026-10-08T18:00:00Z' },
-    ])
-    else if (request.url === '/api/v1/players') request.resolve([{ id: 10, name: 'Arthas', active: true }, { id: 11, name: 'Jaina', active: false }])
-    else if (request.url === '/api/v1/characters') request.resolve([{ id: 1, name: 'Arthas', class: 'DEATHKNIGHT', active: true }, { id: 2, name: 'Jaina', class: 'MAGE', active: true }])
-  }
-  await flush(s)
-  assert.deepEqual(s.requests.filter((r) => r.url.startsWith('/api/v1/raids/1/')).map((r) => r.url).sort(), ['/api/v1/raids/1/attendance', '/api/v1/raids/1/loot'])
-  assert.equal(s.requests.filter((r) => r.url.startsWith('/api/v1/raids/2/')).length, 0)
-  s.requests.find((r) => r.url === '/api/v1/raids/1/attendance').resolve([
-    { player_id: 10, role: 'TANK', is_bench: false },
-    { player_id: 10, role: 'DD', is_bench: false },
-    { player_id: 11, role: 'HEAL', is_bench: true },
-  ])
-  s.requests.find((r) => r.url === '/api/v1/raids/1/loot').resolve([
-    { awarded_to_player_id: 10, award_method: 'MAIN', is_main_spec: true },
-    { awarded_to_player_id: 11, award_method: 'SECOND', is_main_spec: false },
-  ])
-  await flush(s)
-  assert.match(text(s.tree), /Statistiken/)
-  assert.match(text(s.tree), /Aktive Spieler 1/)
-  assert.match(text(s.tree), /Aktive Charaktere 2/)
-  assert.match(text(s.tree), /Archivierte Raids 1/)
-  assert.match(text(s.tree), /Loot-Einträge 2/)
-  assert.match(text(s.tree), /1 Main-Spec \/ 1 andere/)
-  assert.match(text(s.tree), /Arthas 2/)
-  assert.match(text(s.tree), /Jaina 1/)
-  assert.match(text(s.tree), /1\s+von\s+3\s+Einträgen waren Ersatzbank/)
-  assert.equal(s.requests.filter((r) => r.method !== 'get').length, 0)
 })
 
 test('profile contains no legacy roll endpoint, type or control', () => {
@@ -450,4 +414,34 @@ test('series editing preloads association, omits unchanged fields and validates 
   assert.equal(writes(s)[1].body.catalog_instance_id, '603')
   assert.equal(writes(s)[1].body.raid_size, 25)
   writes(s)[1].reject(new Error('offline')); await flush(s)
+})
+
+// REQ-UI-010: every control edge (input, select, textarea, button) uses outline-control, not the decorative outline line.
+// States that carry their own highlight (hover, focus, disabled, active, selected, pressed, primary) keep that colour.
+function controlEdgeViolations(css) {
+  const violations = []
+  const rules = css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)
+  for (const [, selectorText, body] of rules) {
+    for (const selector of selectorText.split(',').map((part) => part.trim())) {
+      if (!/(^|[\s>])(button|input|select|textarea|\.button-link)(?![\w-])/.test(selector)) continue
+      if (/:hover|:focus|:disabled|:checked|\.active|aria-|\[aria-pressed|primary|\[aria-selected/.test(selector)) continue
+      for (const [, property, value] of body.matchAll(/(?:^|[\s;])(border(?:-(?:top|right|bottom|left))?(?:-color)?)\s*:\s*([^;]+)/g)) {
+        if (/transparent|none|^0\b/.test(value.trim())) continue
+        if (!/var\(--outline-control\)|#5989a3/.test(value)) violations.push(`${selector} { ${property}: ${value.trim()} }`)
+      }
+    }
+  }
+  return violations
+}
+
+test('REQ-UI-010 AC-01: every control edge on every page uses outline-control #5989a3', () => {
+  const css = ['../src/index.css', '../src/secondary-pages.css'].map((file) => fs.readFileSync(path.resolve(__dirname, file), 'utf8')).join('\n')
+  assert.deepEqual(controlEdgeViolations(css), [])
+  assert.match(fs.readFileSync(path.resolve(__dirname, '../src/index.css'), 'utf8'), /--outline-control: #5989a3;/)
+})
+
+test('REQ-UI-010 AC-02: the control edge check fails on a control border that uses outline', () => {
+  assert.deepEqual(controlEdgeViolations('button { border: 1px solid var(--border); }'), ['button { border: 1px solid var(--border) }'])
+  assert.deepEqual(controlEdgeViolations('.field:hover, select { border-color: #2a4057; }'), ['select { border-color: #2a4057 }'])
+  assert.deepEqual(controlEdgeViolations('.card { border: 1px solid var(--border); }'), [])
 })

@@ -3,6 +3,7 @@ import { api, ApiError } from '../api'
 import { useAuth } from '../auth'
 import { Link } from '../router'
 import { atLeast, type AuditLogEntry } from '../types'
+import { ErrorMessage } from '../components/ErrorMessage'
 
 type AuditSnapshot = Record<string, unknown> | null
 
@@ -28,14 +29,18 @@ const fieldLabels: Record<string, string> = {
   sort_order: 'Reihenfolge', queue_position: 'Listenplatz', shards_collected: 'Gesammelte Splitter', shard_target: 'Splitterziel', next_collector: 'Nächster Sammler', neighbor: 'Getauschter Listenplatz', color: 'Farbe', username: 'Benutzername', password_changed: 'Passwort geändert',
   security_key: 'Sicherheitsschlüssel', purpose: 'Zweck', locked_at: 'Gesperrt am', used_at: 'Verwendet am',
   expired_at: 'Abgelaufen am', sent_at: 'Versendet am', revoked_at: 'Widerrufen am', expires_at: 'Gültig bis',
+  difficulty: 'Schwierigkeit', removed_at: 'Entfernt am', remove_reason: 'Grund für Entfernung',
+  candidate_spec: 'Ersatz-Spezialisierung', candidate_role: 'Ersatzrolle', target_character_name: 'Bisheriger Charakter', candidate_character_name: 'Ersatzcharakter',
+  requested_at: 'Angefragt am', responded_at: 'Geantwortet am',
+  decision_note: 'Entscheidungsnotiz', created_by_player_id: 'Erstellt von', decision_by_player_id: 'Entschieden von',
 }
 
 const hiddenFields = new Set([
   'id', 'player_id', 'character_id', 'awarded_to_player_id', 'awarded_to_character_id', 'awarded_by_player_id',
   'raid_id', 'created_at', 'updated_at', 'name_changed_at', 'external_source', 'external_profile_id',
   'external_profile_url', 'catalog_boss_id', 'item_id', 'item_lock_id', 'request_id', 'source',
-  'series_id', 'previous_raid_id', 'raid_leader_id', 'catalog_instance_id', 'created_by', 'created_by_player_id',
-  'used_by_player_id', 'used_by_username', 'guild_rank_id', 'actor_id', 'options', 'requester_player_id',
+  'series_id', 'previous_raid_id', 'raid_leader_id', 'catalog_instance_id', 'created_by', 'created_by_player_id', 'target_player_id', 'candidate_player_id', 'target_character_id', 'candidate_character_id',
+  'used_by_player_id', 'used_by_username', 'removed_by_player_id', 'guild_rank_id', 'actor_id', 'options', 'requester_player_id',
 ])
 
 const valueLabels: Record<string, string> = {
@@ -44,6 +49,7 @@ const valueLabels: Record<string, string> = {
   ARCHIVED: 'Archiviert', ACTIVE: 'Aktiv', USED: 'Verwendet', EXPIRED: 'Abgelaufen', ADMIN: 'Admin',
   RAIDASSISTENT: 'Raidassistent', MEMBER: 'Mitglied', GUEST: 'Gast', pending: 'Offen', approved: 'Freigegeben',
   rejected: 'Abgelehnt', consumed: 'Eingelöst', DECLINED: 'Abgesagt', TENTATIVE: 'Unsicher', QUEUED: 'Wartet', COLLECTING: 'Sammelt', new_account: 'Neues Konto', claim: 'Charakter übernehmen',
+  NORMAL: 'Normal', HEROIC: 'Heroisch', HARDMODE: 'Hardmode',
 }
 
 const isoTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/
@@ -106,6 +112,7 @@ function actionLabel(entry: AuditLogEntry, before: AuditSnapshot): string {
   if (entry.action === 'cancel' && entry.entity_type === 'item_lock') return 'Aufgehoben'
   if (entry.action === 'create' && entry.entity_type === 'wishlist_item') return 'Auf die Wunschliste gesetzt'
   if (entry.action === 'delete' && entry.entity_type === 'wishlist_item') return 'Von der Wunschliste entfernt'
+  if (entry.action === 'remove' && entry.entity_type === 'raid_boss_kill') return 'Bosskill entfernt'
   const labels: Record<string, string> = {
     create: 'Angelegt', plan: 'Vorausgeplant', cancel: 'Abgesagt', archive: 'Archiviert', create_successor: 'Folgeraid angelegt', delete: 'Gelöscht',
     close: 'Geschlossen', vote: 'Abgestimmt', set_account: 'Zugang geändert', password_change: 'Passwort geändert',
@@ -113,11 +120,14 @@ function actionLabel(entry: AuditLogEntry, before: AuditSnapshot): string {
     security_key_remove: 'Sicherheitsschlüssel entfernt', create_code: 'Code erstellt', reject: 'Abgelehnt', revoke: 'Widerrufen',
     mark_sent: 'Als versendet markiert', redeem: 'Code eingelöst',
     accept: 'Bestätigt', absence_declare: 'Abgesagt', absence_tentative: 'Als unsicher gemeldet', absence_revoke: 'Absage zurückgenommen',
-    archive_without_points: 'EP-Ausnahme festgelegt', availability: 'Anmeldungen geändert', award: 'Beute vergeben',
+    archive_without_points: 'EP-Ausnahme festgelegt', series_ep: 'EP-Einstellung der Serie übernommen', availability: 'Anmeldungen geändert', award: 'Beute vergeben',
     create_linked_character: 'Charakter angelegt', link_rising_gods_profile: 'Rising-Gods-Profil verknüpft',
     merge_duplicate_source: 'Duplikat zusammengeführt', merge_duplicate_target: 'Duplikat übernommen',
     reload_rising_gods_profile: 'Rising-Gods-Profil aktualisiert', rename: 'Umbenannt', transfer_owner: 'Spielerzuordnung geändert', character_owner_transfer: 'Spielerzuordnung geändert', remove: 'Aus dem Raid entfernt', save: 'Gespeichert',
-    submit: 'Angemeldet', update: 'Aktualisiert', update_progress: 'Splitterstand geändert', complete: 'Schattengram abgeschlossen', move: 'Reihenfolge geändert', withdraw: 'Zurückgezogen', claim_character: 'Charakter übernommen',
+    request_created: 'Ersatz angefragt', candidate_accepted: 'Ersatz angenommen', candidate_declined: 'Ersatz abgelehnt', response_timeout: 'Antwortfrist abgelaufen',
+    lead_cancelled: 'Ersatzanfrage beendet', next_candidate_selected: 'Nächsten Ersatz ausgewählt', next_candidate_requested: 'Nächsten Ersatz angefragt',
+    lead_manual_assignment: 'Ersatzanfrage durch manuelle Übernahme beendet', replacement_bench_removed: 'Ersatzbankplatz entfernt',
+    submit: 'Angemeldet', update: 'Aktualisiert', update_progress: 'Splitterstand geändert', complete: 'Schattengram abgeschlossen', move: 'Reihenfolge geändert', withdraw: 'Zurückgezogen', restore: 'Rücknahme rückgängig gemacht', claim_character: 'Charakter übernommen',
   }
   return labels[entry.action] ?? entry.action.replace(/_/g, ' ')
 }
@@ -147,8 +157,10 @@ function entityDescription(entry: AuditLogEntry, before: AuditSnapshot, after: A
     case 'registration_request': return `Registrierungsanfrage: ${name || `#${entry.entity_id}`}`
     case 'registration_code': return `Registrierungscode #${entry.entity_id}`
     case 'raid_signup': return `Raid-Anmeldung für Raid #${entry.entity_id}`
+    case 'replacement_request': return `Ersatzanfrage: ${textValue(snapshot, 'target_character_name') || 'Raidplatz'} → ${textValue(snapshot, 'candidate_character_name') || 'Kandidat'}${raid}`
     case 'raid_recruitment_template': return 'Raid-Gesuchtext'
     case 'unclaimed_loot': return `Beute ohne Empfänger: ${textValue(snapshot, 'item_name') || 'Unbekannter Gegenstand'}${raid}`
+    case 'raid_boss_kill': return `Bosskill: ${textValue(snapshot, 'boss') || 'Unbekannter Boss'}${raid}`
     case 'boss_order': return `Boss-Reihenfolge: Instanz ${textValue(snapshot, 'instance_id') || '?'}`
     case 'shadowmourne_entry': return `Schattengram: ${textValue(snapshot, 'character_name') || `#${entry.entity_id}`}`
     case 'shadowmourne_raid_task': return `Schattengram-Einteilung für Raid #${entry.entity_id}`
@@ -158,6 +170,10 @@ function entityDescription(entry: AuditLogEntry, before: AuditSnapshot, after: A
 
 function entityTarget(entry: AuditLogEntry, before: AuditSnapshot, after: AuditSnapshot): string | null {
   if (entry.entity_type === 'character') return `/characters/${entry.entity_id}`
+  if (entry.entity_type === 'replacement_request') {
+    const raidID = (after ?? before)?.raid_id
+    return typeof raidID === 'number' ? `/raids/${raidID}` : null
+  }
   if (entry.entity_type === 'player') return `/players/${entry.entity_id}`
   if (entry.entity_type === 'raid' || entry.entity_type === 'raid_signup') return `/raids/${entry.entity_id}`
   if (entry.entity_type === 'wishlist_item') {
@@ -214,7 +230,7 @@ export function AuditLogPage() {
     <p><Link to="/roster">← Gildenkonfiguration</Link></p>
     <div className="page-heading"><div><p className="eyebrow">Administration</p><h1>Audit-Protokoll</h1></div></div>
     <p className="muted">Änderungen sind lesbar zusammengefasst. Die technischen Rohdaten bleiben in den Details für die Fehlersuche verfügbar.</p>
-    {error && <p className="error" role="alert">{error}</p>}
+    {error && <ErrorMessage>{error}</ErrorMessage>}
     <label className="audit-search">Protokoll durchsuchen<input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Akteur, Aktion, Objekt oder Grund" /></label>
     <p className="muted" role="status">{visibleEntries.length} von {entries.length} Einträgen</p>
     {visibleEntries.length > 0 && <div className="audit-table-wrap"><table className="table audit-table">

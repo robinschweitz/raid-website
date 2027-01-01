@@ -3,6 +3,7 @@ import { api, ApiError } from '../api'
 import { isIOSDevice, isStandaloneDisplay } from '../installHint'
 import { browserHasPushAPI, disablePush, enablePush, pushActiveOnThisDevice, pushAvailability, type PushAvailability, type PushConfig } from '../pushNotifications'
 import { useSubmission } from '../useSubmission'
+import { Link } from '../router'
 import { ErrorMessage } from './ErrorMessage'
 
 // Opt-in push notifications on the own account tab (FR-32, ADR 102). Nothing is
@@ -74,7 +75,7 @@ export function PushNotificationSettings() {
   if (availability === 'loading' || availability === 'server-off') return null
   return <section className="subcard" aria-labelledby="push-settings-title">
     <h3 id="push-settings-title">Benachrichtigungen</h3>
-    <p className="muted">Freiwillig: Dieses Gerät meldet sich, wenn eine neue Umfrage oder ein neuer Raid angelegt wird und wenn du in eine Raid-Aufstellung kommst. Die Meldung nennt keine Inhalte; Details siehst du erst auf der Website.</p>
+    <p className="muted">Freiwillig: Dieses Gerät meldet sich, wenn eine neue Umfrage oder ein neuer Raid angelegt wird wenn du in eine Raid-Aufstellung kommst und wenn du als Ersatz angefragt wirst. Die Meldung nennt keine Inhalte; Details siehst du erst auf der Website. <Link to="/anleitung/nachrichten">So geht es auf Handy und PC</Link></p>
     {availability === 'ios-install' && <p className="muted">Auf iPhone und iPad gibt es Benachrichtigungen nur, wenn du RAID zum Home-Bildschirm hinzugefügt hast (ab iOS 16.4) und es von dort öffnest.</p>}
     {availability === 'unsupported' && <p className="muted">Dieser Browser unterstützt keine Benachrichtigungen.</p>}
     {availability === 'denied' && <p className="muted">Der Browser blockiert Benachrichtigungen für diese Seite. Erlaube sie in den Website-Einstellungen des Browsers, um sie hier einzuschalten.</p>}

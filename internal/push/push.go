@@ -24,9 +24,10 @@ import (
 type Kind string
 
 const (
-	KindPoll   Kind = "poll"
-	KindRaid   Kind = "raid"
-	KindRoster Kind = "roster"
+	KindPoll        Kind = "poll"
+	KindRaid        Kind = "raid"
+	KindRoster      Kind = "roster"
+	KindReplacement Kind = "replacement"
 )
 
 // maxSubscriptionsPerPlayer bounds the rows one account can create; the

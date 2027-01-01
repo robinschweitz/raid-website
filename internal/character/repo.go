@@ -163,12 +163,30 @@ func (r *Repo) MoveReferences(ctx context.Context, sourceID int64, target *Chara
 		{"UPDATE raid_attendance SET player_id=?, character_id=?, character_name=?, updated_at=? WHERE character_id=?", []any{target.PlayerID, target.ID, target.Name, now, sourceID}},
 		{"UPDATE loot_awards SET awarded_to_player_id=?, awarded_to_character_id=?, awarded_to_character_name=?, updated_at=? WHERE awarded_to_character_id=?", []any{target.PlayerID, target.ID, target.Name, now, sourceID}},
 		{"UPDATE raid_signups SET player_id=?, character_id=?, updated_at=? WHERE character_id=?", []any{target.PlayerID, target.ID, now, sourceID}},
+		{"UPDATE replacement_requests SET target_player_id=?, target_character_id=? WHERE target_character_id=?", []any{target.PlayerID, target.ID, sourceID}},
+		{"UPDATE replacement_requests SET candidate_player_id=?, candidate_character_id=? WHERE candidate_character_id=?", []any{target.PlayerID, target.ID, sourceID}},
 		{"UPDATE character_wishlist SET character_id=?, player_id=?, updated_at=? WHERE character_id=?", []any{target.ID, target.PlayerID, now, sourceID}},
 	}
 	for _, statement := range statements {
 		if _, err := r.db.ExecContext(ctx, statement.query, statement.args...); err != nil {
 			return fmt.Errorf("move character references: %w", err)
 		}
+	}
+	return nil
+}
+
+// MoveReplacementReferences updates denormalized owner IDs in request history when
+// a character is transferred without merging the source character row.
+func (r *Repo) MoveReplacementReferences(ctx context.Context, characterID, playerID int64) error {
+	if _, err := r.db.NewUpdate().Table("replacement_requests").
+		Set("target_player_id = ?", playerID).
+		Where("target_character_id = ?", characterID).Exec(ctx); err != nil {
+		return fmt.Errorf("move replacement target owner: %w", err)
+	}
+	if _, err := r.db.NewUpdate().Table("replacement_requests").
+		Set("candidate_player_id = ?", playerID).
+		Where("candidate_character_id = ?", characterID).Exec(ctx); err != nil {
+		return fmt.Errorf("move replacement candidate owner: %w", err)
 	}
 	return nil
 }

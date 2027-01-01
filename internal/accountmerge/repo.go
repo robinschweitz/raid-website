@@ -139,6 +139,8 @@ func (r *Repo) MoveHistoricalReferences(ctx context.Context, sourceID, targetID 
 		{"registration_codes", "created_by_player_id"}, {"registration_codes", "used_by_player_id"},
 		{"raid_boss_kills", "created_by_player_id"}, {"raid_boss_kills", "removed_by_player_id"},
 		{"raid_leaders", "player_id"}, {"raid_series_leaders", "player_id"},
+		{"replacement_requests", "target_player_id"}, {"replacement_requests", "candidate_player_id"},
+		{"replacement_requests", "created_by_player_id"}, {"replacement_requests", "decision_by_player_id"},
 	}
 	for _, statement := range statements {
 		if _, err := r.db.NewUpdate().Table(statement.table).Set(statement.column+" = ?", targetID).Where(statement.column+" = ?", sourceID).Exec(ctx); err != nil {
@@ -248,9 +250,16 @@ func (r *Repo) ExportSections(ctx context.Context, playerID int64) (map[string][
 		{"item_locks", "item_locks", "id, player_id, pool_id, raid_id, item_id, item_name, boss, status, locked_at, used_at, expired_at, cancelled_at, actor_id, notes, created_at, updated_at", "player_id = ?"},
 		{"wishlist", "character_wishlist", "id, player_id, character_id, item_id, item_name, priority, notes, spec, is_enhanced, created_at, updated_at", "player_id = ?"},
 		{"votes", "poll_votes", "id, poll_id, player_id, choice, voted_at", "player_id = ?"},
+		{"replacement_requests", "replacement_requests", "id, raid_id, target_attendance_id, target_player_id, target_character_id, candidate_player_id, candidate_character_id, candidate_spec, candidate_role, status, requested_at, expires_at, responded_at, decision_by_player_id, decision_note, created_by_player_id, created_at, updated_at", "target_player_id = ? OR candidate_player_id = ? OR created_by_player_id = ? OR decision_by_player_id = ?"},
 	} {
 		rows := []map[string]any{}
-		if err := r.db.NewSelect().TableExpr(section.table).ColumnExpr(section.columns).Where(section.where, playerID).OrderExpr("id ASC").Scan(ctx, &rows); err != nil {
+		query := r.db.NewSelect().TableExpr(section.table).ColumnExpr(section.columns)
+		if section.name == "replacement_requests" {
+			query = query.Where(section.where, playerID, playerID, playerID, playerID)
+		} else {
+			query = query.Where(section.where, playerID)
+		}
+		if err := query.OrderExpr("id ASC").Scan(ctx, &rows); err != nil {
 			return nil, fmt.Errorf("export %s: %w", section.name, err)
 		}
 		sections[section.name] = rows

@@ -305,7 +305,7 @@ implemented yet when it differs from the code.
 - **FR-20.5** Roster apply MUST add only selected known characters through the normal roster path. It MUST NOT create unknown characters. The preview MUST hand unknown names to quick-add. (ADR 045)
 - **FR-20.6** Loot apply MUST write each line through the normal loot path. Staff MUST choose the method and MAY change the recipient to any roster character. (ADR 045)
 - **FR-20.7** Each imported loot line MUST use a raid-scoped request ID from raid, recorder, recording start, and entry ID. A repeated import MUST create nothing new. (ADR 045)
-- **FR-20.8** The default method MUST be ENHANCED for an enhanced range, else the spec the addon recorded: MAIN for main spec, SECOND for second spec, also for armor tokens. Without a recorded spec it MUST be SECOND for armor tokens and MAIN for other items. (ADR 070, 135; Owner 2027-01-01)
+- **FR-20.8** The default method MUST be ENHANCED for an enhanced range, else the spec the addon recorded: MAIN for main spec, SECOND for second spec, also for armor tokens. A focus roll (`fr`, 101-200) MUST be MAIN and cost no EP; a free BoE roll (`boe`) MUST be BOE. Without a recorded spec it MUST be SECOND for armor tokens and MAIN for other items. (ADR 070, 135, 136; Owner 2027-01-01)
 - **FR-20.9** `parked` and `deleted` lines MUST be shown and MUST NOT be imported (`not_importable`). (ADR 070)
 - **FR-20.10** `disenchanted` and `bank` lines MUST be imported as unclaimed loot, once per line key. (ADR 089)
 - **FR-20.11** An import MUST NOT withdraw or move an existing award. The preview MUST warn when the export names another recipient. (ADR 045, 070)

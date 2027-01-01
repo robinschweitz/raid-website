@@ -1,8 +1,16 @@
-export const appVersion = '1.0.113'
+export const appVersion = '1.0.114'
 
 export const changelog = [
   {
     version: appVersion,
+    title: 'Loot-Import: Fokus und freie BoE-Würfe',
+    changes: [
+      'Der Loot-Import liest jetzt Fokus-Würfe (101–200) aus RaidLedger. Sie zählen als Main-Spec und kosten keine EP.',
+      'Freie BoE-Würfe werden als BoE übernommen.',
+    ],
+  },
+  {
+    version: '1.0.113',
     title: 'Loot-Import: Weiheabzeichen und Raid-ID',
     changes: [
       'Weiheabzeichen, die im Spiel für Main-Spec vergeben wurden, bleiben beim Loot-Import Main-Spec.',

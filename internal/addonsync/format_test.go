@@ -195,6 +195,31 @@ func TestParseLootExportV2(t *testing.T) {
 	}
 }
 
+func TestParseFocusAndFreeBoERolls(t *testing.T) {
+	line := func(rest string) LootLine {
+		t.Helper()
+		export, err := ParseLootExport("RS2;LOOT;0;A;1;2\n1;1760000100;-;50415;Shanna;given;" + rest + ";Shanna")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return export.Lines[0]
+	}
+	if l := line("200;fr;101-200"); l.Error != "" || l.Spec != SpecFocus || l.Roll != 200 || l.RollLow != 101 || l.RollHigh != 200 || l.EnhancedPoints() != 0 {
+		t.Fatalf("focus roll: %+v", l)
+	}
+	if l := line("-;fr;-"); l.Error != "" || l.Spec != SpecFocus {
+		t.Fatalf("focus set by hand: %+v", l)
+	}
+	if l := line("70;boe;1-100"); l.Error != "" || l.Spec != SpecFreeBoE || l.EnhancedPoints() != 0 {
+		t.Fatalf("free BoE roll: %+v", l)
+	}
+	for _, rest := range []string{"201;fr;101-200", "120;fr;21-120", "180;fr;101-201", "180;ms;101-200", "151;boe;1-100"} {
+		if l := line(rest); l.Error == "" {
+			t.Errorf("%s must be reported: %+v", rest, l)
+		}
+	}
+}
+
 func TestEnhancedPointsFollowTheMinBalanceRule(t *testing.T) {
 	for _, tc := range []struct{ low, high, want int }{
 		{1, 100, 0}, {1, 99, 0}, {2, 101, 1}, {31, 130, 30}, {51, 150, 50}, {52, 151, 0}, {31, 129, 0},

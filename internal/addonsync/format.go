@@ -25,6 +25,12 @@ const formatV2 = "RS2"
 // maxEnhancedPoints is the most EP an enhanced roll can add (ADR 023).
 const maxEnhancedPoints = 50
 
+// A focus roll is always /rnd 101-200 (ADR 136).
+const (
+	focusRollLow  = 101
+	focusRollHigh = 200
+)
+
 // ErrInvalidPayload marks pasted text that is not the expected addon export.
 var ErrInvalidPayload = errors.New("invalid addon export")
 
@@ -126,6 +132,10 @@ const (
 const (
 	SpecMain = "ms"
 	SpecOff  = "os"
+	// SpecFocus is a focus roll of RaidLedger's focus mode.
+	SpecFocus = "fr"
+	// SpecFreeBoE is a free roll on a bind-on-equip item nobody wanted.
+	SpecFreeBoE = "boe"
 )
 
 // LootLine is one recorded drop. Error is set when the line could not be read;
@@ -167,7 +177,7 @@ func (l LootLine) EnhancedPoints() int {
 // and the RaidLedger format
 //
 //	RS2;LOOT;<raidID>;<recorder>;<startUnix>;<exportUnix>
-//	<entryID>;<unixTime>;<npcID or ->;<itemID>;<recipient>;<state>;<roll or ->;<ms|os|->;<low-high or ->;<winner or ->
+//	<entryID>;<unixTime>;<npcID or ->;<itemID>;<recipient>;<state>;<roll or ->;<ms|os|fr|boe|->;<low-high or ->;<winner or ->
 //
 // A broken header rejects the whole text; a broken drop line is kept with Error set.
 // The raid ID is not used: staff choose the raid by opening it (ADR 135). An
@@ -266,26 +276,34 @@ func parseLootLineV2(lineNumber int, raw string) LootLine {
 		line.Error = "Empfänger fehlt"
 		return line
 	}
+	switch parts[7] {
+	case "-":
+	case SpecMain, SpecOff, SpecFocus, SpecFreeBoE:
+		line.Spec = parts[7]
+	default:
+		line.Error = "Spezialisierung muss ms, os, fr, boe oder - sein"
+		return line
+	}
+	highest := 100 + maxEnhancedPoints
+	if line.Spec == SpecFocus {
+		highest = focusRollHigh
+	}
 	if parts[6] != "-" {
 		roll, err := strconv.Atoi(parts[6])
-		if err != nil || roll < 1 || roll > 100+maxEnhancedPoints {
-			line.Error = "Wurf ist keine Zahl von 1 bis 150"
+		if err != nil || roll < 1 || roll > highest {
+			line.Error = fmt.Sprintf("Wurf ist keine Zahl von 1 bis %d", highest)
 			return line
 		}
 		line.Roll = roll
 	}
-	switch parts[7] {
-	case "-":
-	case SpecMain, SpecOff:
-		line.Spec = parts[7]
-	default:
-		line.Error = "Spezialisierung muss ms, os oder - sein"
-		return line
-	}
 	if parts[8] != "-" {
-		low, high, ok := parseRange(parts[8])
+		low, high, ok := parseRange(parts[8], highest)
 		if !ok {
 			line.Error = "Wurfbereich muss <von>-<bis> sein"
+			return line
+		}
+		if line.Spec == SpecFocus && (low != focusRollLow || high != focusRollHigh) {
+			line.Error = "Fokus-Wurf muss den Bereich 101-200 haben"
 			return line
 		}
 		line.RollLow, line.RollHigh = low, high
@@ -296,11 +314,11 @@ func parseLootLineV2(lineNumber int, raw string) LootLine {
 	return line
 }
 
-func parseRange(value string) (int, int, bool) {
+func parseRange(value string, highest int) (int, int, bool) {
 	lowText, highText, found := strings.Cut(value, "-")
 	low, lowErr := strconv.Atoi(lowText)
 	high, highErr := strconv.Atoi(highText)
-	if !found || lowErr != nil || highErr != nil || low < 1 || high <= low || high > 100+maxEnhancedPoints {
+	if !found || lowErr != nil || highErr != nil || low < 1 || high <= low || high > highest {
 		return 0, 0, false
 	}
 	return low, high, true

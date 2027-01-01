@@ -3158,7 +3158,7 @@ test('addon loot import previews, requires a boss choice and applies the selecti
   button(view, 'Vorschau').props.onClick()
   assert.deepEqual(writes(s)[0].body, { payload })
   const row = (line, extra) => ({ line_key: `key-${line}`, line_number: line, looted_at: null, npc_id: '', item_id: '50415', item_name: `Item ${line}`, recipient_name: 'Shanna', character_id: 10, character_name: 'Shanna', catalog_boss_id: null, boss_options: [], award_method: 'MAIN', is_importable: true, is_already_imported: false, warnings: [], errors: [], ...extra })
-  const preview = { raid_id: 1, header_raid_id: 1, recorder: 'Rüdiger', warnings: [], recipient_options: [{ character_id: 10, character_name: 'Shanna' }], rows: [
+  const preview = { raid_id: 1, recorder: 'Rüdiger', warnings: [], recipient_options: [{ character_id: 10, character_name: 'Shanna' }], rows: [
     row(2, { catalog_boss_id: '36612', boss_options: [{ id: '36612', instance_id: '631', name: 'Lord Mark’gar' }] }),
     row(3, { award_method: 'SECOND', boss_options: [{ id: '37813', instance_id: '631', name: 'Saurfang' }, { id: '36626', instance_id: '631', name: 'Fauldarm' }], warnings: ['Boss nicht eindeutig – bitte auswählen'] }),
     row(4, { recipient_name: 'Fremd', character_id: null, character_name: '', is_importable: false, errors: ['Fremd steht nicht in der Aufstellung'] }),
@@ -3198,7 +3198,7 @@ test('addon loot import shows RS2 rolls and preselects held drops with a known w
   view.render()
   button(view, 'Vorschau').props.onClick()
   const row = (line, extra) => ({ line_key: `key-${line}`, line_number: line, looted_at: null, npc_id: '', item_id: '50415', item_name: `Item ${line}`, recipient_name: 'Rüdiger', state: 'held', character_id: 20, character_name: 'Shanna', catalog_boss_id: '36612', boss_options: [{ id: '36612', instance_id: '631', name: 'Lord Mark’gar' }], award_method: 'MAIN', roll: null, spec: '', roll_range: '', winner_name: '', enhanced_points: 0, is_importable: true, is_already_imported: false, warnings: [], errors: [], ...extra })
-  writes(s)[0].resolve({ raid_id: 1, header_raid_id: 1, recorder: 'Rüdiger', warnings: [], recipient_options: [{ character_id: 20, character_name: 'Shanna' }], rows: [
+  writes(s)[0].resolve({ raid_id: 1, recorder: 'Rüdiger', warnings: [], recipient_options: [{ character_id: 20, character_name: 'Shanna' }], rows: [
     row(1, { award_method: 'ENHANCED', roll: 131, spec: 'ms', roll_range: '31-130', winner_name: 'Shanna', enhanced_points: 30 }),
     row(2, { character_id: 10, character_name: 'Rüdiger' }),
     row(3, { state: 'parked', recipient_name: 'Thorgrim', character_id: null, character_name: '', is_importable: false, warnings: ['Wird von Thorgrim verwahrt und ist noch nicht verlost – wird nicht übernommen'] }),
@@ -3321,7 +3321,7 @@ test('addon loot import lets staff pick the winner and leaves held drops unselec
   view.render()
   button(view, 'Vorschau').props.onClick()
   const row = (line, extra) => ({ line_key: `key-${line}`, line_number: line, looted_at: null, npc_id: '36612', item_id: '50415', item_name: `Item ${line}`, recipient_name: '', state: 'given', character_id: null, character_name: '', catalog_boss_id: '36612', boss_options: [{ id: '36612', instance_id: '631', name: 'Lord Mark’gar' }], award_method: 'MAIN', is_importable: true, is_already_imported: false, warnings: [], errors: [], ...extra })
-  writes(s)[0].resolve({ raid_id: 1, header_raid_id: 1, recorder: 'Rüdiger', warnings: [], recipient_options: [{ character_id: 10, character_name: 'Rüdiger' }, { character_id: 20, character_name: 'Shanna' }], rows: [
+  writes(s)[0].resolve({ raid_id: 1, recorder: 'Rüdiger', warnings: [], recipient_options: [{ character_id: 10, character_name: 'Rüdiger' }, { character_id: 20, character_name: 'Shanna' }], rows: [
     row(1, { recipient_name: 'Helfer', warnings: ['Helfer steht nicht in der Aufstellung'] }),
     row(2, { recipient_name: 'Rüdiger', state: 'held', character_id: 10, character_name: 'Rüdiger', warnings: ['Noch beim Plündermeister – Empfänger prüfen'] }),
   ] })
@@ -3361,7 +3361,7 @@ test('addon roster import adds known characters and hands unknown ones to quick-
   assert.equal(writes(s)[0].url, '/api/v1/raids/1/addon-roster-import/preview')
   assert.deepEqual(writes(s)[0].body, { payload })
   const row = (line, extra) => ({ line_number: line, name: '', class_token: '', first_seen: null, status: 'unknown', character_id: null, character_name: '', player_id: null, class: '', suggested_role: 'DD', suggest_late_join: false, errors: [], ...extra })
-  const preview = { raid_id: 1, header_raid_id: 1, recorder: 'Rüdiger', warnings: [], missing: ['Thorgrim'], rows: [
+  const preview = { raid_id: 1, recorder: 'Rüdiger', warnings: [], missing: ['Thorgrim'], rows: [
     row(2, { name: 'Rüdiger', status: 'in_roster', character_id: 10, character_name: 'Rüdiger', class: 'Magier' }),
     row(3, { name: 'Shanna', status: 'known', character_id: 20, character_name: 'Shanna', class: 'Priester', suggested_role: 'HEAL', suggest_late_join: true }),
     row(4, { name: 'Weltchat' }),

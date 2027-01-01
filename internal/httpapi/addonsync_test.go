@@ -46,7 +46,6 @@ type addonPreviewRow struct {
 }
 
 type addonPreview struct {
-	HeaderRaidID     int64             `json:"header_raid_id"`
 	Rows             []addonPreviewRow `json:"rows"`
 	RecipientOptions []struct {
 		CharacterID   int64  `json:"character_id"`
@@ -204,8 +203,8 @@ func TestAddonLootPreviewResolvesBossRecipientAndProblems(t *testing.T) {
 		"6|1760000500|-|1|" + first + "|given",
 	}, "\n")
 	preview := f.addonPreview(payload)
-	if preview.HeaderRaidID != f.raidID+1 || len(preview.Warnings) != 1 {
-		t.Fatalf("raid mismatch must warn: %+v", preview)
+	if len(preview.Warnings) != 0 {
+		t.Fatalf("the raid ID of the export must not matter (FR-20.19): %+v", preview)
 	}
 	if len(preview.Rows) != 6 {
 		t.Fatalf("rows: %+v", preview.Rows)
@@ -216,7 +215,7 @@ func TestAddonLootPreviewResolvesBossRecipientAndProblems(t *testing.T) {
 	}
 	token := preview.Rows[1]
 	if !token.IsImportable || token.AwardMethod != "SECOND" || len(token.BossOptions) < 2 || token.CatalogBossID != nil {
-		t.Fatalf("token row must be SECOND with an open boss choice: %+v", token)
+		t.Fatalf("token row without a spec must be SECOND with an open boss choice: %+v", token)
 	}
 	hinted := f.addonPreview(fmt.Sprintf("RS1|LOOT|%d|Recorder|1\n1|2|%s|%s|%s|given", f.raidID, tokenBossCreature(t, token.BossOptions), f.tokenItem, first)).Rows[0]
 	if hinted.CatalogBossID == nil || *hinted.CatalogBossID != tokenBossCreature(t, token.BossOptions) {
@@ -500,10 +499,9 @@ type rosterPreviewRow struct {
 }
 
 type rosterPreview struct {
-	HeaderRaidID int64              `json:"header_raid_id"`
-	Rows         []rosterPreviewRow `json:"rows"`
-	Missing      []string           `json:"missing"`
-	Warnings     []string           `json:"warnings"`
+	Rows     []rosterPreviewRow `json:"rows"`
+	Missing  []string           `json:"missing"`
+	Warnings []string           `json:"warnings"`
 }
 
 type rosterImportResult struct {
@@ -588,7 +586,7 @@ func TestAddonRosterPreviewMatchesRosterKnownAndUnknown(t *testing.T) {
 		t.Fatalf("known character must match regardless of case, umlauts included: %+v", row)
 	}
 	missing := f.rosterPreview(fmt.Sprintf("RS1|ROSTER|%d|x|1\n%s|-|1760000000", f.raidID+1, second))
-	if len(missing.Missing) != 1 || missing.Missing[0] != first || len(missing.Warnings) != 1 || missing.Rows[0].SuggestedRole != "HEAL" || missing.Rows[0].SuggestLateJoin {
+	if len(missing.Missing) != 1 || missing.Missing[0] != first || len(missing.Warnings) != 0 || missing.Rows[0].SuggestedRole != "HEAL" || missing.Rows[0].SuggestLateJoin {
 		t.Fatalf("roster members not seen in game must be listed: %+v", missing)
 	}
 	if rows, err := attendance.NewRepo(f.db).ListByRaid(ctx, f.raidID); err != nil || len(rows) != 1 {
@@ -767,4 +765,44 @@ func tokenBossCreature(t *testing.T, options []lootcatalog.Boss) string {
 	}
 	t.Fatal("token has no single creature boss")
 	return ""
+}
+
+// FR-20.8, ADR 135: the spec recorded in the game decides, also for tokens.
+func TestAddonLootImportKeepsTheSpecOfTokens(t *testing.T) {
+	f := newCorrectionFixture(t)
+	f.attend(f.first, f.firstChar)
+	winner := f.characterName(f.firstChar)
+	line := func(id int, state, roll string) string {
+		return fmt.Sprintf("%d;1760000100;-;%s;%s;%s;%s;%s", id, f.tokenItem, winner, state, roll, winner)
+	}
+	// 0 is what an addon without a raid ID writes (FR-20.19).
+	payload := strings.Join([]string{"RS2;LOOT;0;Recorder;1760000000;1760009000",
+		line(1, "given", "87;ms;1-100"), line(2, "given", "64;os;1-99"), line(3, "given", "99;ms;21-120"), line(4, "manual", "-;-;-")}, "\n")
+	preview := f.addonPreview(payload)
+	if len(preview.Warnings) != 0 || len(preview.Rows) != 4 {
+		t.Fatalf("preview: %+v", preview)
+	}
+	for i, want := range []string{"MAIN", "SECOND", "ENHANCED", "SECOND"} {
+		if got := preview.Rows[i].AwardMethod; got != want {
+			t.Errorf("token line %d: %s, want %s", i+1, got, want)
+		}
+	}
+	results := f.addonImport(f.token, payload, []map[string]any{{"difficulty": "NORMAL", "line_key": preview.Rows[0].LineKey, "catalog_boss_id": f.tokenBoss, "character_id": f.firstChar, "award_method": preview.Rows[0].AwardMethod}})
+	if len(results) != 1 || results[0].Code != "" {
+		t.Fatalf("import: %+v", results)
+	}
+	var method string
+	if err := f.db.QueryRowContext(context.Background(), "SELECT award_method FROM loot_awards WHERE raid_id = ? AND withdrawn_at IS NULL", f.raidID).Scan(&method); err != nil || method != "MAIN" {
+		t.Fatalf("stored method %q: %v", method, err)
+	}
+}
+
+// FR-20.19: the roster import does not compare the raid ID either.
+func TestAddonRosterPreviewIgnoresTheRaidID(t *testing.T) {
+	f := newCorrectionFixture(t)
+	status, body := do(t, f.srv.Client(), http.MethodPost, fmt.Sprintf("%s/api/v1/raids/%d/addon-roster-import/preview", f.srv.URL, f.raidID), f.token,
+		map[string]any{"payload": "RS2;ROSTER;0;x;1760007200\n" + f.characterName(f.firstChar) + ";MAGE;1760003600"})
+	if status != http.StatusOK || !strings.Contains(string(body), `"warnings":[]`) {
+		t.Fatalf("%d %s", status, body)
+	}
 }

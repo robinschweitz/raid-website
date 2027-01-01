@@ -1,8 +1,16 @@
-export const appVersion = '1.0.112'
+export const appVersion = '1.0.113'
 
 export const changelog = [
   {
     version: appVersion,
+    title: 'Loot-Import: Weiheabzeichen und Raid-ID',
+    changes: [
+      'Weiheabzeichen, die im Spiel für Main-Spec vergeben wurden, bleiben beim Loot-Import Main-Spec.',
+      'Die Raid-ID im Addon-Export spielt beim Import von Loot und Aufstellung keine Rolle mehr. Es zählt der Raid, den du geöffnet hast.',
+    ],
+  },
+  {
+    version: '1.0.112',
     title: 'Herkunft der Raidrechte',
     changes: [
       'Die Rechteansicht zeigt jetzt pro Raid und pro Spieler auch, woher ein Recht kommt: Kontorolle, Kontorechte, Serienregel oder Vertretung.',

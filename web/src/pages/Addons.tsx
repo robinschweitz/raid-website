@@ -314,7 +314,7 @@ function RaidLedgerPage({ addon, error }: { addon?: AddonDownload, error: string
 Thorgrim;TANK;Krieger;0
 Mira;HEAL;Paladin;0
 Sternfall;DD;Priester;1`}</Code>
-      <p>Datum und Startzeit sind <strong>Serverzeit</strong> (die Zeitzone der Raidserie). Ohne Raidserie fehlen die beiden Felder: Einladen geht trotzdem, nur der Kalender-Termin braucht sie. Die Raid-ID merkt sich RaidLedger auch für den Loot-Export.</p>
+      <p>Datum und Startzeit sind <strong>Serverzeit</strong> (die Zeitzone der Raidserie). Ohne Raidserie fehlen die beiden Felder: Einladen geht trotzdem, nur der Kalender-Termin braucht sie. Die Raid-ID merkt sich RaidLedger auch für den Loot-Export. Die Website prüft sie beim Import von Loot und Aufstellung nicht: Es zählt der Raid, den du geöffnet hast.</p>
       <h3>Teilnahme und Loot zurück</h3>
       <p>Die Teilnahme listet jeden, der im Raid war, mit Klasse und erster Sichtung, auch Nachzügler und wer früher ging. Der Loot-Export enthält jede Vergabe mit Item, Boss, Empfänger, Wurf, Spec und Wurfbereich. Die Website zeigt erst eine <strong>Vorschau</strong>: Enhanced-Würfe sind als Enhanced vorgewählt, geparkte und gelöschte Zeilen werden angezeigt, aber nie importiert. Ein zweiter Import legt nichts doppelt an.</p>
       <Tip><strong>Reihenfolge am Raidabend:</strong> erst <strong>EXPORT</strong>, dann <strong>NEUER RAID</strong> (beide in VERGABEN). Neuer Raid leert das Buch und die Korrekturen in SPIELER.</Tip>

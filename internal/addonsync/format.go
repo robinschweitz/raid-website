@@ -93,7 +93,6 @@ func field(value string) string {
 // LootExport is a parsed loot export from the addon.
 type LootExport struct {
 	Version   string
-	RaidID    int64
 	Recorder  string
 	StartedAt time.Time
 	Lines     []LootLine
@@ -171,12 +170,14 @@ func (l LootLine) EnhancedPoints() int {
 //	<entryID>;<unixTime>;<npcID or ->;<itemID>;<recipient>;<state>;<roll or ->;<ms|os|->;<low-high or ->;<winner or ->
 //
 // A broken header rejects the whole text; a broken drop line is kept with Error set.
+// The raid ID is not used: staff choose the raid by opening it (ADR 135). An
+// addon that knows no ID writes 0.
 func ParseLootExport(text string) (*LootExport, error) {
 	header, body, err := parseHeader(text, "LOOT")
 	if err != nil {
 		return nil, err
 	}
-	export := &LootExport{Version: header.version, RaidID: header.raidID, Recorder: header.recorder, StartedAt: header.at}
+	export := &LootExport{Version: header.version, Recorder: header.recorder, StartedAt: header.at}
 	parse := parseLootLine
 	if header.version == formatV2 {
 		parse = parseLootLineV2
@@ -328,7 +329,6 @@ func lineKeys(raidID int64, export *LootExport) []string {
 
 // RosterExport is a parsed "who was in the raid" export from the addon.
 type RosterExport struct {
-	RaidID     int64
 	Recorder   string
 	ExportedAt time.Time
 	Members    []RosterMember
@@ -356,7 +356,7 @@ func ParseRosterExport(text string) (*RosterExport, error) {
 	if err != nil {
 		return nil, err
 	}
-	export := &RosterExport{RaidID: header.raidID, Recorder: header.recorder, ExportedAt: header.at}
+	export := &RosterExport{Recorder: header.recorder, ExportedAt: header.at}
 	for _, row := range body {
 		member := RosterMember{LineNumber: row.number, Raw: row.text}
 		parts := strings.Split(row.text, header.separator())

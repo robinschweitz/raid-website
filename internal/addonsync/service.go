@@ -149,7 +149,6 @@ type BossDifficulty struct {
 type LootPreview struct {
 	MissingKills     []BossDifficulty  `json:"missing_kills"`
 	RaidID           int64             `json:"raid_id"`
-	HeaderRaidID     int64             `json:"header_raid_id"`
 	Recorder         string            `json:"recorder"`
 	Rows             []LootPreviewRow  `json:"rows"`
 	RecipientOptions []RecipientOption `json:"recipient_options"`
@@ -212,11 +211,8 @@ func (s *Service) PreviewLootImport(ctx context.Context, raidID int64, text stri
 	if err != nil {
 		return nil, err
 	}
-	preview := &LootPreview{MissingKills: []BossDifficulty{}, RaidID: rd.ID, HeaderRaidID: export.RaidID, Recorder: export.Recorder, Rows: []LootPreviewRow{}, RecipientOptions: resolver.recipientOptions(), Warnings: []string{},
+	preview := &LootPreview{MissingKills: []BossDifficulty{}, RaidID: rd.ID, Recorder: export.Recorder, Rows: []LootPreviewRow{}, RecipientOptions: resolver.recipientOptions(), Warnings: []string{},
 		IsCompleted: rd.Status == validation.RaidStatusCompleted, IsArchived: rd.ArchivedAt != nil}
-	if export.RaidID != rd.ID {
-		preview.Warnings = append(preview.Warnings, fmt.Sprintf("Der Export wurde für Raid #%d aufgezeichnet, nicht für diesen Raid (#%d).", export.RaidID, rd.ID))
-	}
 	keys := lineKeys(rd.ID, export)
 	for i, line := range export.Lines {
 		preview.Rows = append(preview.Rows, resolver.resolve(ctx, keys[i], line))
@@ -756,12 +752,13 @@ func (s LootState) Importable() bool {
 }
 
 // defaultMethod suggests the award method: an enhanced roll range means
-// ENHANCED, tokens stay SECOND (ADR 028), and an RS2 off-spec roll SECOND.
+// ENHANCED, otherwise the spec the addon recorded decides, also for tokens
+// (ADR 135). Without a spec a token is SECOND and every other item MAIN.
 func defaultMethod(line LootLine, itemName string) loot.Method {
 	switch {
 	case line.EnhancedPoints() > 0:
 		return loot.Enhanced
-	case loot.IsTokenAward(itemName), line.Spec == SpecOff:
+	case line.Spec == SpecOff, line.Spec == "" && loot.IsTokenAward(itemName):
 		return loot.Second
 	default:
 		return loot.Main

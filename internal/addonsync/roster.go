@@ -28,12 +28,11 @@ const (
 
 // RosterPreview compares who the addon saw in the raid with the website roster.
 type RosterPreview struct {
-	RaidID       int64              `json:"raid_id"`
-	HeaderRaidID int64              `json:"header_raid_id"`
-	Recorder     string             `json:"recorder"`
-	Rows         []RosterPreviewRow `json:"rows"`
-	Missing      []string           `json:"missing"`
-	Warnings     []string           `json:"warnings"`
+	RaidID   int64              `json:"raid_id"`
+	Recorder string             `json:"recorder"`
+	Rows     []RosterPreviewRow `json:"rows"`
+	Missing  []string           `json:"missing"`
+	Warnings []string           `json:"warnings"`
 }
 
 // RosterPreviewRow is one character from the addon export. Known characters can
@@ -98,10 +97,7 @@ func (s *Service) PreviewRosterImport(ctx context.Context, raidID int64, text st
 	if err != nil {
 		return nil, err
 	}
-	preview := &RosterPreview{RaidID: rd.ID, HeaderRaidID: export.RaidID, Recorder: export.Recorder, Rows: []RosterPreviewRow{}, Missing: []string{}, Warnings: []string{}}
-	if export.RaidID != rd.ID {
-		preview.Warnings = append(preview.Warnings, fmt.Sprintf("Der Export wurde für Raid #%d aufgezeichnet, nicht für diesen Raid (#%d).", export.RaidID, rd.ID))
-	}
+	preview := &RosterPreview{RaidID: rd.ID, Recorder: export.Recorder, Rows: []RosterPreviewRow{}, Missing: []string{}, Warnings: []string{}}
 	seen := map[int64]bool{}
 	for _, member := range export.Members {
 		row, err := s.resolveRosterMember(ctx, rd, roster, known, member)

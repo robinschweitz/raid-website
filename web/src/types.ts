@@ -601,7 +601,7 @@ export interface AddonLootPreviewRow {
   boss_options: CatalogBoss[]
   award_method: AwardMethod
   roll: number | null
-  spec: '' | 'ms' | 'os'
+  spec: '' | 'ms' | 'os' | 'fr' | 'boe'
   roll_range: string
   winner_name: string
   enhanced_points: number

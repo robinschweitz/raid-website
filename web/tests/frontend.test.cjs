@@ -4671,3 +4671,21 @@ test('raid rights name their source by raid and by player (FR-1.12)', async () =
   await flush(byPlayer)
   assert.match(text(byPlayer.tree), /ICC.*Mit Aufgabenregel dieser Serie/)
 })
+
+test('the loot import names focus and free BoE rolls (FR-20.8)', async () => {
+  const s = setup()
+  const view = s.mount(s.load('components/AddonLootImport.tsx').AddonLootImport, { raidID: 1, onImported: async () => {} })
+  nodes(view.tree, (n) => n.type === 'textarea')[0].props.onChange(change('RS2;LOOT;0;A;1;2'))
+  view.render()
+  button(view, 'Vorschau').props.onClick()
+  const row = (id, extra) => ({ line_key: `key-${id}`, line_number: id, looted_at: null, npc_id: '', item_id: '50415', item_name: 'Bryntroll', recipient_name: 'Shanna', state: 'given', enhanced_points: 0, winner_name: 'Shanna', catalog_boss_id: '36612', boss_options: [{ id: '36612', instance_id: '631', name: 'Lord Mark’gar' }], character_id: 10, character_name: 'Shanna', is_importable: true, is_already_imported: false, is_unclaimed: false, warnings: [], errors: [], ...extra })
+  writes(s)[0].resolve({ raid_id: 1, recorder: 'A', warnings: [], recipient_options: [{ character_id: 10, character_name: 'Shanna' }], rows: [
+    row(1, { roll: 180, spec: 'fr', roll_range: '101-200', award_method: 'MAIN' }),
+    row(2, { roll: 70, spec: 'boe', roll_range: '1-100', award_method: 'BOE' }),
+  ] })
+  await flush(view)
+  assert.match(text(view.tree), /Wurf 180 \(101-200, Fokus\)/)
+  assert.match(text(view.tree), /Wurf 70 \(1-100, freier BoE-Wurf\)/)
+  assert.equal(select(view, 'Vergabeart für Zeile 1').props.value, 'MAIN')
+  assert.equal(select(view, 'Vergabeart für Zeile 2').props.value, 'BOE')
+})

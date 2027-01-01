@@ -806,3 +806,44 @@ func TestAddonRosterPreviewIgnoresTheRaidID(t *testing.T) {
 		t.Fatalf("%d %s", status, body)
 	}
 }
+
+// FR-20.8, ADR 136: a focus win counts as main spec, a free BoE roll as BOE.
+func TestAddonLootImportTakesFocusAndFreeBoERolls(t *testing.T) {
+	f := newCorrectionFixture(t)
+	f.attend(f.first, f.firstChar)
+	f.attend(f.second, f.secondChar)
+	first, second := f.characterName(f.firstChar), f.characterName(f.secondChar)
+	payload := strings.Join([]string{"RS2;LOOT;0;Recorder;1760000000;1760009000",
+		fmt.Sprintf("1;1760000100;-;%s;%s;given;180;fr;101-200;%s", f.ordinaryItem, first, first),
+		fmt.Sprintf("2;1760000200;-;%s;%s;manual;70;boe;1-100;%s", f.ordinaryItem, second, second)}, "\n")
+	rows := f.addonPreview(payload).Rows
+	if len(rows) != 2 {
+		t.Fatalf("rows: %+v", rows)
+	}
+	selections := []map[string]any{}
+	for i, want := range []struct {
+		method, spec string
+		character    int64
+	}{{"MAIN", "fr", f.firstChar}, {"BOE", "boe", f.secondChar}} {
+		row := rows[i]
+		if !row.IsImportable || len(row.Errors) != 0 || row.AwardMethod != want.method || row.Spec != want.spec || row.EnhancedPoints != 0 || row.CharacterID == nil || *row.CharacterID != want.character {
+			t.Fatalf("row %d: %+v", i+1, row)
+		}
+		selections = append(selections, map[string]any{"difficulty": "NORMAL", "line_key": row.LineKey, "catalog_boss_id": f.ordinaryBoss, "character_id": want.character, "award_method": row.AwardMethod})
+	}
+	for _, result := range f.addonImport(f.token, payload, selections) {
+		if result.Status != "created" {
+			t.Fatalf("result: %+v", result)
+		}
+	}
+	for method, wantMain := range map[string]bool{"MAIN": true, "BOE": false} {
+		var isMain bool
+		if err := f.db.QueryRowContext(context.Background(), "SELECT is_main_spec FROM loot_awards WHERE raid_id = ? AND award_method = ?", f.raidID, method).Scan(&isMain); err != nil || isMain != wantMain {
+			t.Errorf("%s: main spec %v, %v", method, isMain, err)
+		}
+	}
+	var charged int
+	if err := f.db.QueryRowContext(context.Background(), "SELECT count(*) FROM enhance_point_transactions WHERE raid_id = ?", f.raidID).Scan(&charged); err != nil || charged != 0 {
+		t.Errorf("neither roll costs EP: %d, %v", charged, err)
+	}
+}

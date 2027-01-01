@@ -753,11 +753,14 @@ func (s LootState) Importable() bool {
 
 // defaultMethod suggests the award method: an enhanced roll range means
 // ENHANCED, otherwise the spec the addon recorded decides, also for tokens
-// (ADR 135). Without a spec a token is SECOND and every other item MAIN.
+// (ADR 135). A focus roll counts as MAIN and a free BoE roll as BOE (ADR 136).
+// Without a spec a token is SECOND and every other item MAIN.
 func defaultMethod(line LootLine, itemName string) loot.Method {
 	switch {
 	case line.EnhancedPoints() > 0:
 		return loot.Enhanced
+	case line.Spec == SpecFreeBoE:
+		return loot.BOE
 	case line.Spec == SpecOff, line.Spec == "" && loot.IsTokenAward(itemName):
 		return loot.Second
 	default:

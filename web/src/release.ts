@@ -9,6 +9,14 @@ export const changelog = [
     ],
   },
   {
+    version: '1.0.111',
+    title: 'EP in der Aufstellung und Suche im EP-Stand',
+    changes: [
+      'In der Raidaufstellung steht neben jedem Spieler sein aktueller EP-Stand im Topf des Raids.',
+      'Der EP-Stand hat eine Suche. Angemeldet findest du Spieler nach Spielername und nach Charaktername.',
+    ],
+  },
+  {
     version: '1.0.110',
     title: 'Ein Platz pro Spieler und Vorbereitung für den Spielkalender',
     changes: [

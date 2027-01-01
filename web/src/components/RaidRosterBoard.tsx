@@ -19,12 +19,14 @@ interface Props {
   /** Players who are unsure whether they can come (ADR 082). */
   tentative?: Map<number, string>
   onBench?: (row: Attendance) => void
+  /** Current EP per player in the raid's pool (FR-13.23); players without a known balance show none. */
+  epBalances?: Map<number, number>
   /** Offered instead of onBench for declined players when the viewer may search a replacement. */
   onFindReplacement?: (row: Attendance) => void
   children?: ReactNode
 }
 
-export function RaidRosterBoard({ attendance, playerName, canWrite, pending, onEdit, editingID, isAddOpen, filtered, absences, tentative, onBench, onFindReplacement, children }: Props) {
+export function RaidRosterBoard({ attendance, playerName, canWrite, pending, onEdit, editingID, isAddOpen, filtered, absences, tentative, onBench, epBalances, onFindReplacement, children }: Props) {
   const member = (row: Attendance) => (
     <li key={row.id} className={`setup-member ${characterClassName(row.class?.trim() ?? '')}${editingID === row.id ? ' is-editing' : ''}`}>
       {editingID === row.id ? <div className="in-place-editor"><h3>{row.character_name || 'Teilnahme'} bearbeiten</h3>{children}</div> : <>
@@ -32,7 +34,7 @@ export function RaidRosterBoard({ attendance, playerName, canWrite, pending, onE
       <div className="setup-member-info">
         <strong className="character-name setup-character-link">{row.character_id ? <Link to={`/characters/${row.character_id}`}>{row.character_name?.trim() || 'Name nicht gespeichert'}</Link> : row.character_name?.trim() || 'Name nicht gespeichert'}</strong>
         <span>{row.spec?.trim() || 'Spec unbekannt'} · {row.class?.trim() || 'Klasse unbekannt'}</span>
-        <small>{playerName(row.player_id)}</small>
+        <small>{playerName(row.player_id)}{epBalances?.has(row.player_id) && <> · <strong className="setup-ep">{epBalances.get(row.player_id)} EP</strong></>}</small>
         <div className="setup-flags">
           {row.is_bench && <span className="badge">{rosterGroups.find((group) => group.role === rosterGroup(row))?.label}</span>}
           {absences?.has(row.player_id) && <span className="badge bad" title={absences.get(row.player_id) || undefined}>Hat abgesagt</span>}

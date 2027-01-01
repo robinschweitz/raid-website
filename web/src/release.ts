@@ -1,8 +1,15 @@
-export const appVersion = '1.0.106'
+export const appVersion = '1.0.107'
 
 export const changelog = [
   {
     version: appVersion,
+    title: 'Charakterliste im Spielerprofil zuerst',
+    changes: [
+      'Im Profil-Reiter „Charaktere“ steht jetzt zuerst die Liste. Hinzufügen und Beanspruchen sind darunter einklappbar, die Dublettenbereinigung für Admins liegt unter „Verwaltung“.',
+    ],
+  },
+  {
+    version: '1.0.106',
     title: 'Anleitung für Nachrichten auf Handy und PC',
     changes: [
       'Die Anleitung hat ein neues Kapitel „Nachrichten aufs Handy und am PC“ mit Bildern für Android, iPhone und PC.',

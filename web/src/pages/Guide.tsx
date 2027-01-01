@@ -309,7 +309,7 @@ export function GuidePage({ chapter }: { chapter?: string }) {
       <p>Alle Termine bis dahin entstehen passend zu Wochentag und Uhrzeit. Vorhandene Termine bleiben unverändert. <strong>Die Anmeldung ist sofort offen.</strong></p>
       <p><strong>Beispiel:</strong> Serie <em>ICC25 Donnerstag</em> bis 12.11. ergibt ICC25-2 bis ICC25-5. Alle Mitglieder sehen sie sofort unter <em>Meine nächsten Raids</em>.</p>
       <Shot name="31-raids-voraus-planen" caption="Termine im Voraus anlegen und der Raidkalender" />
-      <Tip>Beim Archivieren entsteht der nächste Termin der Serie automatisch. Admins können pro Serie einstellen, wie viele Wochen immer im Voraus geplant bleiben.</Tip>
+      <Tip>Beim Archivieren entsteht der nächste Termin der Serie automatisch. Admins können pro Serie einstellen, wie viele Wochen immer im Voraus geplant bleiben. Sagst du einen Raid der Serie ab, kommt dafür hinten ein neuer Termin dazu.</Tip>
       <h3>Umbenennen, verschieben oder absagen</h3>
       <p>Im Raid unter <strong>Planung &amp; Details</strong> den Raidnamen oder den Start ändern und <strong>Planung speichern</strong>. Fällt der Raid aus, weiter unten <strong>Absagen</strong>. War die Absage ein Versehen, holt <strong>Absage rückgängig machen</strong> den Raid zurück; Item-Locks müssen danach neu gesetzt werden.</p>
       <Shot name="38-planung-details" caption="Planung & Details" />
@@ -445,6 +445,7 @@ export function GuidePage({ chapter }: { chapter?: string }) {
       <p>Hat jemand zwei Accounts, nutze <strong>Konto zusammenführen</strong> mit einem Grund. Unter <strong>Spieler</strong> → <strong>Neuer Spieler</strong> legst du jemanden ohne Login an.</p>
       <h3>Raidserien</h3>
       <p>Eine Raidserie ist ein fester Raid wie <em>ICC25 Donnerstag</em>: Wochentag, Uhrzeit, Rhythmus, Namensvorlage (<code>{'ICC25-{number}'}</code>), Raidleitung, Instanz und Größe. Unter <strong>Weitere Raidleiter</strong> trägst du Co-Leiter ein; jeder neue Raid der Serie bekommt sie mit. Dort stellst du auch ein, wie viele Wochen automatisch im Voraus geplant werden.</p>
+      <p>Eine Absage beendet die Serie nicht. Soll sie aufhören, öffnest du <strong>Serie bearbeiten</strong>, setzt das Häkchen bei <strong>Serie beendet</strong> und speicherst. Schon angelegte Raids bleiben stehen. Nimmst du das Häkchen wieder weg, läuft die Serie weiter.</p>
       <p>Unter <strong>Enhance Points</strong> wählst du den <strong>EP-Topf</strong> der Serie und wie viele EP das Archivieren gibt (0 bis 100). Mit <strong>Keine EP</strong> gibt die Serie weder EP noch Enhanced-Loot oder Locks, etwa für einen Spaßraid. Mehrere Serien können sich einen Topf teilen, zum Beispiel ICC und Rubinsanktum. Neue Töpfe legst du darunter bei <strong>EP-Töpfe</strong> an. Änderst du Topf oder EP, übernehmen alle geplanten und offenen Raids der Serie die neue Einstellung; nur Raids, in denen schon EP gebucht oder Locks gesetzt sind, behalten die alte, und die Seite nennt sie dir.</p>
       <p><strong>Beispiel:</strong> Du legst den Topf <em>Ulduar</em> an und stellst die Serie <em>Ulduar Mittwoch</em> auf diesen Topf mit 10 EP. Wer dort ohne Main-Spec-Item dabei ist, bekommt 10 EP im Ulduar-Topf; sein ICC-Stand bleibt gleich.</p>
       <Shot name="50-raidserien" caption="Raidserien" />

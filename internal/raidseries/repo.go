@@ -32,6 +32,7 @@ type row struct {
 	// Written only by SetEP, so saving other fields keeps them (ADR 113).
 	EPPoolID  *int64 `bun:"ep_pool_id"`
 	EPAward   int    `bun:"ep_award"`
+	EndedAt   *time.Time
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
@@ -96,6 +97,7 @@ func decode(rd row) (*Series, error) {
 	s := &Series{ID: rd.ID, Name: rd.Name, NameTemplate: rd.NameTemplate, NextRaidNumber: rd.NextRaidNumber, RaidLeaderID: rd.RaidLeaderID, IntervalWeeks: rd.IntervalWeeks, StartTime: rd.StartTime, Timezone: rd.Timezone, PlanWeeksAhead: rd.PlanWeeksAhead, CreatedAt: rd.CreatedAt, UpdatedAt: rd.UpdatedAt}
 	s.CatalogInstanceID, s.RaidSize = rd.CatalogInstanceID, rd.RaidSize
 	s.EPPoolID, s.EPAward = rd.EPPoolID, rd.EPAward
+	s.EndedAt = rd.EndedAt
 	if err := json.Unmarshal([]byte(rd.Weekdays), &s.Weekdays); err != nil {
 		return nil, errors.Join(ErrInvalid, err)
 	}
@@ -163,6 +165,7 @@ func (r *Repo) Save(ctx context.Context, s *Series) error {
 	}
 	rd := &row{ID: s.ID, Name: s.Name, NameTemplate: s.NameTemplate, NextRaidNumber: s.NextRaidNumber, RaidLeaderID: s.RaidLeaderID, Weekdays: string(weekdays), IntervalWeeks: s.IntervalWeeks, StartTime: s.StartTime, Timezone: s.Timezone, PlanWeeksAhead: s.PlanWeeksAhead, CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt}
 	rd.CatalogInstanceID, rd.RaidSize = s.CatalogInstanceID, s.RaidSize
+	rd.EndedAt = s.EndedAt
 	if s.ID == 0 {
 		_, err = r.db.NewInsert().Model(rd).ExcludeColumn("ep_pool_id", "ep_award").Exec(ctx)
 		s.ID = rd.ID

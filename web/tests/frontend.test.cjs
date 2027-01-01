@@ -1937,6 +1937,33 @@ test('series form keeps a rolling planning window', async () => {
   await saving
 })
 
+test('an Admin ends a series in the series form (FR-9.11)', async () => {
+  const s = setup()
+  const view = s.mount(s.load('pages/RaidSeries.tsx').RaidSeriesPage)
+  s.requests.forEach((r) => r.resolve(r.url === '/api/v1/loot-catalog' ? catalogFixture() : r.url === '/api/v1/raid-series' ? [{ ...seriesRow, plan_weeks_ahead: 4 }] : [player(1), player(2)]))
+  await flush(view)
+  button(view, 'Serie bearbeiten').props.onClick()
+  view.render()
+  assert.equal(labelled(view, 'Serie beendet').props.checked, false)
+  labelled(view, 'Serie beendet').props.onChange({ target: { checked: true } })
+  view.render()
+  const saving = form(view).props.onSubmit(event)
+  assert.equal(writes(s)[0].body.ended, true)
+  writes(s)[0].resolve({ ...seriesRow, plan_weeks_ahead: 4, ended_at: '2027-01-01T12:00:00Z' })
+  await saving
+  view.render()
+  assert.match(text(view.tree), /Beendet/)
+  assert.doesNotMatch(text(view.tree), /im Voraus geplant/)
+})
+
+test('ended series are not offered for planning ahead (FR-9.11)', async () => {
+  const s = setup(player(1, 'RAIDASSISTENT'))
+  const view = s.mount(s.load('pages/Raids.tsx').RaidsPage)
+  s.requests.forEach((r) => r.resolve(r.url === '/api/v1/loot-catalog' ? catalogFixture() : r.url === '/api/v1/raid-series' ? [seriesRow, { ...seriesRow, id: 9, name: 'Alte Serie', ended_at: '2027-01-01T12:00:00Z' }] : r.url === '/api/v1/ep-pools' ? [{ id: 1, name: 'ICC' }] : r.url === '/api/v1/players' ? [player(1)] : [raid(1)]))
+  await flush(view)
+  assert.doesNotMatch(text(select(view, 'Raidserie für Vorausplanung')), /Alte Serie/)
+})
+
 test('raid creation without a series requires an explicit name', async () => {
   const s = setup()
   const view = s.mount(s.load('pages/Raids.tsx').RaidsPage)

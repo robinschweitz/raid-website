@@ -29,12 +29,22 @@ func (s *Service) PlanSeriesUntil(ctx context.Context, seriesID, actorID int64, 
 		if err != nil {
 			return err
 		}
+		if series.EndedAt != nil {
+			return raidseries.ErrEnded
+		}
 		location, err := time.LoadLocation(series.Timezone)
 		if err != nil {
 			return errors.Join(raidseries.ErrInvalid, err)
 		}
 		until := time.Date(untilDate.Year(), untilDate.Month(), untilDate.Day(), 23, 59, 59, 0, location)
-		created, err = PlanOccurrences(ctx, repo, series, actorID, until, time.Now().UTC())
+		now := time.Now().UTC()
+		if !until.After(now) {
+			return ErrPlanUntilPast
+		}
+		if until.After(planLimit(now)) {
+			return ErrPlanTooFar
+		}
+		created, err = planOccurrences(ctx, repo, series, actorID, until, now, nil)
 		return err
 	})
 	return created, err
@@ -54,29 +64,38 @@ func (s *Service) PlanAhead(ctx context.Context, seriesID, actorID int64) ([]Rai
 // PlanAheadInTransaction is PlanAhead for callers that already hold a
 // lifecycle transaction, such as archiving.
 func PlanAheadInTransaction(ctx context.Context, repo *Repo, seriesID, actorID int64, now time.Time) ([]Raid, error) {
+	return continueSeries(ctx, repo, seriesID, actorID, now, 0)
+}
+
+// continueSeries keeps a series going: it fills the planning window and adds one
+// later raid for every cancelled one in it, so cancelling does not thin out the
+// schedule. At least atLeast upcoming raids remain, also without a window. An
+// ended series gets nothing (ADR 137).
+func continueSeries(ctx context.Context, repo *Repo, seriesID, actorID int64, now time.Time, atLeast int) ([]Raid, error) {
 	series, err := raidseries.NewRepo(repo.db).Get(ctx, seriesID)
 	if err != nil {
 		return nil, err
 	}
-	if series.PlanWeeksAhead <= 0 {
+	if series.EndedAt != nil || (series.PlanWeeksAhead <= 0 && atLeast <= 0) {
 		return nil, nil
 	}
-	return PlanOccurrences(ctx, repo, series, actorID, now.AddDate(0, 0, 7*series.PlanWeeksAhead), now)
+	return planOccurrences(ctx, repo, series, actorID, now.AddDate(0, 0, 7*series.PlanWeeksAhead), now, &atLeast)
 }
 
-// PlanOccurrences creates the series' occurrences after the latest existing
+// planLimit is the latest time planning may reach (FR-9.9).
+func planLimit(now time.Time) time.Time {
+	return now.AddDate(0, 0, 7*raidseries.MaxPlanWeeks)
+}
+
+// planOccurrences creates the series' occurrences after the latest existing
 // raid of the series (or after now, if it has none) up to until. Elapsed
 // occurrences are skipped, existing ones are never touched, and every created
 // raid opens its signup right away. The schedule continues from the latest
-// raid so that multi-week intervals keep their rhythm.
-func PlanOccurrences(ctx context.Context, repo *Repo, series *raidseries.Series, actorID int64, until, now time.Time) ([]Raid, error) {
+// raid so that multi-week intervals keep their rhythm. With atLeast set, it goes
+// past until while cancelled raids up to until are not replaced or fewer than
+// atLeast raids are upcoming.
+func planOccurrences(ctx context.Context, repo *Repo, series *raidseries.Series, actorID int64, until, now time.Time, atLeast *int) ([]Raid, error) {
 	created := []Raid{}
-	if !until.After(now) {
-		return nil, ErrPlanUntilPast
-	}
-	if until.After(now.AddDate(0, 0, 7*raidseries.MaxPlanWeeks)) {
-		return nil, ErrPlanTooFar
-	}
 	if err := raidseries.Validate(series); err != nil {
 		return nil, err
 	}
@@ -95,9 +114,24 @@ func PlanOccurrences(ctx context.Context, repo *Repo, series *raidseries.Series,
 	// skips elapsed occurrences and keeps the multi-week rhythm of that raid.
 	cursor := now
 	var latest time.Time
+	upcoming, wanted := 0, 0
 	for _, rd := range existing {
-		if rd.ScheduledStart != nil && rd.ScheduledStart.After(latest) {
-			latest = *rd.ScheduledStart
+		if rd.ScheduledStart == nil {
+			continue
+		}
+		start := *rd.ScheduledStart
+		if start.After(latest) {
+			latest = start
+		}
+		if !start.After(now) || rd.ArchivedAt != nil {
+			continue
+		}
+		active := !IsCompletedOrCancelled(rd.Status)
+		if active {
+			upcoming++
+		}
+		if !start.After(until) && (active || rd.Status == validation.RaidStatusCancelled) {
+			wanted++
 		}
 	}
 	if !latest.IsZero() {
@@ -109,7 +143,8 @@ func PlanOccurrences(ctx context.Context, repo *Repo, series *raidseries.Series,
 		if err != nil {
 			return nil, err
 		}
-		if next.After(until) {
+		inWindow := !next.After(until)
+		if !inWindow && (atLeast == nil || upcoming >= max(wanted, *atLeast) || next.After(planLimit(now))) {
 			break
 		}
 		cursor = next
@@ -144,6 +179,10 @@ func PlanOccurrences(ctx context.Context, repo *Repo, series *raidseries.Series,
 			return nil, err
 		}
 		created = append(created, *rd)
+		upcoming++
+		if inWindow {
+			wanted++
+		}
 	}
 	if counterChanged {
 		if err := seriesRepo.Save(ctx, series); err != nil {

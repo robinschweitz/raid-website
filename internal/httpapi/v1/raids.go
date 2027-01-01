@@ -209,8 +209,13 @@ func (a *API) cancelRaid(w http.ResponseWriter, r *http.Request) {
 		BadRequest(w, "invalid raid id")
 		return
 	}
+	// Cancelling a series raid may create its replacement (FR-9.7).
+	maxRaidID, maxErr := a.Raids.MaxID(r.Context())
 	rd, err := raid.NewService(a.Raids).CancelRaid(r.Context(), id, actor)
 	if err != nil {
+		if !errors.Is(err, raid.ErrNotFound) && writeSeriesError(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, raid.ErrNotFound):
 			WriteError(w, http.StatusNotFound, "not_found", "raid not found")
@@ -224,6 +229,9 @@ func (a *API) cancelRaid(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"data": rd})
+	if maxErr == nil && a.raidsCreatedSince(r.Context(), maxRaidID) {
+		a.notifyAll(w, r, push.KindRaid, actor)
+	}
 }
 
 // uncancelRaid takes back a cancellation (ADR 115).

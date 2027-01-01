@@ -63,7 +63,15 @@ func (s *Service) CancelRaid(ctx context.Context, raidID, actorID int64) (*Raid,
 		if err := repo.Audit(ctx, actorID, rd.ID, "cancel", &before, rd); err != nil {
 			return err
 		}
-		return enhancepoints.NewRepo(repo.db).ExpireRaidLocks(ctx, actorID, rd.ID, now)
+		if err := enhancepoints.NewRepo(repo.db).ExpireRaidLocks(ctx, actorID, rd.ID, now); err != nil {
+			return err
+		}
+		// A cancelled raid is never archived, so the series continues here (ADR 137).
+		if rd.SeriesID == nil {
+			return nil
+		}
+		_, err = continueSeries(ctx, repo, *rd.SeriesID, actorID, now, 1)
+		return err
 	})
 	return rd, err
 }

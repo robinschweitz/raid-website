@@ -133,7 +133,8 @@ func (s *Service) ArchiveRaidWithout(ctx context.Context, raidID, actorID int64,
 				return fmt.Errorf("find successor occurrence: %w", err)
 			}
 		}
-		if next == nil {
+		// An ended series gets no new raid; an existing one is still linked (ADR 137).
+		if next == nil && series.EndedAt == nil {
 			if err := raids.Catalog().ValidateAssociation(ctx, series.CatalogInstanceID, series.RaidSize); err != nil {
 				return err
 			}
@@ -164,7 +165,7 @@ func (s *Service) ArchiveRaidWithout(ctx context.Context, raidID, actorID int64,
 					return fmt.Errorf("increment series counter: %w", err)
 				}
 			}
-		} else {
+		} else if next != nil {
 			if next.ArchivedAt != nil || (next.Status != validation.RaidStatusPlanned && next.Status != validation.RaidStatusOpen) || (next.PreviousRaidID != nil && *next.PreviousRaidID != rd.ID) {
 				return raid.ErrOccurrenceConflict
 			}

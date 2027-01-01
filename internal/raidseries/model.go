@@ -21,8 +21,10 @@ type Series struct {
 	PlanWeeksAhead int `json:"plan_weeks_ahead"`
 	// EPPoolID is the EP pool its raids award and spend in; nil means no
 	// points (ADR 113). EPAward is the archive award, 0 to 100.
-	EPPoolID  *int64    `json:"ep_pool_id"`
-	EPAward   int       `json:"ep_award"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	EPPoolID *int64 `json:"ep_pool_id"`
+	EPAward  int    `json:"ep_award"`
+	// EndedAt is set when an Admin ended the series; it gets no new raids (ADR 137).
+	EndedAt   *time.Time `json:"ended_at"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
 }

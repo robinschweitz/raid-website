@@ -30,7 +30,6 @@ var (
 	// ErrRaidState means the raid does not accept this addon import: rosters go
 	// only into planned or open, unarchived raids; loot also into completed
 	// raids, archived or not (FR-20.3, ADR 133).
-	// raids that are not archived; archived raids use ordinary corrections.
 	ErrRaidState = errors.New("raid does not accept addon imports")
 )
 

@@ -10,6 +10,13 @@ export const changelog = [
     ],
   },
   {
+    version: '1.0.107',
+    title: 'Charakterliste im Spielerprofil zuerst',
+    changes: [
+      'Im Profil-Reiter „Charaktere“ steht jetzt zuerst die Liste. Hinzufügen und Beanspruchen sind darunter einklappbar, die Dublettenbereinigung für Admins liegt unter „Verwaltung“.',
+    ],
+  },
+  {
     version: '1.0.106',
     title: 'Anleitung für Nachrichten auf Handy und PC',
     changes: [

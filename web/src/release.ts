@@ -1,8 +1,16 @@
-export const appVersion = '1.0.107'
+export const appVersion = '1.0.108'
 
 export const changelog = [
   {
     version: appVersion,
+    title: 'Addon-Lootimport auch für archivierte Raids',
+    changes: [
+      'Der Loot-Export aus RaidLedger lässt sich jetzt auch in einen abgeschlossenen oder schon archivierten Raid importieren. Bei archivierten Raids ist eine Begründung nötig.',
+      'Wer dabei Main-Spec-Loot bekommt, verliert die EP des Raidabschlusses wieder; die Korrektur wird automatisch gebucht. Reichen die EP nicht, zeigt die Seite vorher eine Warnung.',
+    ],
+  },
+  {
+    version: '1.0.107',
     title: 'Charakterliste im Spielerprofil zuerst',
     changes: [
       'Im Profil-Reiter „Charaktere“ steht jetzt zuerst die Liste. Hinzufügen und Beanspruchen sind darunter einklappbar, die Dublettenbereinigung für Admins liegt unter „Verwaltung“.',

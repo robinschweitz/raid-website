@@ -431,8 +431,11 @@ All controls are native HTML elements (`button`, `input`, `select`, `textarea`, 
   device's state ("aktiv"/"aus"), and one ordinary button "Benachrichtigungen aktivieren" or
   "… abschalten". On iPhone/iPad outside the installed app it shows only the install note; a
   blocked permission is explained, not hidden. It is not shown when the server has no VAPID
-  key (FR-32, ADR 102). Notifications themselves use the title "RAID", the 192px app icon,
+  key (FR-32, ADR 102). A text link leads to the guide chapter (FR-28.6). Notifications themselves use the title "RAID", the 192px app icon,
   and a fixed German sentence (FR-32.5).
+- **Guide chapter on notifications:** phone screenshots come from the docs tour with the control to
+  tap outlined in `warning`; phone and PC system screens and the notification cards are simple
+  drawings in CSS, named as drawn in their text alternative, and use no operating-system artwork (FR-28.6).
 - **New screens:** the boss kill list and difficulty prompt (FR-29), the privacy page and the
   anonymise action (FR-30), the EP-floor warning (FR-16.8), the forced Admin MFA setup (FR-3.10), and the password reset
   with a code (FR-5.8) are designed in their own
